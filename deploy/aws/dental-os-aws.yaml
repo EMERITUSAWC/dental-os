@@ -1,0 +1,442 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Dental OS on AWS: one Ubuntu server (with its own fixed address), a private PostgreSQL database on RDS,
+  encrypted daily server snapshots, and a private bucket that holds the code. See deploy/aws/README.md.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: "Names" }
+        Parameters: [AppDomain, HqDomain, SecurityContact]
+      - Label: { default: "Off-site copies (a bucket you make in a different region)" }
+        Parameters: [OffsiteBucket, OffsiteRegion]
+      - Label: { default: "Size" }
+        Parameters: [InstanceType, DiskGb, DbEngineVersion, DbInstanceClass, DbStorageGb, DbMultiAz]
+
+Parameters:
+  AppDomain:
+    Type: String
+    Description: The address staff type, for example app.yourdomain.com. Point its A record at the server address shown in Outputs.
+    AllowedPattern: "^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$"
+    ConstraintDescription: Use lower-case letters, for example app.yourdomain.com
+  HqDomain:
+    Type: String
+    Default: ""
+    Description: Optional. The company's own side (HQ), for example hq.yourdomain.com. Leave empty to keep HQ on the main address.
+    AllowedPattern: "^$|^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$"
+  SecurityContact:
+    Type: String
+    Default: ""
+    Description: Who to tell about a security problem, for example mailto:security@yourdomain.com
+  OffsiteBucket:
+    Type: String
+    Description: Name of an existing S3 bucket in a DIFFERENT region from this server, with public access blocked. Copies of the data go here, locked with a passphrase.
+    MinLength: 3
+  OffsiteRegion:
+    Type: String
+    Default: eu-west-2
+    Description: The region of that off-site bucket.
+  InstanceType:
+    Type: String
+    Default: t3.medium
+    AllowedValues: [t3.small, t3.medium, t3.large, m6i.large, m6i.xlarge]
+  DiskGb:
+    Type: Number
+    Default: 80
+    MinValue: 30
+    Description: Server disk. X-rays and documents live here, so size it for the images.
+  DbEngineVersion:
+    Type: String
+    Default: "16.10"
+    AllowedPattern: "^16\\.[0-9]+$"
+    Description: A PostgreSQL 16 version that RDS still offers (Dental OS was tested on 16). If RDS refuses it, pick the newest 16.x in the RDS console.
+  DbInstanceClass:
+    Type: String
+    Default: db.t4g.small
+    AllowedValues: [db.t4g.small, db.t4g.medium, db.m6g.large, db.m6g.xlarge]
+  DbStorageGb:
+    Type: Number
+    Default: 50
+    MinValue: 20
+  DbMultiAz:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Keep a standby copy of the database in a second zone (costs about double, survives a zone failure).
+
+Resources:
+  # ---------- Network ----------
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: dental-os }]
+  Igw:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags: [{ Key: Name, Value: dental-os }]
+  IgwAttach:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: { VpcId: !Ref Vpc, InternetGatewayId: !Ref Igw }
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.0.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags: [{ Key: Name, Value: dental-os-public-a }]
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.10.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      Tags: [{ Key: Name, Value: dental-os-private-a }]
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.11.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      Tags: [{ Key: Name, Value: dental-os-private-b }]
+  PublicRoutes:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags: [{ Key: Name, Value: dental-os-public }]
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: IgwAttach
+    Properties:
+      RouteTableId: !Ref PublicRoutes
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref Igw
+  PublicSubnetARoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicSubnetA, RouteTableId: !Ref PublicRoutes }
+
+  # ---------- Firewalls ----------
+  WebSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Dental OS server. Web only; no SSH, use Session Manager.
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIpv6: "::/0" }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIpv6: "::/0" }
+      Tags: [{ Key: Name, Value: dental-os-web }]
+  DbSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Database. Reachable only from the Dental OS server.
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref WebSg }
+      Tags: [{ Key: Name, Value: dental-os-db }]
+
+  # ---------- Storage for the code ----------
+  CodeBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration: { Status: Enabled }
+  CodeBucketTlsOnly:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref CodeBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyPlainHttp
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt CodeBucket.Arn, !Sub "${CodeBucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+
+  # ---------- Secrets ----------
+  OffsitePassphrase:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: Locks the off-site copies. Without it nobody can open them. Also write it on paper and keep it away from the server.
+      GenerateSecretString:
+        PasswordLength: 40
+        ExcludePunctuation: true
+  DbSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: Database login for Dental OS. Generated once and never rotated by itself.
+      GenerateSecretString:
+        SecretStringTemplate: '{"username":"dentalos_admin"}'
+        GenerateStringKey: password
+        PasswordLength: 32
+        ExcludeCharacters: '"@/\\ '
+  OffsiteUser:
+    Type: AWS::IAM::User
+    Properties:
+      Policies:
+        - PolicyName: put-and-get-in-the-offsite-bucket-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["s3:PutObject", "s3:GetObject"]
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${OffsiteBucket}/dental-os/*"
+              - Effect: Allow
+                Action: ["s3:ListBucket"]
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${OffsiteBucket}"
+  OffsiteKey:
+    Type: AWS::IAM::AccessKey
+    Properties: { UserName: !Ref OffsiteUser }
+  OffsiteKeySecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: The key the server uses to write off-site copies.
+      SecretString: !Sub '{"id":"${OffsiteKey}","secret":"${OffsiteKey.SecretAccessKey}"}'
+
+  # ---------- Database ----------
+  DbSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Dental OS database, private subnets only
+      SubnetIds: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+  DbParams:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Description: Dental OS PostgreSQL 16, encrypted connections only
+      Family: postgres16
+      Parameters:
+        rds.force_ssl: "1"
+  Db:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: postgres
+      EngineVersion: !Ref DbEngineVersion
+      DBInstanceClass: !Ref DbInstanceClass
+      AllocatedStorage: !Ref DbStorageGb
+      StorageType: gp3
+      StorageEncrypted: true
+      DBName: dental_os
+      MasterUsername: dentalos_admin
+      MasterUserPassword: !Sub "{{resolve:secretsmanager:${DbSecret}:SecretString:password}}"
+      MultiAZ: !Ref DbMultiAz
+      PubliclyAccessible: false
+      DBSubnetGroupName: !Ref DbSubnets
+      VPCSecurityGroups: [!Ref DbSg]
+      DBParameterGroupName: !Ref DbParams
+      BackupRetentionPeriod: 14
+      PreferredBackupWindow: "01:00-02:00"
+      DeletionProtection: true
+      AutoMinorVersionUpgrade: true
+      CopyTagsToSnapshot: true
+
+  # ---------- The server ----------
+  ServerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: "sts:AssumeRole"
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+      Policies:
+        - PolicyName: read-the-code-and-its-own-secrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ["s3:GetObject"]
+                Resource: !Sub "${CodeBucket.Arn}/dental-os.zip"
+              - Effect: Allow
+                Action: ["secretsmanager:GetSecretValue"]
+                Resource:
+                  - !Ref DbSecret
+                  - !Ref OffsitePassphrase
+                  - !Ref OffsiteKeySecret
+  ServerProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: { Roles: [!Ref ServerRole] }
+  Server:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: "{{resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id}}"
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref ServerProfile
+      SubnetId: !Ref PublicSubnetA
+      SecurityGroupIds: [!Ref WebSg]
+      MetadataOptions: { HttpTokens: required, HttpEndpoint: enabled }
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs: { VolumeSize: !Ref DiskGb, VolumeType: gp3, Encrypted: true, DeleteOnTermination: false }
+      Tags:
+        - { Key: Name, Value: dental-os }
+        - { Key: Backup, Value: dental-os }
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          # Writes the settings and the install/update script, then tries to install. If the code is not in the bucket yet,
+          # that step stops with a message; upload dental-os.zip and run "sudo dental-os-bootstrap" again.
+          set -eu
+          cat > /etc/dental-os-aws.conf <<'CONF'
+          AWS_REGION=${AWS::Region}
+          CODE_BUCKET=${CodeBucket}
+          DB_HOST=${Db.Endpoint.Address}
+          DB_SECRET_ARN=${DbSecret}
+          OFFSITE_BUCKET=${OffsiteBucket}
+          OFFSITE_REGION=${OffsiteRegion}
+          OFFSITE_KEY_SECRET=${OffsiteKeySecret}
+          OFFSITE_PASSPHRASE_SECRET=${OffsitePassphrase}
+          APP_DOMAIN=${AppDomain}
+          HQ_DOMAIN=${HqDomain}
+          SECURITY_CONTACT=${SecurityContact}
+          CONF
+          chmod 600 /etc/dental-os-aws.conf
+          cat > /usr/local/sbin/dental-os-bootstrap <<'SCRIPT'
+          #!/bin/bash
+          # Installs or updates Dental OS from s3://CODE_BUCKET/dental-os.zip. Safe to run again; data and settings are kept.
+          set -eu
+          . /etc/dental-os-aws.conf
+          export AWS_DEFAULT_REGION=$AWS_REGION
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -y
+          apt-get install -y unzip python3 python3-venv postgresql-client
+          snap list aws-cli >/dev/null 2>&1 || snap install aws-cli --classic
+          AWS=/snap/bin/aws
+          rm -rf /tmp/dental-os-src /tmp/dental-os.zip
+          if ! $AWS s3 cp "s3://$CODE_BUCKET/dental-os.zip" /tmp/dental-os.zip --only-show-errors; then
+            echo "The code is not in the bucket yet. Upload dental-os.zip to s3://$CODE_BUCKET/ and run this again."
+            exit 1
+          fi
+          mkdir -p /tmp/dental-os-src
+          unzip -q /tmp/dental-os.zip -d /tmp/dental-os-src
+          INSTALLER=$(find /tmp/dental-os-src -name install-ubuntu.sh | head -1)
+          [ -n "$INSTALLER" ] || { echo "install-ubuntu.sh is not in the zip. Zip the whole Dental OS folder."; exit 1; }
+          SRC=$(dirname "$(dirname "$INSTALLER")")
+          sh "$INSTALLER"
+          cp "$SRC/requirements-postgres.txt" /opt/dental-os/
+          /opt/dental-os/venv/bin/pip install --quiet -r /opt/dental-os/requirements-postgres.txt
+          DBJSON=$($AWS secretsmanager get-secret-value --secret-id "$DB_SECRET_ARN" --query SecretString --output text)
+          KEYJSON=$($AWS secretsmanager get-secret-value --secret-id "$OFFSITE_KEY_SECRET" --query SecretString --output text)
+          PASS=$($AWS secretsmanager get-secret-value --secret-id "$OFFSITE_PASSPHRASE_SECRET" --query SecretString --output text)
+          export DBJSON KEYJSON PASS DB_HOST APP_DOMAIN HQ_DOMAIN SECURITY_CONTACT OFFSITE_BUCKET OFFSITE_REGION
+          python3 - <<'PY'
+          import json, os, urllib.parse
+          db = json.loads(os.environ["DBJSON"]); key = json.loads(os.environ["KEYJSON"])
+          url = "postgresql://%s:%s@%s:5432/dental_os?sslmode=require" % (
+              urllib.parse.quote(db["username"], safe=""), urllib.parse.quote(db["password"], safe=""), os.environ["DB_HOST"])
+          want = {
+              "DATABASE_URL": url,
+              "PUBLIC_URL": "https://" + os.environ["APP_DOMAIN"],
+              "COOKIE_SECURE": "1",
+              "TRUST_PROXY": "1",
+              "SECURITY_CONTACT": os.environ["SECURITY_CONTACT"],
+              "HQ_HOST": os.environ["HQ_DOMAIN"],
+              "OFFSITE_TARGET": "s3://%s/dental-os" % os.environ["OFFSITE_BUCKET"],
+              "OFFSITE_S3_REGION": os.environ["OFFSITE_REGION"],
+              "OFFSITE_USER": key["id"],
+              "OFFSITE_PASSWORD": key["secret"],
+              "OFFSITE_PASSPHRASE": os.environ["PASS"],
+          }
+          path = "/etc/dental-os.env"
+          lines = open(path).read().splitlines()
+          seen = set(); out = []
+          for line in lines:
+              k = line.split("=", 1)[0] if "=" in line and not line.lstrip().startswith("#") else None
+              if k in want:
+                  out.append("%s=%s" % (k, want[k])); seen.add(k)
+              else:
+                  out.append(line)
+          for k, v in want.items():
+              if k not in seen:
+                  out.append("%s=%s" % (k, v))
+          open(path, "w").write("\n".join(out) + "\n")
+          PY
+          chown root:dentalos /etc/dental-os.env
+          chmod 640 /etc/dental-os.env
+          {
+            echo "$APP_DOMAIN {"
+            printf '\tencode gzip\n\treverse_proxy 127.0.0.1:8000\n\theader {\n\t\t-Server\n\t}\n\trequest_body {\n\t\tmax_size 40MB\n\t}\n}\n'
+            if [ -n "$HQ_DOMAIN" ]; then
+              echo "$HQ_DOMAIN {"
+              printf '\tencode gzip\n\treverse_proxy 127.0.0.1:8000\n\theader {\n\t\t-Server\n\t}\n}\n'
+            fi
+          } > /etc/caddy/Caddyfile
+          systemctl restart dental-os
+          systemctl reload caddy || systemctl restart caddy
+          echo
+          echo "Dental OS is installed and pointed at the PostgreSQL database."
+          echo "Next: sudo -u dentalos /opt/dental-os/deploy/dos create-clinic   then   create-user   then   doctor"
+          SCRIPT
+          chmod 700 /usr/local/sbin/dental-os-bootstrap
+          /usr/local/sbin/dental-os-bootstrap > /var/log/dental-os-bootstrap.log 2>&1 || true
+
+  ServerAddress:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags: [{ Key: Name, Value: dental-os }]
+  ServerAddressLink:
+    Type: AWS::EC2::EIPAssociation
+    Properties: { AllocationId: !GetAtt ServerAddress.AllocationId, InstanceId: !Ref Server }
+
+  # ---------- Daily encrypted snapshots of the server disk (second safety net) ----------
+  SnapshotRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: dlm.amazonaws.com }
+            Action: "sts:AssumeRole"
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSDataLifecycleManagerServiceRole"
+  SnapshotPolicy:
+    Type: AWS::DLM::LifecyclePolicy
+    Properties:
+      Description: Daily snapshot of the Dental OS server disk kept 14 days
+      State: ENABLED
+      ExecutionRoleArn: !GetAtt SnapshotRole.Arn
+      PolicyDetails:
+        ResourceTypes: [VOLUME]
+        TargetTags: [{ Key: Backup, Value: dental-os }]
+        Schedules:
+          - Name: daily
+            CreateRule: { Interval: 24, IntervalUnit: HOURS, Times: ["02:30"] }
+            RetainRule: { Count: 14 }
+            CopyTags: true
+
+Outputs:
+  ServerAddress:
+    Description: Point the A record of AppDomain (and HqDomain) at this address.
+    Value: !Ref ServerAddress
+  CodeBucketName:
+    Description: Upload dental-os.zip here.
+    Value: !Ref CodeBucket
+  ServerId:
+    Description: Open it with Session Manager (EC2, Connect, Session Manager). There is no SSH port.
+    Value: !Ref Server
+  DatabaseAddress:
+    Value: !GetAtt Db.Endpoint.Address
+  OffsitePassphraseSecret:
+    Description: Secrets Manager entry holding the passphrase that locks the off-site copies. Print it and keep it safe.
+    Value: !Ref OffsitePassphrase
