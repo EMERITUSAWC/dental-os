@@ -101,6 +101,8 @@ def suggest_slots(db, clinic, patient_id, pref, today=None, want=3, duration=Non
     from . import scheduling
     from .timeutil import now_local
     now = now_local(clinic["timezone"])
+    if today is not None:
+        now = datetime.datetime.combine(today, datetime.time(0, 0))      # a given day sets the clock too, so a fixed day never goes stale
     today = today or now.date()
     usual = db.execute("""SELECT provider_id FROM appointments WHERE clinic_id = ? AND patient_id = ? AND provider_id IS NOT NULL
                           ORDER BY start_at DESC LIMIT 1""", (clinic["id"], patient_id)).fetchone()
