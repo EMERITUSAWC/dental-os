@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Results and orders") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("results and orders") }}</h1>
+{{ tabs(p, 'results') }}
+<p class="muted small">{{ _("These came from other systems (a laboratory or a hospital) as HL7 messages. They are shown as they were sent and are kept apart from the clinic's own records. A corrected result keeps the value it replaced.") }}</p>
+{% for grp in groups %}
+<section class="card"><h2>{{ grp.title }}</h2>
+  <p class="muted small">{{ _("From %(source)s", source=grp.source) }}{% if grp.number %}, {{ _("order %(n)s", n=grp.number) }}{% endif %}</p>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Test") }}</th><th>{{ _("Result") }}</th><th>{{ _("Normal range") }}</th><th>{{ _("Status") }}</th><th>{{ _("When") }}</th></tr>
+  {% for r in grp.rows %}<tr{% if r.status == 'cancelled' %} class="muted"{% endif %}>
+    <td>{{ r.name }}{% if r.name != r.code %} <span class="muted small">({{ r.code }})</span>{% endif %}</td>
+    <td class="nw">{% if r.status == 'cancelled' %}<s>{{ r.value }} {{ r.units }}</s>{% else %}{% if r.flag and r.flag != 'N' %}<span class="pill {{ 'bad' if r.flag in critical else 'warn' }}" title="{{ _('Flag from the sender') }}">{{ r.flag }}</span> {% endif %}<strong>{{ r.value }}</strong> {{ r.units }}{% endif %}
+      {% if r.note %}<br><span class="small">{{ r.note }}</span>{% endif %}</td>
+    <td class="small">{{ r.ref_range }}</td>
+    <td class="small">{{ _(r.status|capitalize) }}{% if r.previous_value is not none and r.status in ('corrected', 'cancelled') %}<br>{{ _("was %(v)s", v=r.previous_value) }}{% endif %}</td>
+    <td class="nw small">{% if r.observed_at %}{{ r.observed_at[:10]|date }} {{ r.observed_at|time }}{% else %}{{ r.received_at[:10]|date }}{% endif %}</td></tr>{% endfor %}
+  </table></div>
+</section>
+{% endfor %}
+{% if not groups %}<section class="card"><p class="muted">{{ _("No results have been sent in for this patient.") }}</p></section>{% endif %}
+<section class="card"><h2>{{ _("Orders sent in") }}</h2>
+  {% if orders %}<div class="tbl-wrap"><table><tr><th>{{ _("Ordered") }}</th><th>{{ _("From") }}</th><th>{{ _("Priority") }}</th><th>{{ _("Status") }}</th><th>{{ _("Received") }}</th></tr>
+  {% for o in orders %}<tr><td>{{ o.service_name or o.service_code }}{% if o.reason %}<br><span class="small">{{ o.reason }}</span>{% endif %}</td>
+    <td class="small">{{ o.source|replace('|', ' at ') }}{% if o.ordered_by %}<br>{{ o.ordered_by }}{% endif %}<br>{{ _("their number %(n)s", n=o.placer_number) }}</td>
+    <td>{{ _(o.priority|capitalize) }}</td>
+    <td>{% if o.status == 'cancelled' %}{{ _("Cancelled") }}{% elif o.task_id %}<a href="{{ url_for('practice.tasks', view='all') }}">{{ _("Open, with a job on the task list") }}</a>{% else %}{{ _("Open") }}{% endif %}</td>
+    <td class="nw small">{{ o.received_at[:10]|date }}</td></tr>{% endfor %}
+  </table></div>{% else %}<p class="muted">{{ _("No orders have been sent in for this patient.") }}</p>{% endif %}
+</section>
+{% endblock %}

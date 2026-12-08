@@ -1462,7 +1462,7 @@ def _service_labels():
 
 
 DYNAMIC = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
-           "Cover not in force on that day.", "Excess applied.", "Orthodontic lifetime limit reached.", "Yearly maximum reached.", "Refused", "This month", "Last month", "Last 30 days", "This quarter", "This year", "Active", "Completed", "Cancelled", "Membership fee", "Payment", "our team", "Our team", "tooth", "parent", "legal guardian", "authorised person", "the patient"}
+           "Cover not in force on that day.", "Excess applied.", "Orthodontic lifetime limit reached.", "Yearly maximum reached.", "Refused", "This month", "Last month", "Last 30 days", "This quarter", "This year", "Active", "Completed", "Cancelled", "Membership fee", "Payment", "our team", "Our team", "tooth", "parent", "legal guardian", "authorised person", "the patient", "Preliminary", "Final"}
 
 
 def _marked_in_templates():

@@ -314,7 +314,7 @@ class Door(Base):
         self.assertIn("PID-3", text)
 
     def test_messages_that_are_not_patient_messages_are_rejected(self):
-        self.assertEqual(self.ack(self.send(ADT.replace("ADT^A04^ADT_A01", "ORU^R01")))[0], "AR")
+        self.assertEqual(self.ack(self.send(ADT.replace("ADT^A04^ADT_A01", "MDM^T02")))[0], "AR")           # 0.78 takes ORU, ORM and SIU as well
         self.assertEqual(self.ack(self.send(ADT.replace("ADT^A04^ADT_A01", "ADT^A03^ADT_A03")))[0], "AR")
         self.assertEqual(len(self.patients()), 2)
 

@@ -2812,3 +2812,55 @@ CREATE TABLE IF NOT EXISTS user_tours (
   done_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (user_id, tour)
 );
+
+-- 0.78: results and orders that other systems send in as HL7 messages (ORU and ORM). They are kept as the other system sent them
+-- and are never mixed into the clinic's own records. A result is found again by the sender and its own numbers, so a resend or a
+-- correction changes the same row. The old value is kept when a result is corrected or withdrawn.
+CREATE TABLE IF NOT EXISTS external_results (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  source TEXT NOT NULL,                                   -- the sending application and facility, MSH-3|MSH-4
+  placer_number TEXT NOT NULL DEFAULT '',
+  filler_number TEXT NOT NULL DEFAULT '',
+  panel_code TEXT NOT NULL DEFAULT '',
+  panel_name TEXT NOT NULL DEFAULT '',
+  set_id TEXT NOT NULL DEFAULT '',
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  value TEXT NOT NULL DEFAULT '',
+  units TEXT NOT NULL DEFAULT '',
+  ref_range TEXT NOT NULL DEFAULT '',
+  flag TEXT NOT NULL DEFAULT '',                          -- L, H, LL, HH, A, N and so on, as sent
+  status TEXT NOT NULL CHECK (status IN ('preliminary','final','corrected','cancelled')),
+  observed_at TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  previous_value TEXT,
+  received_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, source, filler_number, placer_number, panel_code, code, set_id)
+);
+CREATE INDEX IF NOT EXISTS idx_external_results_patient ON external_results(clinic_id, patient_id, observed_at);
+
+CREATE TABLE IF NOT EXISTS external_orders (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  source TEXT NOT NULL,
+  placer_number TEXT NOT NULL,
+  filler_number TEXT NOT NULL DEFAULT '',
+  service_code TEXT NOT NULL DEFAULT '',
+  service_name TEXT NOT NULL DEFAULT '',
+  priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('normal','high','urgent')),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','cancelled')),
+  ordered_by TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  ordered_at TEXT,
+  requested_for TEXT,
+  task_id INTEGER REFERENCES tasks(id),                   -- the job the front desk was given for this order
+  received_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, source, placer_number)
+);
+CREATE INDEX IF NOT EXISTS idx_external_orders_patient ON external_orders(clinic_id, patient_id, received_at);
