@@ -5,7 +5,7 @@ and an ACK; a missing or wrong key, a key that cannot write, or too many request
 from flask import Blueprint, Response, request
 
 from .db import get_db
-from .services import apikeys, hl7inbound, throttle
+from .services import apikeys, hl7inbound
 
 bp = Blueprint("hl7", __name__, url_prefix="/api/hl7")
 RATE_PER_MINUTE = 300
@@ -24,10 +24,11 @@ def receive():
         resp = _text("Send a valid key as 'Authorization: Bearer <key>'.\n", 401)
         resp.headers["WWW-Authenticate"] = "Bearer"
         return resp
-    if key["access"] != "write" or key["fhir"]:
-        return _text("This key cannot add or change patients. Make a read and write key under Tools, API and webhooks.\n", 403)
-    if not throttle.allow(db, f"hl7:{key['id']}", RATE_PER_MINUTE, 1):
-        resp = _text("Too many requests. The limit is 300 a minute for each key.\n", 429)
+    problem = hl7inbound.gate(db, key, RATE_PER_MINUTE)
+    if problem and problem[0] == "forbidden":
+        return _text(problem[1] + "\n", 403)
+    if problem:
+        resp = _text(problem[1] + "\n", 429)
         resp.headers["Retry-After"] = "60"
         return resp
     db.commit()                                              # the count must survive a refused message, or a flood of bad ones is never slowed

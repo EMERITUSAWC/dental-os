@@ -1,0 +1,22 @@
+[Unit]
+Description=Dental OS HL7 listener (MLLP)
+After=network.target dental-os.service
+
+[Service]
+User=dentalos
+Group=dentalos
+WorkingDirectory=/opt/dental-os
+# DENTAL_OS_MLLP_KEY=dos_... goes in this file, which only root and the dentalos user can read. Never on the command line.
+EnvironmentFile=/etc/dental-os.env
+# Listens on this computer only. To take messages from another computer, add TLS and/or --allow, for example:
+#   --host 0.0.0.0 --allow 192.168.50.0/24 --tls-cert /etc/dental-os/hl7.pem --tls-key /etc/dental-os/hl7.key
+ExecStart=/opt/dental-os/venv/bin/flask --app wsgi mllp --host 127.0.0.1 --port 2575
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/dental-os
+
+[Install]
+WantedBy=multi-user.target
