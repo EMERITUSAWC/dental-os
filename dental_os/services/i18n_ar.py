@@ -4,6 +4,7 @@ language is Modern Standard Arabic, written right to left. The staff screens fal
 line is here, with the same %(fields)s. A native speaker should check it before a clinic relies on it."""
 
 WORDS = {
+    'Visits': 'الزيارات',
     'Thank you. The clinic has your agreement and will contact you to book.': 'شكراً. وصلت موافقتك إلى العيادة وستتصل بك لحجز موعد.',
     'Thank you. The clinic will check your answers.': 'شكراً. ستراجع العيادة إجاباتك.',
     'Thank you. We have your answer.': 'شكراً. وصلتنا إجابتك.',

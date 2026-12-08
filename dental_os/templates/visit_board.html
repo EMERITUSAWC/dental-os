@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_visit_actions.html" import actions with context %}
+{% block title %}{{ _("Visits") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Who is here now") }}</h1>
+<p class="muted small">{{ _("The emergency list puts the most urgent first, then whoever has waited longest. Register arrivals and plan visits from each patient's Visits tab.") }}</p>
+{% set back = url_for('visits.board') %}
+<section class="card"><h2>{{ _("Emergency") }} ({{ b.emergency|length }})</h2>
+  {% if b.emergency %}<div class="tbl-wrap"><table><tr><th>{{ _("Triage") }}</th><th>{{ _("Patient") }}</th><th>{{ _("Waiting") }}</th><th>{{ _("Details") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for v in b.emergency %}<tr><td><span class="pill {{ 'bad' if v.triage_level <= 2 else ('warn' if v.triage_level == 3 else '') }}">{{ v.triage_level }}: {{ _(triage[v.triage_level]) }}</span></td>
+    <td><a href="{{ url_for('visits.patient', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a></td>
+    <td class="nw">{{ _("%(n)s min", n=v.waiting_min) }}</td>
+    <td class="small">{{ v.reason }}{% if v.location %}<br>{{ v.location }}{% endif %}{% if v.provider_name %}<br>{{ v.provider_name }}{% endif %}</td>
+    <td>{{ actions(v, back, allowed, dispositions) }}</td></tr>{% endfor %}
+  </table></div>{% else %}<p class="muted">{{ _("Nobody is waiting in the emergency department.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Inpatient stays") }} ({{ b.inpatients|length }})</h2>
+  {% if b.inpatients %}<div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Ward or bed") }}</th><th>{{ _("Since") }}</th><th>{{ _("Days") }}</th><th>{{ _("Details") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for v in b.inpatients %}<tr><td><a href="{{ url_for('visits.patient', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a></td>
+    <td>{{ v.location }}</td><td class="nw small">{{ v.arrived_at[:10]|date }} {{ v.arrived_at|time }}</td><td>{{ v.days }}</td>
+    <td class="small">{{ v.reason }}{% if v.provider_name %}<br>{{ v.provider_name }}{% endif %}</td>
+    <td>{{ actions(v, back, allowed, dispositions) }}</td></tr>{% endfor %}
+  </table></div>{% else %}<p class="muted">{{ _("Nobody is staying in.") }}</p>{% endif %}
+</section>
+{% for key, title in (('day_cases', _('Day cases here now')), ('outpatients', _('Outpatients here now'))) %}
+<section class="card"><h2>{{ title }} ({{ b[key]|length }})</h2>
+  {% if b[key] %}<div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Since") }}</th><th>{{ _("Details") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for v in b[key] %}<tr><td><a href="{{ url_for('visits.patient', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a></td>
+    <td class="nw small">{{ v.arrived_at|time }}</td><td class="small">{{ v.reason }}{% if v.location %}<br>{{ v.location }}{% endif %}{% if v.provider_name %}<br>{{ v.provider_name }}{% endif %}</td>
+    <td>{{ actions(v, back, allowed, dispositions) }}</td></tr>{% endfor %}
+  </table></div>{% else %}<p class="muted">{{ _("Nobody at the moment.") }}</p>{% endif %}
+</section>
+{% endfor %}
+{% for key, title in (('today', _('Planned for today')), ('later', _('Planned for later'))) %}
+<section class="card"><h2>{{ title }} ({{ b[key]|length }})</h2>
+  {% if b[key] %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("Kind") }}</th><th>{{ _("Patient") }}</th><th>{{ _("Details") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for v in b[key] %}<tr><td class="nw small">{{ v.planned_for[:10]|date }} {{ v.planned_for|time }}</td><td>{{ _(types[v.visit_type]) }}</td>
+    <td><a href="{{ url_for('visits.patient', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a></td>
+    <td class="small">{{ v.reason }}{% if v.location %}<br>{{ v.location }}{% endif %}{% if v.provider_name %}<br>{{ v.provider_name }}{% endif %}</td>
+    <td>{{ actions(v, back, allowed, dispositions) }}</td></tr>{% endfor %}
+  </table></div>{% else %}<p class="muted">{{ _("Nothing planned.") }}</p>{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

@@ -10,6 +10,7 @@
   <a href="{{ url_for('record.files_view', pid=p.id) }}" class="{{ 'on' if active == 'files' }}">{{ _("Files") }}</a>
   <a href="{{ url_for('care.images', pid=p.id) }}" class="{{ 'on' if active == 'images' }}">{{ _("X-ray layouts") }}</a>
   <a href="{{ url_for('care.vitals', pid=p.id) }}" class="{{ 'on' if active == 'vitals' }}">{{ _("Vitals") }}</a>
+  <a href="{{ url_for('visits.patient', pid=p.id) }}" class="{{ 'on' if active == 'visits' }}">{{ _("Visits") }}</a>
   <a href="{{ url_for('care.results', pid=p.id) }}" class="{{ 'on' if active == 'results' }}">{{ _("Results") }}</a>
   <a href="{{ url_for('care.prescriptions', pid=p.id) }}" class="{{ 'on' if active == 'rx' }}">{{ _("Prescriptions") }}</a>
   <a href="{{ url_for('care.patient_referrals', pid=p.id) }}" class="{{ 'on' if active == 'referrals' }}">{{ _("Referrals") }}</a>

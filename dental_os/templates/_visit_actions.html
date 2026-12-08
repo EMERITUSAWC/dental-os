@@ -1,0 +1,19 @@
+{# What can be done to one visit, as small forms. v is a visit row, back is where to return to afterwards. #}
+{% macro actions(v, back, allowed, dispositions) %}
+{% if v.status == 'planned' %}
+<form method="post" action="{{ url_for('visits.begin', vid=v.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <button type="submit">{{ _("They are here") }}</button></form>
+<form method="post" action="{{ url_for('visits.no_show', vid=v.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <button type="submit">{{ _("Did not come") }}</button></form>
+<form method="post" action="{{ url_for('visits.cancel', vid=v.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <input name="reason" maxlength="500" placeholder="{{ _('Why') }}" aria-label="{{ _('Reason for cancelling visit %(n)s', n=v.id) }}"> <button type="submit">{{ _("Cancel") }}</button></form>
+{% elif v.status == 'in' %}
+<form method="post" action="{{ url_for('visits.finish', vid=v.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <select name="disposition" aria-label="{{ _('How visit %(n)s ended', n=v.id) }}">{% for d in allowed[v.visit_type] %}<option value="{{ d }}">{{ _(dispositions[d]) }}</option>{% endfor %}</select>
+  <input name="note" maxlength="500" placeholder="{{ _('Note (optional)') }}" aria-label="{{ _('Note for visit %(n)s', n=v.id) }}"> <button class="primary" type="submit">{{ _("Finish") }}</button></form>
+{% if v.visit_type == 'emergency' %}
+<form method="post" action="{{ url_for('visits.admit', vid=v.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <input name="location" maxlength="60" placeholder="{{ _('Ward or bed') }}" aria-label="{{ _('Ward or bed for the stay from visit %(n)s', n=v.id) }}"> <button type="submit">{{ _("Admit as an inpatient") }}</button></form>
+{% endif %}
+{% endif %}
+{% endmacro %}

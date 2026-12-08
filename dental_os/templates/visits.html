@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% from "_visit_actions.html" import actions with context %}
+{% block title %}{{ _("Visits") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("visits") }}</h1>
+{{ tabs(p, 'visits') }}
+<p class="muted small">{{ _("A visit is outpatient (seen and goes home), a day case (a procedure, home the same day), an inpatient stay, or an emergency (sorted by how urgent it is). Each kind has its own reasons for leaving.") }} <a href="{{ url_for('visits.board') }}">{{ _("See who is here now") }}</a></p>
+<div class="grid two">
+<form method="post" action="{{ url_for('visits.arrive', pid=p.id) }}" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <h2>{{ _("Register an arrival") }}</h2>
+  <label for="arr-type">{{ _("Kind of visit") }}</label>
+  <select id="arr-type" name="visit_type">{% for k, label in types.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+  <label for="arr-triage">{{ _("Triage level (emergency only)") }}</label>
+  <select id="arr-triage" name="triage_level"><option value="">{{ _("Not an emergency") }}</option>{% for n, label in triage.items() %}<option value="{{ n }}">{{ n }}: {{ _(label) }}</option>{% endfor %}</select>
+  <label for="arr-reason">{{ _("Reason") }}</label><input id="arr-reason" name="reason" maxlength="200">
+  <label for="arr-place">{{ _("Room, bay or ward") }}</label><input id="arr-place" name="location" maxlength="60">
+  <label for="arr-who">{{ _("Dentist") }}</label>
+  <select id="arr-who" name="provider_id"><option value="">{{ _("Not chosen yet") }}</option>{% for d in providers %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select>
+  <p><button class="primary" type="submit">{{ _("Register the arrival") }}</button></p>
+</form>
+<form method="post" action="{{ url_for('visits.plan', pid=p.id) }}" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <h2>{{ _("Plan a visit") }}</h2>
+  <label for="pl-type">{{ _("Kind of visit") }}</label>
+  <select id="pl-type" name="visit_type">{% for k, label in types.items() if k != 'emergency' %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+  <label for="pl-when">{{ _("Day and time") }}</label><input id="pl-when" name="planned_for" type="datetime-local" required>
+  <label for="pl-reason">{{ _("Reason") }}</label><input id="pl-reason" name="reason" maxlength="200">
+  <label for="pl-place">{{ _("Room, bay or ward") }}</label><input id="pl-place" name="location" maxlength="60">
+  <label for="pl-who">{{ _("Dentist") }}</label>
+  <select id="pl-who" name="provider_id"><option value="">{{ _("Not chosen yet") }}</option>{% for d in providers %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select>
+  <p><button class="primary" type="submit">{{ _("Plan the visit") }}</button></p>
+  <p class="muted small">{{ _("An emergency cannot be planned. Register it when the person arrives.") }}</p>
+</form>
+</div>
+<section class="card"><h2>{{ _("Visits so far") }}</h2>
+  {% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Kind") }}</th><th>{{ _("When") }}</th><th>{{ _("Status") }}</th><th>{{ _("Details") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for v in rows %}<tr>
+    <td>{{ _(types[v.visit_type]) }}{% if v.triage_level %}<br><span class="pill {{ 'bad' if v.triage_level <= 2 else ('warn' if v.triage_level == 3 else '') }}">{{ v.triage_level }}: {{ _(triage[v.triage_level]) }}</span>{% endif %}</td>
+    <td class="nw small">{% if v.arrived_at %}{{ v.arrived_at[:10]|date }} {{ v.arrived_at|time }}{% if v.ended_at %}<br>{{ _("to") }} {{ v.ended_at[:10]|date }} {{ v.ended_at|time }}{% endif %}{% elif v.planned_for %}{{ v.planned_for[:10]|date }} {{ v.planned_for|time }}{% endif %}</td>
+    <td>{{ _(words[v.status]) }}{% if v.disposition %}<br><span class="small">{{ _(dispositions[v.disposition]) }}</span>{% endif %}</td>
+    <td class="small">{% if v.reason %}{{ v.reason }}{% endif %}{% if v.location %}<br>{{ v.location }}{% endif %}{% if v.provider_name %}<br>{{ v.provider_name }}{% endif %}{% if v.note %}<br>{{ v.note }}{% endif %}{% if v.from_visit_id %}<br>{{ _("Admitted from an emergency visit") }}{% endif %}</td>
+    <td>{{ actions(v, url_for('visits.patient', pid=p.id), allowed, dispositions) }}</td></tr>{% endfor %}
+  </table></div>{% else %}<p class="muted">{{ _("No visits have been recorded for this patient.") }}</p>{% endif %}
+</section>
+{% endblock %}
