@@ -1,0 +1,63 @@
+# Dental OS
+
+Dental OS is practice management software for dental clinics, built by Tell (Clement Wewotah Abagna, Accra). It is the base that Aukhenz HealthOS grows from, so every step should also be a step towards a hospital system. Python 3.13, Flask, SQLite by default, PostgreSQL when `DATABASE_URL` is set.
+
+## How to work with Tell
+
+- Never say something is complete, connected, tested or working unless you ran it and saw it. Say what you ran and what it printed. If you could not check something, say so and say exactly what access was missing.
+- Inspect before you change. Do not break what already works. Work on a branch, open a pull request, and wait for Tell's yes before merging.
+- Keep an honest condition rating for anything you review: Excellent, Needs improvement, Incomplete or Critical.
+- Ask a question only when the answer changes functionality, cost, security, compliance or direction. Otherwise take the best option, say which one you took, and carry on.
+- Plain, spoken UK English. No em dashes. No emojis. Short sentences.
+- Dental OS must be finished before Tell buys anything for it (domains, hosting, tools). Do not spend money or buy anything.
+- Patient data is sensitive. Never put real patient data in tests, logs, commit messages or pull requests.
+
+## Commands
+
+```
+pip install -r requirements.txt -r requirements-imaging.txt
+export FLASK_APP=dental_os
+python -m unittest discover -s tests -t .            # whole suite (what CI runs)
+python -W ignore -m unittest tests.test_v80           # one module
+```
+
+PostgreSQL: install `requirements-postgres.txt`, then set `DENTAL_OS_TEST_PG=postgresql://user:pass@host:5432/db` and run the same commands. The case-blind user names need ICU in PostgreSQL. On a server built without ICU, `tests.test_v14` fails by design, and that is the only expected failure. Run SQLite and PostgreSQL both before you call a change done.
+
+The suite is big (about 75 test modules). On a small machine run modules one at a time, not in parallel.
+
+## Layout
+
+- `dental_os/__init__.py`: app factory. Each area is a blueprint in `dental_os/<area>views.py`, imported and registered here.
+- `dental_os/services/`: the rules. Views stay thin, services hold the logic and are what the tests hit first.
+- `dental_os/templates/`: Jinja pages. Partials start with `_`.
+- `dental_os/schema.sql`: every table. Uses `CREATE TABLE IF NOT EXISTS`, so a new table is appended and existing databases pick it up. Every business table has `clinic_id` and code always filters by it.
+- `dental_os/auth.py`: `clinical_required` and the other access decorators. Every clinical route needs one.
+- `dental_os/services/privacy.py`: lists tables that hold patient data (`DIRECT`), what anonymise clears, and what blocks it. A new patient table must be added here.
+- `dental_os/version.py`: the version number.
+- `docs/CHANGES-<version>.md`: one change note per release. `docs/FEATURES.md`: one row per feature. `docs/SECURITY.md` and `README.md` carry version lines too.
+- `tests/test_vNN.py`: one test module per release.
+- `deploy/`: install scripts, service files, AWS kit. `tools/`: helper scripts.
+- `.github/workflows/tests.yml`: runs the suite on SQLite and on PostgreSQL 16 for every push to main and every pull request.
+
+## Rules the tests enforce
+
+- Every `_("...")` string in a template must exist in `dental_os/services/i18n_fr.py` (the `FR` dictionary). Staff screens get French in their own file (see `i18n_fr_staff41.py` for the pattern).
+- A dictionary of labels used by a template (for example visit kinds) must be listed in `LABEL_DICTS` in `tests/test_v09.py`.
+- Patient-facing words must also exist in the Spanish, Portuguese and Arabic `WORDS` in `i18n_es.py`, `i18n_pt.py` and `i18n_ar.py` (checked by `tests/test_v66.py`).
+- Words typed by staff are shown as plain text, never as HTML.
+- The audit trail says what happened (for example `visit.finish`), never the words someone typed.
+
+## How a release step is built (0.80 visit types is the worked example)
+
+1. Read `docs/CHANGES-0.80.md` and the files it names, then copy the pattern.
+2. Write the failing tests first (`tests/test_vNN.py`), watch them fail, then write the service, the blueprint, the templates and the schema.
+3. Add the nav link, the privacy entry, the French and other words, the `LABEL_DICTS` entries.
+4. Add `docs/CHANGES-<version>.md`, the `FEATURES.md` row, and bump `version.py`.
+5. Run the new module, then the whole suite on SQLite and on PostgreSQL. Break the new code on purpose in a few places and check a test catches each break.
+6. Commit on a branch, open a pull request that says what was and was not verified, and wait for Tell.
+
+## Where things stand
+
+- Version 0.80 is merged to main (visit types: outpatient, day case, inpatient, emergency with Manchester triage levels).
+- Next roadmap steps, not started and not yet chosen by Tell: wards and beds, hospital billing and coding, pharmacy, lab, imaging and RIS, emergency department depth, theatre, nursing, specialties and population health.
+- Known gaps: the version lines and notes in `README.md` and `docs/SECURITY.md` on main are behind: the tool used to push could not write those two files, so the 0.76 to 0.80 entries are not there yet. Check them before you trust either file. The GitHub Actions run has not started yet, so the CI file is unproven. The real psycopg driver is only tested where PostgreSQL is available. Tell's list of 21 HealthOS modules and 10 AI agents has not been given yet, so the HealthOS gap map is provisional.
