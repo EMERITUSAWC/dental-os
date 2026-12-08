@@ -5,6 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .safeurl import local_path
 from .auth import clinical_required, manager_required
 from .db import get_db
+from .services import hl7inbound as HI
 from .services import (audit, contactlog as CL, files as F, letters as L, mounts as M, patients as P, prescriptions as RX,
                        referrals as REF, vitals as V)
 from .services.timeutil import now_local
@@ -223,6 +224,16 @@ def referral_source(pid):
         db.rollback()
         flash(str(exc), "error")
     return redirect(url_for("views.patient_view", pid=pid))
+
+
+# ------------------------------------------------------------------------------------------------------------------- results and orders sent in
+@bp.get("/patients/<int:pid>/results")
+@clinical_required
+def results(pid):
+    db, cid = get_db(), g.clinic["id"]
+    p = _patient(pid)
+    return render_template("results.html", p=p, groups=HI.results_for_patient(db, cid, pid), orders=HI.orders_for_patient(db, cid, pid),
+                           critical=HI.CRITICAL_FLAGS)
 
 
 # ------------------------------------------------------------------------------------------------------------------- vitals

@@ -24,9 +24,12 @@
   <p class="muted small">The ordinary API never returns clinical records. A FHIR key does: medical alerts, treatment, prescriptions and insurance, in the
     international FHIR R4 format at <code>/api/fhir/R4</code>. Make one only for a hospital, health system or program the clinic has an agreement with,
     and has a legal basis to share records with. Every record it reads is listed in that patient's "who looked" log.</p>
-  <p class="muted small">A hospital system or interface engine can send a registered or updated patient as an HL7 v2 ADT message to
-    <code>/api/hl7/v2</code> with a read and write key. The reply is the standard HL7 acknowledgement, with the reason when a message is refused.
-    A possible duplicate is never merged by itself, and a message never switches on consent to messages or offers.</p>
+  <p class="muted small">A hospital system or interface engine can send HL7 v2 messages to <code>/api/hl7/v2</code> with a read and write key: a registered
+    or updated patient (ADT), lab and hospital results (ORU^R01), orders (ORM^O01) and appointments (SIU S12, S14, S15 and S26). The reply is the
+    standard HL7 acknowledgement, with the reason when a message is refused. Send the patient first: results, orders and appointments never create a
+    patient, and the name and birthday in the message must match the record. A possible duplicate is never merged by itself, and a message never
+    switches on consent to messages or offers. Results appear on the patient's Results tab; an order gives the front desk a job; a critical result
+    makes an urgent job.</p>
 </section>
 
 <section class="card"><h2>Webhooks</h2>

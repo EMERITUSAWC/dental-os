@@ -309,6 +309,228 @@ def patient_from_adt(msg):
     }
 
 
+# ---------------------------------------------------------------------------------------------------------- inbound ORU, ORM, SIU
+MAX_VALUE = 2000
+RESULT_STATUS = {"F": "final", "C": "corrected", "P": "preliminary", "R": "preliminary", "X": "cancelled"}
+ORDER_CONTROLS = ("NW", "CA", "XO", "DC")
+APPOINTMENT_EVENTS = ("S12", "S14", "S15", "S26")
+PRIORITIES = {"S": "urgent", "STAT": "urgent", "A": "high", "T": "high"}       # table 0485: R routine and everything else is normal
+TITLES = {"dr", "mr", "mrs", "ms", "miss", "prof", "professor", "doctor"}
+_TS = re.compile(r"^(\d{4})(\d{2})(\d{2})(?:(\d{2})(?:(\d{2})(?:(\d{2})(?:\.\d+)?)?)?)?\s*(?:([+-])(\d{2})(\d{2}))?$")
+
+
+def parse_ts(ts):
+    """HL7 date and time to ('YYYY-MM-DD HH:MM', offset in minutes or None). Empty gives (None, None). The time zone is returned,
+    not applied, because only the caller knows the clinic's own."""
+    t = (ts or "").strip()
+    if not t:
+        return None, None
+    m = _TS.match(t)
+    if not m:
+        raise Hl7Error(f"'{ts}' is not a date and time.")
+    y, mo, d, h, mi, _s, sign, oh, om = m.groups()
+    try:
+        datetime.datetime(int(y), int(mo), int(d), int(h or 0), int(mi or 0))
+    except ValueError:
+        raise Hl7Error(f"'{ts}' is not a real date and time.") from None
+    off = None
+    if sign:
+        off = (int(oh) * 60 + int(om)) * (1 if sign == "+" else -1)
+    return f"{y}-{mo}-{d} {h or '00'}:{mi or '00'}", off
+
+
+def _when(ts):
+    return parse_ts(ts)[0]
+
+
+def name_tokens(text):
+    """The words of a person's name without titles, lower case, so 'Dr Kofi Boateng' and 'Boateng^Kofi' compare equal."""
+    return frozenset(w for w in re.split(r"[^\w]+", (text or "").casefold()) if w and w not in TITLES)
+
+
+def _patient_ref(msg):
+    """Who the message is about: the id the sender uses (PID-3), the assigning authority, the names and the birthday. The names and
+    birthday are not stored; the caller checks them against the record the id points to, so a wrong id never lands on someone else."""
+    pid = msg.first("PID")
+    if pid is None:
+        raise Hl7Error("The PID segment (the patient) is missing.")
+    ids = pid.reps(3) or pid.reps(2)
+    first = ids[0] if ids else []
+    mrn = first[0].strip() if first else ""
+    if not mrn:
+        raise Hl7Error("The patient's id (PID-3) is needed so the right patient is found.")
+    names = pid.reps(5)
+    family = names[0][0].strip() if names and names[0] else ""
+    given = names[0][1].strip() if names and len(names[0]) > 1 else ""
+    if not family:
+        raise Hl7Error("The patient's family name (PID-5) is needed so we can check it is the right patient.")
+    return {"mrn": mrn, "authority": first[3].strip() if len(first) > 3 else "", "family": family, "given": given,
+            "dob": to_iso_date(pid.get(7))}
+
+
+def _text(seg, n):
+    """Field n as plain text: repeats on separate lines, components joined by a space."""
+    return "\n".join(" ".join(c for c in rep if c) for rep in seg.reps(n)).strip()
+
+
+def _obx_value(obx):
+    kind = obx.get(2).strip().upper()
+    if kind in ("ED", "RP"):
+        return f"({kind} attachment not stored)"
+    reps = obx.reps(5)
+    if kind in ("CE", "CWE", "CNE", "CF"):
+        out = [(r[1] if len(r) > 1 and r[1] else (r[0] if r else "")) for r in reps]
+    elif kind == "SN":
+        out = ["".join(r) for r in reps]
+    else:
+        out = [r[0] if r else "" for r in reps]
+    return "\n".join(out).strip()[:MAX_VALUE]
+
+
+def result_from_oru(msg):
+    """Results from an ORU^R01 message: {'patient': {...}, 'results': [one dict per OBX]}. Each result carries the order numbers
+    (placer, filler), the panel (OBR-4), the test code and name, the value, units, range, flag, and its status. A NTE segment belongs
+    to the result above it. Every result needs a code and a known status, because the status decides whether it may replace one."""
+    if msg.type != "ORU" or msg.event != "R01":
+        raise Hl7Error(f"{msg.type}^{msg.event} is not a message this system takes here. It takes ORU^R01.", "AR")
+    patient = _patient_ref(msg)
+    results, obr, last = [], {"placer": "", "filler": "", "panel_code": "", "panel_name": "", "at": None}, None
+    for s in msg.segments:
+        if s.name == "OBR":
+            panel = s.comps(4)
+            code = panel[0].strip() if panel else ""
+            name = panel[1].strip() if len(panel) > 1 else ""
+            obr = {"placer": s.get(2).strip(), "filler": s.get(3).strip(), "panel_code": code[:60], "panel_name": (name or code)[:120],
+                   "at": _when(s.get(7))}
+            last = None
+        elif s.name == "OBX":
+            ident = s.comps(3)
+            code = ident[0].strip() if ident else ""
+            if not code:
+                raise Hl7Error(f"OBX {s.get(1) or len(results) + 1}: the test code (OBX-3) is needed.")
+            letter = s.get(11).strip().upper()
+            if not letter:
+                raise Hl7Error(f"OBX {s.get(1) or len(results) + 1}: the result status (OBX-11) is needed: F, C, P or X.")
+            if letter not in RESULT_STATUS:
+                raise Hl7Error(f"OBX {s.get(1) or len(results) + 1}: '{letter}' is not a result status this system knows. Use F, C, P or X.")
+            units = s.comps(6)
+            last = {
+                "placer": obr["placer"][:60], "filler": obr["filler"][:60], "panel_code": obr["panel_code"], "panel_name": obr["panel_name"],
+                "set_id": s.get(1).strip()[:10], "code": code[:60], "name": (ident[1].strip() if len(ident) > 1 and ident[1].strip() else code)[:120],
+                "value": _obx_value(s), "units": ((units[0] or (units[1] if len(units) > 1 else "")).strip() if units else "")[:30],
+                "range": s.get(7).strip()[:60], "flag": s.get(8).strip().upper()[:10], "status": letter, "status_word": RESULT_STATUS[letter],
+                "observed_at": _when(s.get(14)) or _when(s.get(19)) or obr["at"], "note": "",
+            }
+            results.append(last)
+        elif s.name == "NTE" and last is not None:
+            text = _text(s, 3)
+            if text:
+                last["note"] = (last["note"] + " " + text).strip()[:MAX_VALUE]
+    if not results:
+        raise Hl7Error("The message has no results in it (no OBX segments).")
+    return {"patient": patient, "results": results}
+
+
+def order_from_orm(msg):
+    """An order from an ORM^O01 message: the control (NW new, CA cancel, XO change, DC discontinue), the order numbers, what is
+    wanted (OBR-4), how urgent (ORC-7, table 0485), who ordered it, why, and any comments. A cancellation does not need to say what
+    the order was."""
+    if msg.type != "ORM" or msg.event != "O01":
+        raise Hl7Error(f"{msg.type}^{msg.event} is not a message this system takes here. It takes ORM^O01.", "AR")
+    patient = _patient_ref(msg)
+    orc, obr = msg.first("ORC"), msg.first("OBR")
+    if orc is None:
+        raise Hl7Error("The ORC segment (the order) is missing.")
+    control = orc.get(1).strip().upper()
+    if control not in ORDER_CONTROLS:
+        raise Hl7Error(f"'{control}' is not an order control this system takes. Use {', '.join(ORDER_CONTROLS)}.")
+    placer = orc.get(2).strip() or (obr.get(2).strip() if obr is not None else "")
+    if not placer:
+        raise Hl7Error("The order number (ORC-2) is needed so the same order is found next time.")
+    service = obr.comps(4) if obr is not None else []
+    code = service[0].strip() if service else ""
+    name = (service[1].strip() if len(service) > 1 else "") or code
+    if not code and not name and control in ("NW", "XO"):
+        raise Hl7Error("What is being ordered (OBR-4) is needed.")
+    letter = orc.get(7, 6).strip().upper() or (obr.get(27, 6).strip().upper() if obr is not None else "")
+    by = orc.comps(12)
+    ordered_by = " ".join(p.strip() for p in by[1:3] if p.strip()) or (by[0].strip() if by else "")
+    reason = ""
+    if obr is not None:
+        r = obr.comps(31)
+        reason = ((r[1] if len(r) > 1 and r[1] else (r[0] if r else "")) or "").strip()
+    notes = " ".join(t for t in (_text(n, 3) for n in msg.all("NTE")) if t)
+    return {"patient": patient, "control": control, "placer": placer[:60], "filler": (orc.get(3).strip())[:60], "service_code": code[:60],
+            "service_name": name[:120], "priority": PRIORITIES.get(letter, "normal"), "ordered_by": ordered_by[:120],
+            "reason": reason[:300], "note": notes[:1000], "ordered_at": _when(orc.get(9)), "requested_for": _when(orc.get(7, 4))}
+
+
+def _duration(s, units_field, length_field):
+    raw = s.get(length_field).strip()
+    if not raw:
+        return None
+    try:
+        n = float(raw)
+    except ValueError:
+        raise Hl7Error(f"'{raw}' is not a length of time in minutes.") from None
+    unit = s.get(units_field).strip().upper()
+    mult = 60 if unit in ("H", "HR", "HRS", "HOUR", "HOURS") else 1
+    return int(round(n * mult))
+
+
+def appointment_from_siu(msg):
+    """An appointment from an SIU message (S12 new, S14 changed, S15 cancelled, S26 patient did not come). For S12 and S14: the
+    sender's appointment id, the start (and its time zone offset if it had one), the length in minutes, the dentist, the chair, and
+    why. For S15 and S26 only the id is needed. The dentist and chair are returned as the sender wrote them; the caller matches
+    them to this clinic's own."""
+    if msg.type != "SIU" or msg.event not in APPOINTMENT_EVENTS:
+        raise Hl7Error(f"{msg.type}^{msg.event} is not a message this system takes here. It takes SIU {', '.join(APPOINTMENT_EVENTS)}.", "AR")
+    patient = _patient_ref(msg)
+    sch = msg.first("SCH")
+    if sch is None:
+        raise Hl7Error("The SCH segment (the appointment) is missing.")
+    appt_id = sch.get(2).strip() or sch.get(1).strip()
+    if not appt_id:
+        raise Hl7Error("The appointment id (SCH-1 or SCH-2) is needed so the same appointment is found next time.")
+    out = {"patient": patient, "event": msg.event, "appt_id": appt_id[:80], "start": None, "utc_offset": None, "duration": None,
+           "provider": "", "chair": "", "category": "", "note": ""}
+    if msg.event in ("S15", "S26"):
+        return out
+    resources = [s for s in msg.segments if s.name in ("AIS", "AIG", "AIP", "AIL")]
+    ts = sch.get(11, 4).strip()
+    if not ts:
+        for s in resources:
+            ts = s.get({"AIS": 4, "AIG": 6, "AIP": 6, "AIL": 6}[s.name]).strip()
+            if ts:
+                break
+    out["start"], out["utc_offset"] = parse_ts(ts)
+    if not out["start"]:
+        raise Hl7Error("The start time (SCH-11) is needed.")
+    out["duration"] = _duration(sch, 10, 9)
+    if out["duration"] is None:
+        for s in resources:
+            if s.name in ("AIP", "AIG"):
+                out["duration"] = _duration(s, 10, 9)
+            elif s.name == "AIS":
+                out["duration"] = _duration(s, 9, 8)
+            if out["duration"] is not None:
+                break
+    if not out["duration"] or out["duration"] <= 0:
+        raise Hl7Error("The length of the appointment (SCH-9, in minutes) is needed.")
+    aip = msg.first("AIP")
+    who = aip.comps(3) if aip is not None else []
+    out["provider"] = " ".join(p.strip() for p in who[1:4] if p.strip()) or (who[0].strip() if who else "")
+    if not out["provider"]:
+        raise Hl7Error("The dentist (AIP-3) is needed.")
+    ail = msg.first("AIL")
+    where = ail.comps(3) if ail is not None else []
+    out["chair"] = next((p.strip() for p in where[:3] if p.strip()), "")
+    why = sch.comps(7)
+    out["category"] = ((why[1] if len(why) > 1 and why[1] else (why[0] if why else "")) or "").strip()[:60]
+    out["note"] = " ".join(t for t in (_text(n, 3) for n in msg.all("NTE")) if t)[:500]
+    return out
+
+
 # ---------------------------------------------------------------------------------------------------------- outbound
 def _pid(patient, clinic_code):
     """PID from a patients row (anything that answers p['key'])."""
