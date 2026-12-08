@@ -1442,7 +1442,8 @@ LABEL_DICTS = [("rxlink", "STATES"), ("xrayai", "KINDS"), ("xrayai", "STATES"), 
                ("opteam", "DEPTS"), ("opteam", "DEPT_ABOUT"), ("hq", "PRIORITIES"), ("hq", "CHANNELS"), ("hq", "TICKET_STATES"), ("hq", "STAGES"),
                ("hq", "PROJECT_STATES"), ("hq", "STEP_LABELS"),
                ("hqtech", "REQUEST_STATES"), ("hqtech", "SEVERITIES"), ("hqtech", "DATA_KINDS"), ("hqtech", "DATA_STATES"), ("hqtech", "INSTALL_FLAGS"), ("hqtech", "ACCESS_ISSUES"), ("huddle", "FIELD_LABELS"), ("notify", "LABELS"), ("tours", "STEP_TEXT"),
-               ("aidesk", "INTENTS"), ("aidesk", "RISK_WORDS"), ("aidesk", "PATTERN_WORDS"), ("aidesk", "SUMMARY_WORDS"), ("aidesk", "REPLIES")]
+               ("aidesk", "INTENTS"), ("aidesk", "RISK_WORDS"), ("aidesk", "PATTERN_WORDS"), ("aidesk", "SUMMARY_WORDS"), ("aidesk", "REPLIES"),
+               ("visits", "TYPES"), ("visits", "TRIAGE"), ("visits", "DISPOSITIONS"), ("visits", "STATUS_WORDS")]
 
 
 def _service_labels():

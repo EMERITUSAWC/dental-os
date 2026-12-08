@@ -2864,3 +2864,36 @@ CREATE TABLE IF NOT EXISTS external_orders (
   UNIQUE (clinic_id, source, placer_number)
 );
 CREATE INDEX IF NOT EXISTS idx_external_orders_patient ON external_orders(clinic_id, patient_id, received_at);
+
+-- 0.80: visit types. One row is one visit, of one of four kinds, each with its own rules (see services/visits.py). A visit is planned,
+-- then the person is here ('in'), then it is finished; or it is cancelled or missed. The words (reason, place, note) are free text and
+-- are cleared when a person is anonymised. An emergency visit always has a triage level from 1 (immediate) to 5 (non-urgent).
+CREATE TABLE IF NOT EXISTS visits (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_type TEXT NOT NULL CHECK (visit_type IN ('outpatient','day_case','inpatient','emergency')),
+  status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','in','finished','cancelled','no_show')),
+  appointment_id INTEGER REFERENCES appointments(id),     -- the diary booking this visit belongs to, if any
+  provider_id INTEGER REFERENCES providers(id),
+  from_visit_id INTEGER REFERENCES visits(id),            -- an inpatient stay that began in the emergency department points at that visit
+  reason TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',                      -- a room, bay or ward, as typed
+  triage_level INTEGER CHECK (triage_level IS NULL OR triage_level BETWEEN 1 AND 5),
+  planned_for TEXT,                                       -- YYYY-MM-DD HH:MM, clinic time
+  arrived_at TEXT,
+  ended_at TEXT,
+  disposition TEXT NOT NULL DEFAULT '' CHECK (disposition IN ('','home','referred','transferred','admitted','left_against_advice',
+                                                               'left_without_being_seen','left_early','died')),
+  note TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (visit_type = 'emergency' OR triage_level IS NULL),
+  CHECK (visit_type != 'emergency' OR status IN ('planned','cancelled','no_show') OR triage_level IS NOT NULL),
+  CHECK (status NOT IN ('in','finished') OR arrived_at IS NOT NULL),
+  CHECK (status != 'finished' OR (ended_at IS NOT NULL AND disposition != '')),
+  CHECK (ended_at IS NULL OR arrived_at IS NULL OR ended_at >= arrived_at)
+);
+CREATE INDEX IF NOT EXISTS idx_visits_patient ON visits(clinic_id, patient_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_visits_open ON visits(clinic_id, status, visit_type);

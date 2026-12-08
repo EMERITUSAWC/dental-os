@@ -40,7 +40,7 @@ DIRECT = ["erx_sends", "xray_ai_reads", "aftercare_given", "refunds", "reactivat
           "tooth_conditions", "perio_charts", "clinical_notes", "consents", "patient_files", "treatment_plans", "memberships",
           "payment_plans", "patient_cover", "claims", "invoices", "outbox", "booking_requests", "intake_submissions", "lab_cases",
           "data_requests", "prescriptions", "referrals_out", "vitals", "letters", "contact_log", "image_mounts", "tasks", "pay_links",
-          "calls", "steri_packs", "nhs_courses", "imaging_requests", "ortho_cases", "statement_items", "staff_messages", "saved_cards", "card_charges", "form_responses", "external_results", "external_orders"]
+          "calls", "steri_packs", "nhs_courses", "imaging_requests", "ortho_cases", "statement_items", "staff_messages", "saved_cards", "card_charges", "form_responses", "external_results", "external_orders", "visits"]
 # child table -> (column that points at the parent, parent table). Rows are found through the parent.
 CHILD = {"rx_links": ("prescription_id", "prescriptions"), "xray_checks": ("file_id", "patient_files"), "xray_ai_findings": ("read_id", "xray_ai_reads"), "kit_uses": ("procedure_id", "procedures"), "complaint_steps": ("complaint_id", "complaints"), "perio_readings": ("chart_id", "perio_charts"), "plan_items": ("plan_id", "treatment_plans"),
          "plan_events": ("plan_id", "treatment_plans"), "membership_charges": ("membership_id", "memberships"),
@@ -172,6 +172,9 @@ def anonymise_check(db, clinic, pid):
                              (cid, pid)).fetchone()[0]
     if open_claims:
         why.append("An insurance claim is still open. Close it first.")
+    open_visits = db.execute("SELECT COUNT(*) FROM visits WHERE clinic_id = ? AND patient_id = ? AND status IN ('planned','in')", (cid, pid)).fetchone()[0]
+    if open_visits:
+        why.append("A visit is still open (planned, or the person is here now). Finish or cancel it first.")
     return why
 
 
@@ -220,6 +223,7 @@ def anonymise(db, clinic, user_id, pid, reason, confirm, request_id=None):
     db.execute("UPDATE tasks SET title = '[removed]', detail = NULL, close_note = NULL WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE external_results SET note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE external_orders SET note = '', reason = '', ordered_by = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
+    db.execute("UPDATE visits SET reason = '', location = '', note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     webhooks.redact_patient(db, cid, pid)
     audit.log(db, cid, user_id, "patient.anonymise", "patient", pid, reason[:120])
     if request_id:
