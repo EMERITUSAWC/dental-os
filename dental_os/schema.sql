@@ -850,6 +850,7 @@ CREATE TABLE IF NOT EXISTS webhook_endpoints (          -- an address we tell wh
   events TEXT NOT NULL DEFAULT '*',
   active INTEGER NOT NULL DEFAULT 1,
   note TEXT,
+  format TEXT NOT NULL DEFAULT 'json',                   -- 0.77: 'json', or 'hl7v2' for patient and appointment events as HL7 messages
   created_by INTEGER REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

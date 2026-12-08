@@ -198,7 +198,7 @@ class Outbound(unittest.TestCase):
         m = H.parse(H.siu_s12(appt, patient(), CLINIC, "Dr Osei Bonsu", "OUT4", NOW))
         self.assertEqual((m.type, m.event), ("SIU", "S12"))
         sch = m.first("SCH")
-        self.assertEqual((sch.get(1), sch.get(7), sch.get(9), sch.get(10), sch.get(25)), ("905", "Root canal", "45", "MIN", "scheduled"))
+        self.assertEqual((sch.get(1), sch.get(7), sch.get(9), sch.get(10), sch.get(25)), ("905", "Root canal", "45", "MIN", "Booked"))
         aip = m.first("AIP")
         self.assertEqual((aip.get(6), aip.get(9), aip.get(3, 2)), ("202612091430", "45", "Dr Osei Bonsu"))
         self.assertEqual(m.first("PID").get(5, 1), "Mensah")

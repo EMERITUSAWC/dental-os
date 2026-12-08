@@ -329,7 +329,7 @@ def integrations_post():
             flash("Key switched off. Programs using it stop working at once.", "ok")
         elif action == "hook_add":
             _, secret = WH.add_endpoint(db, g.clinic, uid, request.form.get("url"), request.form.getlist("events"), request.form.get("note"),
-                                        allow_private)
+                                        allow_private, fmt=request.form.get("format") or "json")
             return _integrations_page(new_secret=secret)
         elif action in ("hook_on", "hook_off"):
             WH.set_active(db, g.clinic, uid, request.form.get("hook_id", type=int), action == "hook_on")

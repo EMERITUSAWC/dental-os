@@ -238,7 +238,7 @@ def segment_at(name, positions, sep=None):
 def _msh(sender, receiver, mtype, event, control_id, now=None, version=OUR_VERSION, processing="P"):
     s = Separators()
     return (f"MSH|{s.encoding}|{escape(sender[0])}|{escape(sender[1])}|{escape(receiver[0])}|{escape(receiver[1])}|{now_ts(now)}||"
-            f"{mtype}^{event}^{mtype}_{event}|{escape(control_id)}|{processing}|{version}")
+            f"{mtype}^{event}^{mtype}_{event}|{escape(control_id)}|{processing}|{version}||||||UNICODE UTF-8")      # MSH-18: the text is UTF-8
 
 
 def join(segments):
@@ -324,25 +324,43 @@ def _pid(patient, clinic_code):
         to_hl7_ts(patient["dob"] or "")[:8], sex, "", "", [patient["address"] or ""], "", tuple(phones) if phones else "")
 
 
-def adt_a04(patient, clinic, control_id, now=None):
-    """A patient registered or updated (ADT^A04), for another system to take in."""
+def adt_a04(patient, clinic, control_id, now=None, event="A04", processing="P"):
+    """A patient registered (ADT^A04) or updated (ADT^A08), for another system to take in. processing 'T' marks a test message,
+    which receivers are told not to file (HL7 table 0103)."""
+    if event not in ("A04", "A08"):
+        raise ValueError("event must be A04 or A08")
     code = f"CLINIC{clinic['id']}"
     return join([
-        _msh(("DENTALOS", clinic["name"]), ("", ""), "ADT", "A04", control_id, now),
-        segment("EVN", "A04", now_ts(now)),
+        _msh(("DENTALOS", clinic["name"]), ("", ""), "ADT", event, control_id, now, processing=processing),
+        segment("EVN", event, now_ts(now)),
         _pid(patient, code),
         segment("PV1", "1", "O"),
     ])
 
 
-def siu_s12(appt, patient, clinic, provider_name, control_id, now=None):
-    """A booked appointment (SIU^S12): who, when, how long, with whom."""
+SIU_EVENTS = {"S12": "new booking", "S14": "changed", "S15": "cancelled", "S26": "patient did not come"}
+SIU_STATUS = {"scheduled": "Booked", "complete": "Complete", "cancelled": "Cancelled", "missed": "Noshow",
+              "planned": "Pending", "unscheduled": "Pending", "asap": "Waitlist"}          # HL7 table 0278 (filler status)
+
+
+def siu_status(status, break_reason=None):
+    """Our appointment status (and, for a broken one, why) to the HL7 filler status and the SIU event that reports it."""
+    key = break_reason if status == "broken" else status
+    return SIU_STATUS.get(key, "Pending"), {"cancelled": "S15", "missed": "S26"}.get(key)
+
+
+def siu_s12(appt, patient, clinic, provider_name, control_id, now=None, event="S12"):
+    """An appointment (SIU^S12 booked, S14 changed, S15 cancelled, S26 did not come): who, when, how long, with whom.
+    appt is anything that answers a['key'] for id, duration_min, category, status, break_reason and start_at."""
+    if event not in SIU_EVENTS:
+        raise ValueError("event must be one of " + ", ".join(SIU_EVENTS))
     code = f"CLINIC{clinic['id']}"
     dur = str(appt["duration_min"])
+    filler, _ = siu_status(appt["status"], appt["break_reason"] if "break_reason" in appt.keys() else None)
     return join([
-        _msh(("DENTALOS", clinic["name"]), ("", ""), "SIU", "S12", control_id, now),
+        _msh(("DENTALOS", clinic["name"]), ("", ""), "SIU", event, control_id, now),
         segment_at("SCH", {1: [str(appt["id"])], 2: [str(appt["id"]), "DENTALOS"], 7: [appt["category"] or "Consultation"], 9: dur, 10: ["MIN"],
-                           25: [appt["status"] or "scheduled"]}),
+                           25: [filler]}),
         _pid(patient, code),
         segment_at("AIP", {1: "1", 2: "A", 3: ["", provider_name or ""], 6: to_hl7_ts(appt["start_at"] or ""), 9: dur, 10: ["MIN"]}),
     ])

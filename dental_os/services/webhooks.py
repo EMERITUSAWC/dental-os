@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
-from . import audit
+from . import audit, hl7outbound
 
 EVENTS = {
     "patient.created": "A patient was added",
@@ -31,6 +31,7 @@ EVENTS = {
     "plan.accepted": "A patient accepted a treatment plan",
     "booking.requested": "Someone asked for a visit on the online booking page",
 }
+FORMATS = {"json": "JSON", "hl7v2": "HL7 v2"}
 RETRY_MINUTES = [1, 5, 30, 120, 720]          # after attempt 1, 2, 3, 4, 5. A sixth failure ends it.
 MAX_BACKLOG = 5000
 MAX_ENDPOINTS = 10
@@ -80,20 +81,27 @@ def check_url(url, allow_private=False):
     return url
 
 
-def _events(selected):
+def _events(selected, fmt="json"):
+    if fmt == "hl7v2":
+        # HL7 has a form for patient and appointment events only, so it never says "everything": ticking none means all four.
+        chosen = [e for e in (selected or []) if e in hl7outbound.HL7_EVENTS] or list(hl7outbound.HL7_EVENTS)
+        return ",".join(sorted(set(chosen)))
     chosen = [e for e in (selected or []) if e in EVENTS]
     return "*" if not chosen or len(chosen) == len(EVENTS) else ",".join(sorted(set(chosen)))
 
 
-def add_endpoint(db, clinic, user_id, url, selected=None, note=None, allow_private=False):
+def add_endpoint(db, clinic, user_id, url, selected=None, note=None, allow_private=False, fmt="json"):
     cid = clinic["id"]
+    fmt = (fmt or "json").strip()
+    if fmt not in FORMATS:
+        raise WebhookError("Choose JSON or HL7 v2.")
     url = check_url(url, allow_private)
     if db.execute("SELECT COUNT(*) FROM webhook_endpoints WHERE clinic_id = ? AND active = 1", (cid,)).fetchone()[0] >= MAX_ENDPOINTS:
         raise WebhookError(f"You can have up to {MAX_ENDPOINTS} active addresses.")
     secret = "whsec_" + secrets.token_urlsafe(30)
-    cur = db.execute("INSERT INTO webhook_endpoints(clinic_id, url, secret, events, note, created_by) VALUES (?,?,?,?,?,?)",
-                     (cid, url, secret, _events(selected), (note or "").strip()[:100] or None, user_id))
-    audit.log(db, cid, user_id, "webhook.add", "webhook", cur.lastrowid)
+    cur = db.execute("INSERT INTO webhook_endpoints(clinic_id, url, secret, events, note, created_by, format) VALUES (?,?,?,?,?,?,?)",
+                     (cid, url, secret, _events(selected, fmt), (note or "").strip()[:100] or None, user_id, fmt))
+    audit.log(db, cid, user_id, "webhook.add", "webhook", cur.lastrowid, detail=fmt if fmt != "json" else None)
     return cur.lastrowid, secret
 
 
@@ -133,10 +141,12 @@ def _envelope(clinic_id, event, data):
 
 def emit(db, clinic_id, event, data):
     """Queue a message for every endpoint that wants this event. Cheap: no network here."""
-    rows = db.execute("SELECT id, events FROM webhook_endpoints WHERE clinic_id = ? AND active = 1", (clinic_id,)).fetchall()
+    rows = db.execute("SELECT id, events, format FROM webhook_endpoints WHERE clinic_id = ? AND active = 1", (clinic_id,)).fetchall()
     for ep in rows:
         if not _wants(ep, event):
             continue
+        if ep["format"] == "hl7v2" and event.startswith("appointment.") and not (data or {}).get("start_at"):
+            continue                                   # a waiting-list appointment has no time, and an HL7 appointment message needs one
         if db.execute("SELECT COUNT(*) FROM webhook_deliveries WHERE endpoint_id = ? AND status = 'pending'", (ep["id"],)).fetchone()[0] >= MAX_BACKLOG:
             continue
         db.execute("INSERT INTO webhook_deliveries(clinic_id, endpoint_id, event, payload) VALUES (?,?,?,?)",
@@ -186,7 +196,7 @@ def verify(secret, header, body, tolerance=300, now=None):
     return hmac.compare_digest(sign(secret, ts, body), bits.get("v1", ""))
 
 
-def https_post(url, body, headers, allow_private=False):
+def https_post(url, body, headers, allow_private=False, want_body=False):
     """POST once. Resolve the name, refuse private addresses, connect to the address we checked, do not follow redirects."""
     parts = urlsplit(url)
     host, port = parts.hostname, parts.port or (443 if parts.scheme == "https" else 80)
@@ -214,8 +224,8 @@ def https_post(url, body, headers, allow_private=False):
     try:
         conn.request("POST", path, body=body, headers=headers)
         resp = conn.getresponse()
-        resp.read(65536)
-        return resp.status
+        reply = resp.read(65536)
+        return (resp.status, reply) if want_body else resp.status
     except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
         raise DeliveryError(f"{type(exc).__name__}")
     finally:
@@ -233,6 +243,7 @@ def deliver_due(db, post=None, allow_private=False, limit=50, now=None):
     stamp = now.strftime("%Y-%m-%d %H:%M:%S")
     rows = db.execute("SELECT * FROM webhook_deliveries WHERE status = 'pending' AND next_try_at <= ? ORDER BY id LIMIT ?", (stamp, limit)).fetchall()
     done = {"sent": 0, "retry": 0, "dead": 0}
+    clinics = {}
     for d in rows:
         ep = db.execute("SELECT * FROM webhook_endpoints WHERE id = ?", (d["endpoint_id"],)).fetchone()
         attempts = d["attempts"] + 1
@@ -240,23 +251,46 @@ def deliver_due(db, post=None, allow_private=False, limit=50, now=None):
             db.execute("UPDATE webhook_deliveries SET status='dead', error='The address is switched off', attempts=? WHERE id=?", (attempts, d["id"]))
             done["dead"] += 1
             continue
-        body = d["payload"].encode()
+        hl7 = ep["format"] == "hl7v2"
+        if hl7:
+            # The HL7 text is made now, from the queued message, so a retry sends the patient's details as they are at that time.
+            if d["clinic_id"] not in clinics:
+                clinics[d["clinic_id"]] = db.execute("SELECT * FROM clinics WHERE id = ?", (d["clinic_id"],)).fetchone()
+            try:
+                text = hl7outbound.render(db, d, clinics[d["clinic_id"]], now)
+            except hl7outbound.Unsendable as exc:
+                db.execute("UPDATE webhook_deliveries SET status='dead', attempts=?, error=? WHERE id=?", (attempts, str(exc), d["id"]))
+                done["dead"] += 1
+                continue
+            body, mime = text.encode("utf-8"), hl7outbound.MIME
+        else:
+            body, mime = d["payload"].encode(), "application/json"
         ts = int(now.replace(tzinfo=timezone.utc).timestamp())
-        headers = {"Content-Type": "application/json", "User-Agent": "DentalOS-Webhook/1", "X-DentalOS-Event": d["event"],
+        headers = {"Content-Type": mime, "User-Agent": "DentalOS-Webhook/1", "X-DentalOS-Event": d["event"],
                    "X-DentalOS-Delivery": str(d["id"]), "X-DentalOS-Signature": f"t={ts},v1={sign(ep['secret'], ts, body)}"}
-        code, error = None, None
+        code, error, refused = None, None, False
         try:
             check_url(ep["url"], allow_private)
-            code = post(ep["url"], body, headers, allow_private)
+            if hl7:
+                res = post(ep["url"], body, headers, allow_private, want_body=True)
+                code, reply = res if isinstance(res, tuple) else (res, b"")
+            else:
+                code = post(ep["url"], body, headers, allow_private)
             if not 200 <= code < 300:
                 error = f"The receiver answered {code}"
+            elif hl7:
+                verdict, why = hl7outbound.read_ack(reply)
+                if verdict == "reject":
+                    error, refused = f"The receiver refused the message: {why}", True
+                elif verdict == "retry":
+                    error = f"The receiver reported an error: {why}"
         except (WebhookError, DeliveryError) as exc:
             error = str(exc)
         if error is None:
             db.execute("UPDATE webhook_deliveries SET status='sent', attempts=?, response_code=?, error=NULL, delivered_at=datetime('now') WHERE id=?",
                        (attempts, code, d["id"]))
             done["sent"] += 1
-        elif attempts > len(RETRY_MINUTES):
+        elif refused or attempts > len(RETRY_MINUTES):
             db.execute("UPDATE webhook_deliveries SET status='dead', attempts=?, response_code=?, error=? WHERE id=?", (attempts, code, error, d["id"]))
             done["dead"] += 1
         else:

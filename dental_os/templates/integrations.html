@@ -33,7 +33,8 @@
   <p class="muted">An address that we tell when something happens, for example when a patient is added. It must start with https:// and be on the public internet.</p>
   {% for h in hooks %}
   <div class="card" style="margin-bottom:12px">
-    <p><strong>{{ h.url }}</strong> {% if not h.active %}<span class="pill">switched off</span>{% endif %}<br>
+    <p><strong>{{ h.url }}</strong> {% if not h.active %}<span class="pill">switched off</span>{% endif %}
+      {% if h.format == 'hl7v2' %}<span class="pill">HL7 v2</span>{% endif %}<br>
       <span class="muted small">{{ 'All events' if h.events == '*' else h.events.replace(',', ', ') }}{% if h.note %}. {{ h.note }}{% endif %}</span></p>
     <form method="post" class="row"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="hook_id" value="{{ h.id }}">
       {% if h.active %}<button name="action" value="hook_test" type="submit">Send a test</button><button name="action" value="hook_off" type="submit">Switch off</button>
@@ -45,6 +46,8 @@
   <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="action" value="hook_add">
     <div class="grid two"><div><label for="hu">Address</label><input id="hu" name="url" maxlength="300" required placeholder="https://example.com/hooks/dental"></div>
       <div><label for="hn">Note</label><input id="hn" name="note" maxlength="100" placeholder="what it is for"></div></div>
+    <div><label for="hf">Format</label><select id="hf" name="format"><option value="json">JSON (the default)</option><option value="hl7v2">HL7 v2 (for hospital and lab systems)</option></select>
+      <p class="small muted">HL7 v2 sends only patient events (ADT A04 and A08) and appointment events (SIU S12, S14, S15 and S26), with the same limited details as the API. It sends the message as the body of a web request, and reads the HL7 reply: a receiver that answers "rejected" is not counted as delivered. Ticking none sends all four.</p></div>
     <fieldset><legend>Tell it about</legend>
       {% for k, v in events.items() %}<label class="check"><input type="checkbox" name="events" value="{{ k }}"><span>{{ v }} <code class="small">{{ k }}</code></span></label>{% endfor %}
       <p class="small muted">Tick none to get every event.</p></fieldset>
