@@ -126,7 +126,7 @@ class SealTests(Comp):
         r = self.app.test_cli_runner()
         out = r.invoke(args=["audit-seal"])
         self.assertIn("Seal value:", out.output)
-        value = out.output.split("Seal value: ", 1)[1].strip()
+        value = out.output.split("Seal value: ", 1)[1].split()[0]   # 0.81: only the value; a warning from another test may follow it in the output
         out = r.invoke(args=["audit-verify", "--anchor", value])
         self.assertEqual(out.exit_code, 0, out.output)
         self.assertIn("matches", out.output)

@@ -5,6 +5,7 @@ line is here, with the same %(fields)s. A native speaker should check it before 
 
 WORDS = {
     'Visits': 'Visitas',
+    'Wards': 'Enfermarias',
     'Thank you. The clinic has your agreement and will contact you to book.': 'Obrigado. A clínica tem a sua aceitação e vai contactá-lo para marcar.',
     'Thank you. The clinic will check your answers.': 'Obrigado. A clínica vai rever as suas respostas.',
     'Thank you. We have your answer.': 'Obrigado. Recebemos a sua resposta.',

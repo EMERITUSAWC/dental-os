@@ -1,0 +1,133 @@
+"""Ward and bed screens (version 0.81): the board of wards, beds and who is in them (clinical staff), and the set-up of wards and beds (managers)."""
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+
+from .auth import clinical_required, manager_required
+from .db import get_db
+from .services import visits as V, wards as W
+
+bp = Blueprint("wards", __name__)
+
+
+def _visit(vid):
+    row = V.get(get_db(), g.clinic["id"], vid)
+    if not row:
+        abort(404)
+    return row
+
+
+def _bed(bid):
+    row = W.get_bed(get_db(), g.clinic["id"], bid)
+    if not row:
+        abort(404)
+    return row
+
+
+def _ward(wid):
+    row = W.get_ward(get_db(), g.clinic["id"], wid)
+    if not row:
+        abort(404)
+    return row
+
+
+def _do(work, done, back):
+    """Run one change. A refused change shows its reason and stores nothing."""
+    db = get_db()
+    try:
+        work()
+        db.commit()
+        flash(done, "ok")
+    except W.WardError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(back)
+
+
+@bp.get("/wards")
+@clinical_required
+def board():
+    return render_template("ward_board.html", b=W.board(get_db(), g.clinic), kinds=W.KINDS, types=V.TYPES)
+
+
+@bp.post("/wards/assign")
+@clinical_required
+def assign():
+    visit = _visit(request.form.get("visit_id", type=int))
+    bed_id = request.form.get("bed_id", type=int)
+    if bed_id is None:
+        flash("Pick a bed.", "error")
+        return redirect(url_for("wards.board"))
+    _bed(bed_id)
+    return _do(lambda: W.assign(get_db(), g.clinic, g.user["id"], visit["id"], bed_id), "The bed is given.", url_for("wards.board"))
+
+
+@bp.post("/wards/move")
+@clinical_required
+def move():
+    visit = _visit(request.form.get("visit_id", type=int))
+    bed_id = request.form.get("bed_id", type=int)
+    if bed_id is None:
+        flash("Pick a bed.", "error")
+        return redirect(url_for("wards.board"))
+    _bed(bed_id)
+    return _do(lambda: W.move(get_db(), g.clinic, g.user["id"], visit["id"], bed_id), "Moved to the new bed.", url_for("wards.board"))
+
+
+@bp.post("/wards/release")
+@clinical_required
+def release():
+    visit = _visit(request.form.get("visit_id", type=int))
+    return _do(lambda: W.release(get_db(), g.clinic, g.user["id"], visit["id"], request.form.get("left_at") or None), "The bed is free.", url_for("wards.board"))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- set-up
+@bp.get("/wards/setup")
+@manager_required
+def setup():
+    b = W.board(get_db(), g.clinic)
+    return render_template("ward_setup.html", wards=b["wards"], kinds=W.KINDS)
+
+
+@bp.post("/wards/setup/ward")
+@manager_required
+def add_ward():
+    f = request.form
+    return _do(lambda: W.add_ward(get_db(), g.clinic, g.user["id"], f.get("name"), f.get("kind")), "Ward added.", url_for("wards.setup"))
+
+
+@bp.post("/wards/<int:wid>/update")
+@manager_required
+def update_ward(wid):
+    _ward(wid)
+    f = request.form
+    return _do(lambda: W.update_ward(get_db(), g.clinic, g.user["id"], wid, f.get("name"), f.get("kind")), "Ward changed.", url_for("wards.setup"))
+
+
+@bp.post("/wards/<int:wid>/active")
+@manager_required
+def ward_active(wid):
+    _ward(wid)
+    on = request.form.get("active") == "1"
+    return _do(lambda: W.set_ward_active(get_db(), g.clinic, g.user["id"], wid, on), "Ward back in use." if on else "Ward taken out of use.", url_for("wards.setup"))
+
+
+@bp.post("/wards/<int:wid>/bed")
+@manager_required
+def add_bed(wid):
+    _ward(wid)
+    return _do(lambda: W.add_bed(get_db(), g.clinic, g.user["id"], wid, request.form.get("label")), "Bed added.", url_for("wards.setup"))
+
+
+@bp.post("/wards/<int:wid>/beds")
+@manager_required
+def add_beds(wid):
+    _ward(wid)
+    f = request.form
+    return _do(lambda: W.add_beds(get_db(), g.clinic, g.user["id"], wid, f.get("prefix"), f.get("count")), "Beds added.", url_for("wards.setup"))
+
+
+@bp.post("/wards/beds/<int:bid>/active")
+@manager_required
+def bed_active(bid):
+    _bed(bid)
+    on = request.form.get("active") == "1"
+    return _do(lambda: W.set_bed_active(get_db(), g.clinic, g.user["id"], bid, on), "Bed back in use." if on else "Bed taken out of use.", url_for("wards.setup"))
