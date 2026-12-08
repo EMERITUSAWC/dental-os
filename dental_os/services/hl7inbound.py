@@ -18,7 +18,7 @@ kind of message is not accepted here. A possible duplicate patient is never merg
 is told to ask the clinic to link the two records."""
 from datetime import datetime, timedelta, timezone
 
-from . import audit, hl7v2 as H, patients as P, scheduling as S, tasks as T
+from . import audit, hl7v2 as H, patients as P, scheduling as S, tasks as T, throttle
 from .timeutil import now_local, parse_dt
 
 KIND = "hl7:patient"
@@ -31,6 +31,17 @@ TAKES = "ADT (A01, A04, A08, A28, A31), ORU^R01, ORM^O01 and SIU (S12, S14, S15,
 
 def _sender(msg):
     return f"{msg.msh.get(3)}|{msg.msh.get(4)}"
+
+
+def gate(db, key, limit):
+    """Whether this key may send a message now, for every door (the web address and the socket). None when it may; otherwise
+    ("forbidden" | "throttled", the words to say). A permitted call is counted, and the caller commits at once, or a flood of
+    refused messages is never slowed."""
+    if key["access"] != "write" or key["fhir"]:
+        return "forbidden", "This key cannot add or change patients. Make a read and write key under Tools, API and webhooks."
+    if not throttle.allow(db, f"hl7:{key['id']}", limit, 1):
+        return "throttled", f"Too many requests. The limit is {limit} a minute for each key."
+    return None
 
 
 def receive(db, clinic, key, raw, now=None):

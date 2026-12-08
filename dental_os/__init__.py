@@ -461,6 +461,31 @@ def create_app(test_config=None):
         return None
 
     # ---- command line
+    @app.cli.command("mllp")
+    @click.option("--host", default="127.0.0.1", show_default=True, help="The address to listen on. The default is this computer only.")
+    @click.option("--port", default=2575, type=int, show_default=True, help="The port. 2575 is the usual one for HL7.")
+    @click.option("--allow", "allow", multiple=True, help="An address or network that may connect, for example 10.1.2.3 or 192.168.50.0/24. Repeat for more.")
+    @click.option("--tls-cert", default=None, help="The certificate file, to listen with TLS.")
+    @click.option("--tls-key", default=None, help="The private key file for the certificate.")
+    @click.option("--idle-seconds", default=60, type=int, show_default=True, help="Close a connection that has been silent this long.")
+    def mllp_command(host, port, allow, tls_cert, tls_key, idle_seconds):
+        """Take HL7 messages over a plain network connection (MLLP). The API key comes from DENTAL_OS_MLLP_KEY."""
+        import logging
+        from . import mllp_server
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+        try:
+            key = mllp_server.read_key(os.environ)
+            if bool(tls_cert) != bool(tls_key):
+                raise mllp_server.Refused("Give both --tls-cert and --tls-key, or neither.")
+            nets = mllp_server.parse_allow(allow)
+            mllp_server.check_exposure(host, bool(tls_cert), nets)
+            mllp_server.serve(app.config["DATABASE"], key, host, port, allow=nets, tls=(tls_cert, tls_key) if tls_cert else None,
+                              idle_seconds=idle_seconds)
+        except (mllp_server.Refused, ValueError) as exc:
+            raise click.ClickException(str(exc))
+        except KeyboardInterrupt:
+            pass
+
     @app.cli.command("create-clinic")
     @click.option("--name", prompt="Clinic name")
     @click.option("--country", "country_code", prompt="Country code (for example GH, NG, KE, GB, US)")
