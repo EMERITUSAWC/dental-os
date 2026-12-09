@@ -194,6 +194,8 @@ def finish(db, clinic, user_id, vid, disposition, at=None, note="", now=None):
         raise VisitError("A day case goes home the day it began. If the person stays overnight, finish this and admit them as an inpatient.")
     db.execute("""UPDATE visits SET status = 'finished', ended_at = ?, disposition = ?, note = CASE WHEN ? != '' THEN ? ELSE note END,
                   updated_at = datetime('now') WHERE id = ? AND clinic_id = ?""", (to_str(end), disposition, note, note, vid, cid))
+    db.execute("""UPDATE bed_stays SET ended_at = CASE WHEN started_at > ? THEN started_at ELSE ? END
+                  WHERE clinic_id = ? AND visit_id = ? AND ended_at IS NULL""", (to_str(end), to_str(end), cid, vid))   # 0.81: the bed is let go
     audit.log(db, cid, user_id, "visit.finish", "visit", vid, f"{kind}, {disposition}")
 
 
@@ -210,6 +212,8 @@ def admit_from_emergency(db, clinic, user_id, vid, location="", provider_id=None
     stamp = to_str(max(now, parse_dt(row["arrived_at"])))
     db.execute("""UPDATE visits SET status = 'finished', ended_at = ?, disposition = 'admitted', updated_at = datetime('now')
                   WHERE id = ? AND clinic_id = ?""", (stamp, vid, cid))
+    db.execute("""UPDATE bed_stays SET ended_at = CASE WHEN started_at > ? THEN started_at ELSE ? END
+                  WHERE clinic_id = ? AND visit_id = ? AND ended_at IS NULL""", (stamp, stamp, cid, vid))   # 0.81: the emergency bay is let go
     stay = db.execute("""INSERT INTO visits(clinic_id, patient_id, visit_type, status, from_visit_id, provider_id, reason, location, arrived_at, created_by)
                          VALUES (?,?, 'inpatient', 'in', ?,?,?,?,?,?)""",
                       (cid, row["patient_id"], vid, provider_id or row["provider_id"], reason, location, stamp, user_id)).lastrowid

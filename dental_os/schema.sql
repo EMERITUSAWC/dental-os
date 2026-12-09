@@ -2897,3 +2897,40 @@ CREATE TABLE IF NOT EXISTS visits (
 );
 CREATE INDEX IF NOT EXISTS idx_visits_patient ON visits(clinic_id, patient_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_visits_open ON visits(clinic_id, status, visit_type);
+
+-- 0.81: wards and beds. A clinic sets up wards and the beds in them. A bed holds one person at a time, and one person has one bed at a time:
+-- the two partial unique indexes below are what the database itself enforces (see services/wards.py for the rest). A bed_stay is one
+-- person (through their visit) in one bed from started_at until ended_at; an open one has no ended_at. It holds no words typed by anyone.
+CREATE TABLE IF NOT EXISTS wards (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'general' CHECK (kind IN ('general','surgical','maternity','paediatric','intensive_care','day_unit','emergency')),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, name)
+);
+CREATE TABLE IF NOT EXISTS beds (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  ward_id INTEGER NOT NULL REFERENCES wards(id),
+  label TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (ward_id, label)
+);
+CREATE INDEX IF NOT EXISTS idx_beds_ward ON beds(clinic_id, ward_id);
+CREATE TABLE IF NOT EXISTS bed_stays (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  bed_id INTEGER NOT NULL REFERENCES beds(id),
+  started_at TEXT NOT NULL,                               -- YYYY-MM-DD HH:MM, clinic time
+  ended_at TEXT,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (ended_at IS NULL OR ended_at >= started_at)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_stay_per_bed ON bed_stays(bed_id) WHERE ended_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_bed_per_visit ON bed_stays(visit_id) WHERE ended_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_bed_stays_visit ON bed_stays(clinic_id, visit_id, started_at);
