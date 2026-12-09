@@ -17,6 +17,10 @@
     <input name="name" value="{{ w.name }}" maxlength="60" aria-label="{{ _('Name of ward %(n)s', n=w.name) }}">
     <select name="kind" aria-label="{{ _('Kind of ward %(n)s', n=w.name) }}">{% for k, label in kinds.items() %}<option value="{{ k }}" {{ 'selected' if k == w.kind }}>{{ _(label) }}</option>{% endfor %}</select>
     <button type="submit">{{ _("Save") }}</button></form>
+  <form method="post" action="{{ url_for('wards.ward_rate', wid=w.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="rate-{{ w.id }}">{{ _("Daily rate for a bed") }}</label>
+    <input id="rate-{{ w.id }}" name="daily_rate" value="{{ rates[w.id]|plain if rates[w.id] is not none else '' }}" inputmode="decimal" aria-label="{{ _('Daily rate for a bed in %(n)s', n=w.name) }}">
+    <button type="submit">{{ _("Save the rate") }}</button></form>
   <form method="post" action="{{ url_for('wards.ward_active', wid=w.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input type="hidden" name="active" value="{{ 0 if w.active else 1 }}"><button type="submit">{{ _("Take the ward out of use") if w.active else _("Put the ward back in use") }}</button></form>
   <h3>{{ _("Beds") }} ({{ w.beds|length }})</h3>

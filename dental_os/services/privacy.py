@@ -49,8 +49,9 @@ CHILD = {"rx_links": ("prescription_id", "prescriptions"), "xray_checks": ("file
          "lab_events": ("case_id", "lab_cases"), "prescription_items": ("prescription_id", "prescriptions"),
          "image_mount_slots": ("mount_id", "image_mounts"), "cover_benefits": ("cover_id", "patient_cover"),
          "cover_limits": ("cover_id", "patient_cover"), "ortho_visits": ("case_id", "ortho_cases"),
-         "ortho_contracts": ("case_id", "ortho_cases"), "ortho_charges": ("contract_id", "ortho_contracts"), "bed_stays": ("visit_id", "visits")}
-NOT_RECORDS = {"erx_network": "the clinic's e-prescribing network, its address and its key (encrypted); nothing about any patient",
+         "ortho_contracts": ("case_id", "ortho_cases"), "ortho_charges": ("contract_id", "ortho_contracts"), "bed_stays": ("visit_id", "visits"), "bed_stay_charges": ("bed_stay_id", "bed_stays")}
+NOT_RECORDS = {"ward_rates": "the clinic's daily price for a bed in each ward; nothing about any patient",
+               "erx_network": "the clinic's e-prescribing network, its address and its key (encrypted); nothing about any patient",
                "xray_ai_account": "the clinic's X-ray AI company, its address and its key (encrypted); nothing about any patient",
                "aftercare_sheets": "the clinic's own printed advice for each kind of treatment; nothing about any patient",
                "patient_merges": "which duplicate record was merged into which, and how many rows moved; no details about the person",
