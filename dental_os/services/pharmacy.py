@@ -1,0 +1,185 @@
+"""Pharmacy dispensing (version 0.83). A medicine on the clinic's drug list is linked to one stock item and given a price per unit. A
+pharmacist then dispenses one prescription item: the stock goes down, the price goes onto the person's account as finished work ("Medicine")
+when it is above zero, and a record says what was handed over. The quantity and price are copied onto that record, so a later price change
+never changes it. An item has one live dispense at a time. A manager can take a dispense back: the stock comes back and the charge is voided,
+and the item can then be dispensed again. A controlled medicine can only be dispensed by a manager.
+The money goes through the ordinary account, so a closed accounting period refuses a charge dated inside it.
+Audit entries say what happened and never carry words typed by anyone."""
+import datetime
+
+from . import audit, money, periodlock, stock, treatment
+from .billing import _begin
+from .timeutil import now_local
+
+CODE, CODE_NAME, CODE_CATEGORY = "MEDICINE", "Medicine", "Pharmacy"
+WAITING_DAYS = 30
+
+
+class PharmacyError(Exception):
+    pass
+
+
+def _today(clinic):
+    return now_local(clinic["timezone"]).date()
+
+
+def get_link(db, cid, drug_id):
+    if not isinstance(drug_id, int):
+        return None
+    return db.execute("SELECT * FROM drug_stock WHERE clinic_id = ? AND drug_id = ?", (cid, drug_id)).fetchone()
+
+
+def link(db, clinic, user_id, drug_id, item_id, price_text):
+    """Link a medicine to the stock item it is dispensed from, with the price of one unit."""
+    cid = clinic["id"]
+    if not isinstance(drug_id, int) or isinstance(drug_id, bool) or not db.execute(
+            "SELECT 1 FROM drugs WHERE id = ? AND clinic_id = ?", (drug_id, cid)).fetchone():
+        raise PharmacyError("Pick a medicine from the clinic's list.")
+    if not isinstance(item_id, int) or isinstance(item_id, bool) or not db.execute(
+            "SELECT 1 FROM stock_items WHERE id = ? AND clinic_id = ? AND active = 1", (item_id, cid)).fetchone():
+        raise PharmacyError("Pick a stock item.")
+    try:
+        price = money.parse_money(price_text, clinic["currency"], allow_zero=True)
+    except ValueError as exc:
+        raise PharmacyError(str(exc))
+    db.execute("""INSERT INTO drug_stock(clinic_id, drug_id, item_id, unit_price_p) VALUES (?,?,?,?)
+                  ON CONFLICT(drug_id) DO UPDATE SET item_id = excluded.item_id, unit_price_p = excluded.unit_price_p, updated_at = datetime('now')""",
+               (cid, drug_id, item_id, price))
+    audit.log(db, cid, user_id, "pharmacy.link", "drug", drug_id)
+
+
+def links(db, cid):
+    """Every medicine on the list with its link, if any, for the set-up page."""
+    return db.execute(
+        """SELECT d.id AS drug_id, d.name, d.strength, d.form, d.controlled, d.active, s.item_id, s.unit_price_p, i.name AS item_name, i.unit AS item_unit
+           FROM drugs d LEFT JOIN drug_stock s ON s.drug_id = d.id LEFT JOIN stock_items i ON i.id = s.item_id
+           WHERE d.clinic_id = ? ORDER BY d.name, d.strength""", (cid,)).fetchall()
+
+
+def _item(db, cid, item_id):
+    if not isinstance(item_id, int) or isinstance(item_id, bool):
+        return None
+    return db.execute(
+        """SELECT i.*, r.patient_id, r.status AS rx_status, r.id AS rx_id
+           FROM prescription_items i JOIN prescriptions r ON r.id = i.prescription_id
+           WHERE i.id = ? AND i.clinic_id = ? AND r.clinic_id = ?""", (item_id, cid, cid)).fetchone()
+
+
+def get_item(db, cid, item_id):
+    return _item(db, cid, item_id)
+
+
+def get_dispense(db, cid, dispense_id):
+    if not isinstance(dispense_id, int) or isinstance(dispense_id, bool):
+        return None
+    return db.execute("SELECT * FROM dispenses WHERE id = ? AND clinic_id = ?", (dispense_id, cid)).fetchone()
+
+
+def _code(db, cid):
+    row = db.execute("SELECT id FROM procedure_codes WHERE clinic_id = ? AND code = ?", (cid, CODE)).fetchone()
+    if row:
+        return row[0]
+    return db.execute("INSERT INTO procedure_codes(clinic_id, code, name, category, fee_p, active) VALUES (?,?,?,?,0,0)",
+                      (cid, CODE, CODE_NAME, CODE_CATEGORY)).lastrowid
+
+
+def dispense(db, clinic, user, item_id, qty):
+    """Hand over one prescription item. Returns the id of the dispense."""
+    cid = clinic["id"]
+    if type(qty) is not int or qty <= 0:
+        raise PharmacyError("Enter how many were handed over.")
+    _begin(db)
+    item = _item(db, cid, item_id)
+    if not item:
+        raise PharmacyError("That prescription item was not found.")
+    if item["rx_status"] != "issued":
+        raise PharmacyError("That prescription is cancelled.")
+    if db.execute("SELECT 1 FROM dispenses WHERE prescription_item_id = ? AND status = 'dispensed'", (item["id"],)).fetchone():
+        raise PharmacyError("That medicine has already been dispensed.")
+    lk = get_link(db, cid, item["drug_id"])
+    if not lk:
+        raise PharmacyError("This medicine is not linked to a stock item. Ask a manager to link it first.")
+    if item["controlled"] and user["role"] != "manager":
+        raise PharmacyError("Only a manager can dispense a controlled medicine.")
+    price = lk["unit_price_p"]
+    amount = qty * price
+    today = _today(clinic).isoformat()
+    if amount:
+        periodlock.check(db, clinic, today, PharmacyError)
+    try:
+        move_id = stock.move(db, clinic, user["id"], lk["item_id"], "use", qty, note="Dispensed")
+    except (stock.StockError, LookupError) as exc:
+        raise PharmacyError(str(exc) if isinstance(exc, stock.StockError) else "Pick a stock item.")
+    proc_id = None
+    if amount:
+        proc_id = db.execute(
+            """INSERT INTO procedures(clinic_id, patient_id, code_id, status, fee_p, planned_on, done_on, created_by)
+               VALUES (?,?,?,'done',?,?,?,?)""", (cid, item["patient_id"], _code(db, cid), amount, today, today, user["id"])).lastrowid
+    did = db.execute(
+        """INSERT INTO dispenses(clinic_id, prescription_item_id, patient_id, item_id, qty, unit_price_p, amount_p, procedure_id, stock_move_id, dispensed_by)
+           VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        (cid, item["id"], item["patient_id"], lk["item_id"], qty, price, amount, proc_id, move_id, user["id"])).lastrowid
+    audit.log(db, cid, user["id"], "pharmacy.dispense", "patient", item["patient_id"], f"{qty} units")
+    return did
+
+
+def return_dispense(db, clinic, user, dispense_id, reason):
+    """Take a dispense back: the stock returns and the charge is voided. Managers only."""
+    cid = clinic["id"]
+    if user["role"] != "manager":
+        raise PharmacyError("Only a manager can take a dispense back.")
+    row = get_dispense(db, cid, dispense_id)
+    if not row:
+        raise PharmacyError("That dispense was not found.")
+    reason = reason.strip() if isinstance(reason, str) else ""
+    if len(reason) < 3:
+        raise PharmacyError("Say why it is being taken back.")
+    if row["status"] != "dispensed":
+        raise PharmacyError("That dispense is already taken back.")
+    _begin(db)
+    if row["procedure_id"]:
+        work = db.execute("SELECT status FROM procedures WHERE id = ? AND clinic_id = ?", (row["procedure_id"], cid)).fetchone()
+        if work and work["status"] == "done":
+            try:
+                treatment.void(db, cid, user["id"], row["procedure_id"], reason)
+            except treatment.TreatmentError as exc:
+                raise PharmacyError(str(exc))
+    try:
+        stock.move(db, clinic, user["id"], row["item_id"], "adjust", row["qty"], note="Taken back from a dispense")
+    except (stock.StockError, LookupError) as exc:
+        raise PharmacyError(str(exc) if isinstance(exc, stock.StockError) else "Pick a stock item.")
+    db.execute("UPDATE dispenses SET status = 'returned', returned_by = ?, returned_at = datetime('now') WHERE id = ? AND clinic_id = ?",
+               (user["id"], row["id"], cid))
+    audit.log(db, cid, user["id"], "pharmacy.return", "patient", row["patient_id"], f"{row['qty']} units")
+
+
+def waiting(db, clinic):
+    """Items on issued prescriptions (last 30 days) with no live dispense, oldest first."""
+    cid = clinic["id"]
+    since = (_today(clinic) - datetime.timedelta(days=WAITING_DAYS)).isoformat()
+    rows = db.execute(
+        """SELECT i.id AS item_id, i.name, i.strength, i.form, i.dose, i.quantity, i.controlled, r.id AS rx_id, r.issued_on, r.patient_id,
+                  p.first_name, p.last_name, s.item_id AS stock_item_id, s.unit_price_p, st.unit AS unit
+           FROM prescription_items i JOIN prescriptions r ON r.id = i.prescription_id JOIN patients p ON p.id = r.patient_id
+           LEFT JOIN drug_stock s ON s.drug_id = i.drug_id AND s.clinic_id = r.clinic_id LEFT JOIN stock_items st ON st.id = s.item_id
+           WHERE r.clinic_id = ? AND i.clinic_id = ? AND r.status = 'issued' AND r.issued_on >= ?
+             AND NOT EXISTS (SELECT 1 FROM dispenses d WHERE d.prescription_item_id = i.id AND d.status = 'dispensed')
+           ORDER BY r.issued_on, r.id, i.id""", (cid, cid, since)).fetchall()
+    out = []
+    for r in rows:
+        linked = r["stock_item_id"] is not None
+        out.append({"item_id": r["item_id"], "rx_id": r["rx_id"], "patient_id": r["patient_id"], "patient": f"{r['first_name']} {r['last_name']}",
+                    "issued_on": r["issued_on"], "name": r["name"], "strength": r["strength"], "form": r["form"], "dose": r["dose"],
+                    "quantity": r["quantity"], "controlled": r["controlled"], "linked": linked, "unit": r["unit"],
+                    "unit_price_p": r["unit_price_p"] if linked else None,
+                    "in_stock": stock.level(db, cid, r["stock_item_id"]) if linked else None})
+    return out
+
+
+def recent(db, clinic, limit=30):
+    """What was dispensed lately, newest first, including what was taken back."""
+    return db.execute(
+        """SELECT d.*, i.name, i.strength, i.form, p.first_name, p.last_name, st.unit AS unit
+           FROM dispenses d JOIN prescription_items i ON i.id = d.prescription_item_id JOIN patients p ON p.id = d.patient_id
+           JOIN stock_items st ON st.id = d.item_id
+           WHERE d.clinic_id = ? ORDER BY d.id DESC LIMIT ?""", (clinic["id"], limit)).fetchall()
