@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Lab test set-up") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Lab test set-up") }}</h1>
+<p class="muted small">{{ _("The clinic's list of tests. The low and high limits are optional: with limits, a result must be a number and is flagged when it falls outside them. A price of 0 means no charge. The price is taken when the specimen is taken, and the limits when the result is entered, so a later change does not alter finished work.") }}</p>
+<section class="card"><h2>{{ _("Add a test") }}</h2>
+<form method="post" action="{{ url_for('labtests.save') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input name="code" maxlength="20" required placeholder="{{ _('Code') }}" aria-label="{{ _('Code') }}" style="width:6em"> <input name="name" maxlength="80" required placeholder="{{ _('Name of the test') }}" aria-label="{{ _('Name of the test') }}">
+  <select name="specimen" aria-label="{{ _('Specimen') }}">{% for k, label in specimens.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+  <input name="unit" maxlength="20" placeholder="{{ _('Unit') }}" aria-label="{{ _('Unit') }}" style="width:6em"> <input name="low" inputmode="decimal" placeholder="{{ _('Low limit') }}" aria-label="{{ _('Low limit') }}" style="width:6em">
+  <input name="high" inputmode="decimal" placeholder="{{ _('High limit') }}" aria-label="{{ _('High limit') }}" style="width:6em"> <input name="price" inputmode="decimal" required value="0" aria-label="{{ _('Price') }}" style="width:6em">
+  <button class="primary" type="submit">{{ _("Add") }}</button></form>
+</section>
+<section class="card"><h2>{{ _("Tests") }}</h2>
+{% if tests %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Code") }}</th><th>{{ _("Name of the test") }}</th><th>{{ _("Specimen") }}</th><th>{{ _("Unit") }}</th><th>{{ _("Low limit") }}</th><th>{{ _("High limit") }}</th><th>{{ _("Price") }}</th><th>{{ _("In use") }}</th><th></th></tr>
+  {% for t in tests %}<tr><td colspan="9"><form method="post" action="{{ url_for('labtests.save') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="test_id" value="{{ t.id }}">
+    <input name="code" value="{{ t.code }}" maxlength="20" required aria-label="{{ _('Code') }}" style="width:6em"> <input name="name" value="{{ t.name }}" maxlength="80" required aria-label="{{ _('Name of the test') }}">
+    <select name="specimen" aria-label="{{ _('Specimen') }}">{% for k, label in specimens.items() %}<option value="{{ k }}"{{ ' selected' if t.specimen == k }}>{{ _(label) }}</option>{% endfor %}</select>
+    <input name="unit" value="{{ t.unit }}" maxlength="20" aria-label="{{ _('Unit') }}" style="width:6em"> <input name="low" value="{{ t.ref_low or '' }}" inputmode="decimal" aria-label="{{ _('Low limit') }}" style="width:6em">
+    <input name="high" value="{{ t.ref_high or '' }}" inputmode="decimal" aria-label="{{ _('High limit') }}" style="width:6em"> <input name="price" value="{{ t.price_p|plain }}" inputmode="decimal" required aria-label="{{ _('Price') }}" style="width:6em">
+    <label><input type="checkbox" name="active" value="1"{{ ' checked' if t.active }}> {{ _("In use") }}</label> <button type="submit">{{ _("Save") }}</button></form></td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("There are no tests on the clinic's list yet.") }}</p>{% endif %}
+</section>
+<p><a href="{{ url_for('labtests.worklist') }}">{{ _("Back to the lab tests") }}</a></p>
+{% endblock %}

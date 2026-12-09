@@ -204,6 +204,7 @@ WORDS = {
     "Paystack needs an email address. Add one to the patient's record, or the clinic's email under Settings.": "Paystack necesita una dirección de correo. Añádala a la ficha del paciente, o el correo de la clínica en Ajustes.",
     "Pharmacist": "Farmacéutico",
     "Pharmacy": "Farmacia",
+    "Lab tests": "Pruebas de laboratorio",
     "Pharmacy and network": "Farmacia y red",
     "Pharmacy check": "Verificación en farmacia",
     "Pharmacy: scan to check this prescription is genuine and to record that it was dispensed.": "Farmacia: escanee para comprobar que esta receta es auténtica y para registrar que se dispensó.",

@@ -2993,3 +2993,59 @@ CREATE TABLE IF NOT EXISTS dispenses (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_live_dispense_per_item ON dispenses(prescription_item_id) WHERE status = 'dispensed';
 CREATE INDEX IF NOT EXISTS idx_dispenses_patient ON dispenses(clinic_id, patient_id);
+CREATE TABLE IF NOT EXISTS lab_tests (                  -- the clinic's list of in-house tests (0.84), with a price and optional reference limits
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  specimen TEXT NOT NULL CHECK (specimen IN ('blood','urine','stool','swab','saliva','other')),
+  unit TEXT NOT NULL DEFAULT '',
+  ref_low TEXT,
+  ref_high TEXT,
+  price_p INTEGER NOT NULL DEFAULT 0 CHECK (price_p >= 0),
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, code)
+);
+CREATE TABLE IF NOT EXISTS lab_orders (                 -- one test ordered for one person, from order to final result
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  test_id INTEGER NOT NULL REFERENCES lab_tests(id),
+  test_name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ordered' CHECK (status IN ('ordered','collected','resulted','verified','cancelled')),
+  priority TEXT NOT NULL DEFAULT 'routine' CHECK (priority IN ('routine','urgent')),
+  price_p INTEGER NOT NULL DEFAULT 0 CHECK (price_p >= 0),
+  procedure_id INTEGER REFERENCES procedures(id),
+  ordered_by INTEGER REFERENCES users(id),
+  ordered_at TEXT NOT NULL DEFAULT (datetime('now')),
+  collected_by INTEGER REFERENCES users(id),
+  collected_at TEXT,
+  result_value TEXT,
+  flag TEXT CHECK (flag IS NULL OR flag IN ('L','H','N')),
+  ref_low TEXT,
+  ref_high TEXT,
+  result_unit TEXT,
+  result_by INTEGER REFERENCES users(id),
+  result_at TEXT,
+  verified_by INTEGER REFERENCES users(id),
+  verified_at TEXT,
+  cancelled_by INTEGER REFERENCES users(id),
+  cancelled_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_lab_order ON lab_orders(patient_id, test_id) WHERE status IN ('ordered','collected');
+CREATE INDEX IF NOT EXISTS idx_lab_orders_clinic ON lab_orders(clinic_id, status);
+CREATE INDEX IF NOT EXISTS idx_lab_orders_patient ON lab_orders(clinic_id, patient_id);
+CREATE TABLE IF NOT EXISTS lab_result_changes (         -- every correction of a result keeps the value it replaced
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  order_id INTEGER NOT NULL REFERENCES lab_orders(id),
+  old_value TEXT NOT NULL,
+  old_flag TEXT,
+  new_value TEXT NOT NULL CHECK (new_value <> ''),
+  new_flag TEXT,
+  reason TEXT NOT NULL DEFAULT '',
+  changed_by INTEGER REFERENCES users(id),
+  changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_lab_result_changes_order ON lab_result_changes(order_id);

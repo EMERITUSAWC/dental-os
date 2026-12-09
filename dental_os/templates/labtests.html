@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_lab_actions.html" import actions, result with context %}
+{% block title %}{{ _("Lab tests") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Lab tests") }}</h1>
+<p class="muted small">{{ _("Tests the clinic runs itself. Taking the specimen puts the price on the person's account. A number outside the limits is flagged low or high. A different person must check each result before it is final.") }}</p>
+<section class="card"><h2>{{ _("Waiting for action") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Person") }}</th><th>{{ _("Test") }}</th><th>{{ _("Priority") }}</th><th>{{ _("State") }}</th><th>{{ _("Result") }}</th><th></th></tr>
+  {% for o in rows %}<tr><td><a href="{{ url_for('labtests.patient', pid=o.patient_id) }}">{{ o.patient }}</a></td><td>{{ o.test_name }}</td>
+    <td>{% if o.priority == 'urgent' %}<span class="badge">{{ _(priorities[o.priority]) }}</span>{% else %}{{ _(priorities[o.priority]) }}{% endif %}</td>
+    <td>{{ _(words[o.status]) }}</td><td>{{ result(o, flags) }}</td><td>{{ actions(o, 'worklist') }}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("No lab tests are waiting.") }}</p>{% endif %}
+</section>
+{% if user.role == 'manager' %}<p><a href="{{ url_for('labtests.setup') }}">{{ _("Set up the list of tests and their prices") }}</a></p>{% endif %}
+{% endblock %}

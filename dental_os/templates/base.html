@@ -37,6 +37,7 @@
       {% if can('clinical') %}{% if user.role != 'front_desk' %}<a href="{{ url_for('visits.board') }}" class="{{ 'on' if ep == 'visits.board' }}">{{ _("Visits") }}</a>{% endif %}{% endif %}
       {% if can('clinical') %}{% if user.role != 'front_desk' %}<a href="{{ url_for('wards.board') }}" class="{{ 'on' if ep.startswith('wards.') }}">{{ _("Wards") }}</a>{% endif %}{% endif %}
       {% if can('clinical') %}{% if user.role != 'front_desk' %}<a href="{{ url_for('pharmacy.queue') }}" class="{{ 'on' if ep.startswith('pharmacy.') }}">{{ _("Pharmacy") }}</a>{% endif %}{% endif %}
+      {% if can('clinical') %}{% if user.role != 'front_desk' %}<a href="{{ url_for('labtests.worklist') }}" class="{{ 'on' if ep.startswith('labtests.') }}">{{ _("Lab tests") }}</a>{% endif %}{% endif %}
       {% if can('clinical') %}{% if user.role != 'front_desk' %}<a href="{{ url_for('ortho.board') }}" class="{{ 'on' if ep == 'ortho.board' }}">{{ _("Ortho") }}</a>{% endif %}{% endif %}
       {% if can('lab') %}<a href="{{ url_for('ops.lab_board') }}" class="{{ 'on' if ep in ('ops.lab_board', 'ops.lab_case', 'ops.lab_new', 'ops.lab_sheet', 'ops.lab_labs') }}">{{ _("Lab") }}</a>{% endif %}
       {% if can('sterilisation') %}{% if user.role != 'front_desk' %}<a href="{{ url_for('steri.home') }}" class="{{ 'on' if ep.startswith('steri.') and ep != 'steri.patient_instruments' }}">{{ _("Sterilisation") }}</a>{% endif %}{% endif %}
