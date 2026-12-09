@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Pharmacy") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Pharmacy") }}</h1>
+<p class="muted small">{{ _("Medicines prescribed in the last 30 days that have not been handed over. Dispensing takes the stock down and puts the price on the person's account. The quantity and price are copied, so a later price change does not alter it.") }}</p>
+<section class="card"><h2>{{ _("Waiting to be dispensed") }}</h2>
+{% if waiting %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Person") }}</th><th>{{ _("Prescribed") }}</th><th>{{ _("Medicine") }}</th><th>{{ _("How much to supply") }}</th><th>{{ _("Price for one") }}</th><th>{{ _("In stock") }}</th><th></th></tr>
+  {% for w in waiting %}<tr><td><a href="{{ url_for('views.patient_view', pid=w.patient_id) }}">{{ w.patient }}</a></td><td class="nw">{{ w.issued_on }}</td>
+    <td>{{ w.name }} {{ w.strength }} {{ w.form }}{% if w.controlled %} <span class="badge">{{ _("Controlled") }}</span>{% endif %}<br><span class="muted small">{{ w.dose }}</span></td>
+    <td>{{ w.quantity }}</td>
+    {% if w.linked %}<td class="nw">{{ w.unit_price_p|money }}</td><td>{{ w.in_stock }} {{ w.unit }}</td>
+    <td><form method="post" action="{{ url_for('pharmacy.dispense', item_id=w.item_id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input name="qty" type="number" min="1" step="1" required aria-label="{{ _('How many were handed over') }}" style="width:5em"> <button class="primary" type="submit">{{ _("Dispense") }}</button></form></td>
+    {% else %}<td colspan="3"><span class="muted">{{ _("This medicine is not linked to a stock item yet.") }}</span></td>{% endif %}</tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("Nothing is waiting to be dispensed.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Dispensed lately") }}</h2>
+{% if recent %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Person") }}</th><th>{{ _("When") }}</th><th>{{ _("Medicine") }}</th><th>{{ _("Quantity") }}</th><th>{{ _("Amount") }}</th><th>{{ _("State") }}</th><th></th></tr>
+  {% for d in recent %}<tr><td>{{ d.first_name }} {{ d.last_name }}</td><td class="nw">{{ d.dispensed_at }}</td><td>{{ d.name }} {{ d.strength }} {{ d.form }}</td>
+    <td>{{ d.qty }} {{ d.unit }}</td><td class="nw">{{ d.amount_p|money }}</td><td>{{ _("Dispensed") if d.status == 'dispensed' else _("Taken back") }}</td>
+    <td>{% if d.status == 'dispensed' and user.role == 'manager' %}<form method="post" action="{{ url_for('pharmacy.return_dispense', did=d.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input name="reason" maxlength="200" placeholder="{{ _('Why is it being taken back?') }}" aria-label="{{ _('Reason for taking this back') }}" required> <button type="submit">{{ _("Take back") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("Nothing has been dispensed yet.") }}</p>{% endif %}
+</section>
+{% if user.role == 'manager' %}<p><a href="{{ url_for('pharmacy.setup') }}">{{ _("Link medicines to stock and set prices") }}</a></p>{% endif %}
+{% endblock %}

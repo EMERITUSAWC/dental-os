@@ -2959,3 +2959,37 @@ CREATE TABLE IF NOT EXISTS bed_stay_charges (
   CHECK (amount_p = days * rate_p)
 );
 CREATE INDEX IF NOT EXISTS idx_bed_stay_charges_stay ON bed_stay_charges(clinic_id, bed_stay_id);
+
+-- 0.83: pharmacy dispensing. A medicine on the clinic's drug list is linked to one stock item and given a price per unit (drug_stock).
+-- Dispensing one prescription item takes stock out (stock_moves), puts the price on the person's account as finished work when the price
+-- is above zero, and is recorded in dispenses with the quantity and price copied, so a later price change never changes it.
+-- An item has one live dispense at a time (partial unique index); taking a dispense back returns the stock and voids the charge.
+CREATE TABLE IF NOT EXISTS drug_stock (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  drug_id INTEGER NOT NULL REFERENCES drugs(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  unit_price_p INTEGER NOT NULL CHECK (unit_price_p >= 0),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (drug_id)
+);
+CREATE TABLE IF NOT EXISTS dispenses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  prescription_item_id INTEGER NOT NULL REFERENCES prescription_items(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  unit_price_p INTEGER NOT NULL CHECK (unit_price_p >= 0),
+  amount_p INTEGER NOT NULL,
+  procedure_id INTEGER REFERENCES procedures(id),
+  stock_move_id INTEGER REFERENCES stock_moves(id),
+  status TEXT NOT NULL DEFAULT 'dispensed' CHECK (status IN ('dispensed','returned')),
+  dispensed_by INTEGER REFERENCES users(id),
+  dispensed_at TEXT NOT NULL DEFAULT (datetime('now')),
+  returned_by INTEGER REFERENCES users(id),
+  returned_at TEXT,
+  CHECK (amount_p = qty * unit_price_p)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_live_dispense_per_item ON dispenses(prescription_item_id) WHERE status = 'dispensed';
+CREATE INDEX IF NOT EXISTS idx_dispenses_patient ON dispenses(clinic_id, patient_id);

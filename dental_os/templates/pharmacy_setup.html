@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Pharmacy set-up") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Pharmacy set-up") }}</h1>
+<p class="muted small">{{ _("Link each medicine on the clinic's list to the stock item it is dispensed from, and set the price of one unit. A price of 0 means no charge. Medicines are added on the prescriptions list; stock items are added under Stock.") }}</p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Medicine") }}</th><th>{{ _("Stock item") }}</th><th>{{ _("Price for one") }}</th><th></th></tr>
+  {% for r in rows %}<tr><td>{{ r.name }} {{ r.strength }} {{ r.form }}{% if r.controlled %} <span class="badge">{{ _("Controlled") }}</span>{% endif %}</td>
+    <td colspan="3"><form method="post" action="{{ url_for('pharmacy.link') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="drug_id" value="{{ r.drug_id }}">
+      <select name="item_id" aria-label="{{ _('Stock item') }}" required><option value="">{{ _("Pick a stock item") }}</option>
+        {% for i in items %}<option value="{{ i.item.id }}"{{ ' selected' if r.item_id == i.item.id }}>{{ i.item.name }} ({{ i.level }} {{ i.item.unit }})</option>{% endfor %}</select>
+      <input name="unit_price" value="{{ (r.unit_price_p|plain) if r.unit_price_p is not none else '' }}" inputmode="decimal" aria-label="{{ _('Price for one') }}" required style="width:7em"> <button type="submit">{{ _("Save") }}</button></form></td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("There are no medicines on the clinic's list yet.") }}</p>{% endif %}
+</section>
+<p><a href="{{ url_for('pharmacy.queue') }}">{{ _("Back to the pharmacy") }}</a></p>
+{% endblock %}
