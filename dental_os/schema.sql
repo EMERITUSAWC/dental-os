@@ -2934,3 +2934,28 @@ CREATE TABLE IF NOT EXISTS bed_stays (
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_stay_per_bed ON bed_stays(bed_id) WHERE ended_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_bed_per_visit ON bed_stays(visit_id) WHERE ended_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_bed_stays_visit ON bed_stays(clinic_id, visit_id, started_at);
+
+-- 0.82: bed charges. A ward has a daily rate. When a person has left a bed, the stay is charged: a finished piece of work ("Bed day") goes on their
+-- account, and bed_stay_charges records which stay it was for, how many days and at what rate (copied, so a later rate change never changes it).
+-- A stay has one live charge at a time (see services/bedcharges.py); a charge whose work was voided leaves the stay free to be charged again.
+CREATE TABLE IF NOT EXISTS ward_rates (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  ward_id INTEGER NOT NULL REFERENCES wards(id),
+  daily_rate_p INTEGER NOT NULL CHECK (daily_rate_p >= 0),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (ward_id)
+);
+CREATE TABLE IF NOT EXISTS bed_stay_charges (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  bed_stay_id INTEGER NOT NULL REFERENCES bed_stays(id),
+  procedure_id INTEGER NOT NULL REFERENCES procedures(id),
+  days INTEGER NOT NULL CHECK (days >= 1),
+  rate_p INTEGER NOT NULL CHECK (rate_p > 0),
+  amount_p INTEGER NOT NULL,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (amount_p = days * rate_p)
+);
+CREATE INDEX IF NOT EXISTS idx_bed_stay_charges_stay ON bed_stay_charges(clinic_id, bed_stay_id);

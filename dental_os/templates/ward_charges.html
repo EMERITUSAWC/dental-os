@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Bed charges") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("bed charges") }}</h1>
+{{ tabs(p, 'bedcharges') }}
+<p class="muted small">{{ _("Each night in a bed is charged at the ward's daily rate, and never fewer than one day. Charging a stay puts it on the account as finished work, so it appears on the balance and can go on an invoice. The rate and days are copied when you charge, so a later rate change does not alter it.") }}</p>
+<section class="card"><h2>{{ _("Stays not yet charged") }}</h2>
+{% if unbilled %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Ward") }}</th><th>{{ _("Bed") }}</th><th>{{ _("In the bed since") }}</th><th>{{ _("Left") }}</th><th>{{ _("Days") }}</th><th>{{ _("Amount") }}</th><th></th></tr>
+  {% for s in unbilled %}<tr><td>{{ s.ward }}</td><td>{{ s.bed }}</td><td class="nw">{{ s.started_at }}</td><td class="nw">{{ s.ended_at }}</td><td>{{ s.days }}</td>
+    <td class="nw">{% if s.amount_p is not none %}{{ s.amount_p|money }}{% else %}<span class="muted">{{ _("This ward has no daily rate yet.") }}</span>{% endif %}</td>
+    <td>{% if s.amount_p is not none %}<form method="post" action="{{ url_for('wards.charge', sid=s.stay_id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button class="primary" type="submit">{{ _("Charge this stay") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("No finished stays are waiting to be charged.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Charges made") }}</h2>
+{% if done %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Ward") }}</th><th>{{ _("Bed") }}</th><th>{{ _("In the bed since") }}</th><th>{{ _("Left") }}</th><th>{{ _("Days") }}</th><th>{{ _("Daily rate") }}</th><th>{{ _("Amount") }}</th><th>{{ _("State") }}</th><th></th></tr>
+  {% for c in done %}<tr><td>{{ c.ward }}</td><td>{{ c.bed }}</td><td class="nw">{{ c.started_at }}</td><td class="nw">{{ c.ended_at }}</td><td>{{ c.days }}</td>
+    <td class="nw">{{ c.rate_p|money }}</td><td class="nw">{{ c.amount_p|money }}</td><td>{{ _("On the account") if c.live else _("Voided") }}</td>
+    <td>{% if c.live and user.role == 'manager' %}<form method="post" action="{{ url_for('wards.void_charge', cid=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input name="reason" maxlength="200" placeholder="{{ _('Why is it being voided?') }}" aria-label="{{ _('Reason for voiding this charge') }}" required> <button type="submit">{{ _("Void") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("Nothing has been charged yet.") }}</p>{% endif %}
+</section>
+{% endblock %}

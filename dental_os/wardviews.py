@@ -3,7 +3,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import visits as V, wards as W
+from .services import bedcharges as BC, visits as V, wards as W
 
 bp = Blueprint("wards", __name__)
 
@@ -84,7 +84,8 @@ def release():
 @manager_required
 def setup():
     b = W.board(get_db(), g.clinic)
-    return render_template("ward_setup.html", wards=b["wards"], kinds=W.KINDS)
+    rates = {w["id"]: BC.rate(get_db(), g.clinic["id"], w["id"]) for w in b["wards"]}
+    return render_template("ward_setup.html", wards=b["wards"], kinds=W.KINDS, rates=rates)
 
 
 @bp.post("/wards/setup/ward")
@@ -131,3 +132,39 @@ def bed_active(bid):
     _bed(bid)
     on = request.form.get("active") == "1"
     return _do(lambda: W.set_bed_active(get_db(), g.clinic, g.user["id"], bid, on), "Bed back in use." if on else "Bed taken out of use.", url_for("wards.setup"))
+
+
+@bp.post("/wards/<int:wid>/rate")
+@manager_required
+def ward_rate(wid):
+    _ward(wid)
+    return _do(lambda: BC.set_rate(get_db(), g.clinic, g.user["id"], wid, request.form.get("daily_rate")), "Daily rate saved.", url_for("wards.setup"))
+
+
+# ------------------------------------------------------------------------------------------------------------------- bed charges (0.82)
+@bp.get("/wards/charges/<int:pid>")
+@clinical_required
+def charges(pid):
+    db = get_db()
+    p = db.execute("SELECT * FROM patients WHERE id = ? AND clinic_id = ?", (pid, g.clinic["id"])).fetchone()
+    if not p:
+        abort(404)
+    return render_template("ward_charges.html", p=p, unbilled=BC.unbilled(db, g.clinic, pid), done=BC.charges(db, g.clinic, pid))
+
+
+@bp.post("/wards/charges/<int:sid>/charge")
+@clinical_required
+def charge(sid):
+    stay = BC.get_stay(get_db(), g.clinic["id"], sid)
+    if not stay:
+        abort(404)
+    return _do(lambda: BC.charge(get_db(), g.clinic, g.user["id"], sid), "The stay is charged to the account.", url_for("wards.charges", pid=stay["patient_id"]))
+
+
+@bp.post("/wards/charges/<int:cid>/void")
+@manager_required
+def void_charge(cid):
+    row = BC.get_charge(get_db(), g.clinic["id"], cid)
+    if not row:
+        abort(404)
+    return _do(lambda: BC.void_charge(get_db(), g.clinic, g.user["id"], cid, request.form.get("reason")), "The charge is voided.", url_for("wards.charges", pid=row["patient_id"]))
