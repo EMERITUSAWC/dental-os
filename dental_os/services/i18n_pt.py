@@ -205,6 +205,7 @@ WORDS = {
     "Pharmacist": "Farmacêutico",
     "Pharmacy": "Farmácia",
     "Lab tests": "Exames de laboratório",
+    "Imaging orders": "Exames de imagem",
     "Pharmacy and network": "Farmácia e rede",
     "Pharmacy check": "Verificação na farmácia",
     "Pharmacy: scan to check this prescription is genuine and to record that it was dispensed.": "Farmácia: digitalize para confirmar que esta receita é autêntica e para registar que foi dispensada.",

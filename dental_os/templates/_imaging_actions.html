@@ -1,0 +1,29 @@
+{% macro actions(o, back, files) %}
+{% if o.status == 'ordered' %}
+<form method="post" action="{{ url_for('imagingorders.perform', oid=o.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="{{ back }}">
+  {% if files %}<select name="file_id" aria-label="{{ _('Picture to link') }}"><option value="">{{ _("No picture linked") }}</option>
+    {% for f in files %}<option value="{{ f.id }}">{{ f.original_name }}</option>{% endfor %}</select>{% endif %}
+  <button class="primary" type="submit">{{ _("Exam done") }}</button></form>
+<form method="post" action="{{ url_for('imagingorders.cancel', oid=o.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="{{ back }}">
+  <button type="submit">{{ _("Cancel the exam") }}</button></form>
+{% elif o.status == 'performed' %}
+<form method="post" action="{{ url_for('imagingorders.report', oid=o.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="{{ back }}">
+  <textarea name="findings" rows="3" maxlength="2000" required placeholder="{{ _('Findings') }}" aria-label="{{ _('Findings') }}" style="width:100%"></textarea>
+  <textarea name="impression" rows="2" maxlength="500" required placeholder="{{ _('Impression') }}" aria-label="{{ _('Impression') }}" style="width:100%"></textarea>
+  <button class="primary" type="submit">{{ _("Save the report") }}</button></form>
+{% if user.role == 'manager' %}<form method="post" action="{{ url_for('imagingorders.cancel', oid=o.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="{{ back }}">
+  <input name="reason" maxlength="200" placeholder="{{ _('Why is it being cancelled?') }}" aria-label="{{ _('Reason for cancelling this exam') }}" required> <button type="submit">{{ _("Cancel the exam") }}</button></form>{% endif %}
+{% elif o.status == 'reported' %}
+{% if o.reported_by != user.id %}<form method="post" action="{{ url_for('imagingorders.verify', oid=o.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="{{ back }}">
+  <button class="primary" type="submit">{{ _("Check and make final") }}</button></form>
+{% else %}<span class="muted small">{{ _("A different person must check this report.") }}</span>{% endif %}
+{% endif %}
+{% if o.status in ('reported', 'verified') and user.role == 'manager' %}
+<form method="post" action="{{ url_for('imagingorders.correct', oid=o.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="{{ back }}">
+  <textarea name="findings" rows="3" maxlength="2000" required aria-label="{{ _('The corrected findings') }}" style="width:100%">{{ o.findings }}</textarea>
+  <textarea name="impression" rows="2" maxlength="500" required aria-label="{{ _('The corrected impression') }}" style="width:100%">{{ o.impression }}</textarea>
+  <input name="reason" maxlength="200" placeholder="{{ _('Why is it being corrected?') }}" aria-label="{{ _('Reason for the correction') }}" required>
+  <button type="submit">{{ _("Correct the report") }}</button></form>
+{% endif %}
+{% endmacro %}
+{% macro report(o) %}{% if o.findings %}<strong>{{ _("Findings") }}:</strong> <span style="white-space:pre-line">{{ o.findings }}</span><br><strong>{{ _("Impression") }}:</strong> <span style="white-space:pre-line">{{ o.impression }}</span>{% else %}<span class="muted">-</span>{% endif %}{% endmacro %}

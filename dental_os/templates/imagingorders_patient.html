@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% from "_imaging_actions.html" import actions, report with context %}
+{% block title %}{{ _("Imaging orders") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("imaging orders") }}</h1>
+{{ tabs(p, 'imagingorders') }}
+<section class="card"><h2>{{ _("Order an exam") }}</h2>
+{% if exams %}<form method="post" action="{{ url_for('imagingorders.order', pid=p.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <select name="exam_id" aria-label="{{ _('Exam') }}" required><option value="">{{ _("Pick an exam") }}</option>
+    {% for e in exams %}<option value="{{ e.id }}">{{ e.name }} ({{ _(modalities[e.modality]) }})</option>{% endfor %}</select>
+  <select name="priority" aria-label="{{ _('Priority') }}">{% for k, label in priorities.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+  <input name="indication" maxlength="200" placeholder="{{ _('Reason for the exam') }}" aria-label="{{ _('Reason for the exam') }}">
+  <button class="primary" type="submit">{{ _("Order") }}</button></form>
+{% else %}<p class="muted">{{ _("There are no exams on the clinic's list yet.") }}{% if user.role == 'manager' %} <a href="{{ url_for('imagingorders.setup') }}">{{ _("Set up the list of exams and their prices") }}</a>{% endif %}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Orders and reports") }}</h2>
+{% if orders %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Ordered") }}</th><th>{{ _("Exam") }}</th><th>{{ _("Priority") }}</th><th>{{ _("State") }}</th><th>{{ _("Report") }}</th><th>{{ _("Amount") }}</th><th></th></tr>
+  {% for o in orders %}<tr><td class="nw">{{ o.ordered_at }}</td>
+    <td>{{ o.exam_name }} <span class="muted small">({{ _(modalities[o.modality]) }})</span>{% if o.indication %}<br><span class="muted small">{{ o.indication }}</span>{% endif %}
+      {% if o.file_name %}<br><span class="muted small">{{ _("Picture") }}: {{ o.file_name }}</span>{% endif %}</td>
+    <td>{{ _(priorities[o.priority]) }}</td><td>{{ _(words[o.status]) }}</td>
+    <td>{{ report(o) }}{% if o.corrections %}<br><span class="muted small">{{ _("Corrected") }}</span>{% endif %}</td>
+    <td class="nw">{% if o.status != 'ordered' and o.status != 'cancelled' and o.price_p %}{{ o.price_p|money }}{% else %}<span class="muted">-</span>{% endif %}</td>
+    <td>{{ actions(o, 'patient', files) }}</td></tr>
+  {% if changes[o.id] %}<tr><td></td><td colspan="6"><span class="muted small">{{ _("Earlier reports") }}:</span>
+    <ul class="small">{% for c in changes[o.id] %}<li>{{ c.old_findings }} / {{ c.old_impression }} ({{ c.changed_at }}): {{ c.reason }}</li>{% endfor %}</ul></td></tr>{% endif %}
+  {% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("No exams have been ordered for this person.") }}</p>{% endif %}
+</section>
+{% endblock %}
