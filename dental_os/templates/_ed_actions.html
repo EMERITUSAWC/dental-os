@@ -1,0 +1,18 @@
+{# What can be done to one person in the emergency department, as small forms. v is a board row, back is where to return to afterwards. #}
+{% from "_visit_actions.html" import actions as visit_actions with context %}
+{% macro ed_actions(v, back, providers, triage, reasons, decisions, allowed, dispositions) %}
+<form method="post" action="{{ url_for('emergency.retriage', vid=v.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <select name="triage_level" aria-label="{{ _('New triage level for visit %(n)s', n=v.id) }}">{% for k, label in triage.items() %}<option value="{{ k }}"{% if k == v.triage_level %} selected{% endif %}>{{ k }}: {{ _(label) }}</option>{% endfor %}</select>
+  <select name="reason_code" aria-label="{{ _('Why the level changed for visit %(n)s', n=v.id) }}">{% for k, label in reasons.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+  <button type="submit">{{ _("Change level") }}</button></form>
+{% if not v.seen_at %}
+<form method="post" action="{{ url_for('emergency.see', vid=v.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <select name="provider_id" aria-label="{{ _('Clinician who saw visit %(n)s', n=v.id) }}"><option value="">{{ _("Clinician") }}</option>{% for pr in providers %}<option value="{{ pr.id }}">{{ pr.name }}</option>{% endfor %}</select>
+  <button class="primary" type="submit">{{ _("Seen by a clinician") }}</button></form>
+{% else %}
+<form method="post" action="{{ url_for('emergency.decide', vid=v.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <select name="decision" aria-label="{{ _('Decision for visit %(n)s', n=v.id) }}">{% for k, label in decisions.items() %}<option value="{{ k }}"{% if k == v.decision %} selected{% endif %}>{{ _(label) }}</option>{% endfor %}</select>
+  <button type="submit">{{ _("Record decision") }}</button></form>
+{% endif %}
+{{ visit_actions(v, back, allowed, dispositions) }}
+{% endmacro %}
