@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% from "_lab_actions.html" import actions, result with context %}
+{% block title %}{{ _("Lab tests") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("lab tests") }}</h1>
+{{ tabs(p, 'labtests') }}
+<section class="card"><h2>{{ _("Order a test") }}</h2>
+{% if tests %}<form method="post" action="{{ url_for('labtests.order', pid=p.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <select name="test_id" aria-label="{{ _('Test') }}" required><option value="">{{ _("Pick a test") }}</option>
+    {% for t in tests %}<option value="{{ t.id }}">{{ t.name }} ({{ _(specimens[t.specimen]) }})</option>{% endfor %}</select>
+  <select name="priority" aria-label="{{ _('Priority') }}">{% for k, label in priorities.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+  <button class="primary" type="submit">{{ _("Order") }}</button></form>
+{% else %}<p class="muted">{{ _("There are no tests on the clinic's list yet.") }}{% if user.role == 'manager' %} <a href="{{ url_for('labtests.setup') }}">{{ _("Set up the list of tests and their prices") }}</a>{% endif %}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Orders and results") }}</h2>
+{% if orders %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Ordered") }}</th><th>{{ _("Test") }}</th><th>{{ _("Priority") }}</th><th>{{ _("State") }}</th><th>{{ _("Result") }}</th><th>{{ _("Amount") }}</th><th></th></tr>
+  {% for o in orders %}<tr><td class="nw">{{ o.ordered_at }}</td><td>{{ o.test_name }}</td><td>{{ _(priorities[o.priority]) }}</td><td>{{ _(words[o.status]) }}</td>
+    <td>{{ result(o, flags) }}{% if o.corrections %}<br><span class="muted small">{{ _("Corrected") }}</span>{% endif %}</td>
+    <td class="nw">{% if o.status != 'ordered' and o.status != 'cancelled' and o.price_p %}{{ o.price_p|money }}{% else %}<span class="muted">-</span>{% endif %}</td>
+    <td>{{ actions(o, 'patient') }}</td></tr>
+  {% if changes[o.id] %}<tr><td></td><td colspan="6"><span class="muted small">{{ _("Earlier values of this result") }}:</span>
+    <ul class="small">{% for c in changes[o.id] %}<li><span class="nw">{{ c.old_value }}</span> {{ _("changed to") }} <span class="nw">{{ c.new_value }}</span> ({{ c.changed_at }}): {{ c.reason }}</li>{% endfor %}</ul></td></tr>{% endif %}
+  {% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("No tests have been ordered for this person.") }}</p>{% endif %}
+</section>
+{% endblock %}

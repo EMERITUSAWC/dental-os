@@ -1,0 +1,26 @@
+{% macro limits(low, high) %}{% if low is not none and high is not none %}{{ low }} {{ _("to") }} {{ high }}{% elif high is not none %}{{ _("up to") }} {{ high }}{% elif low is not none %}{{ _("from") }} {{ low }}{% endif %}{% endmacro %}
+{% macro actions(o, back) %}
+{% if o.status == 'ordered' %}
+<form method="post" action="{{ url_for('labtests.collect', oid=o.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="{{ back }}">
+  <button class="primary" type="submit">{{ _("Specimen taken") }}</button></form>
+<form method="post" action="{{ url_for('labtests.cancel', oid=o.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="{{ back }}">
+  <button type="submit">{{ _("Cancel the test") }}</button></form>
+{% elif o.status == 'collected' %}
+<form method="post" action="{{ url_for('labtests.result', oid=o.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="{{ back }}">
+  <input name="value" maxlength="40" required aria-label="{{ _('Result') }}" style="width:8em"> <span class="muted small">{{ o.test_unit }}{% if o.test_low is not none or o.test_high is not none %} ({{ limits(o.test_low, o.test_high) }}){% endif %}</span>
+  <button class="primary" type="submit">{{ _("Save the result") }}</button></form>
+{% if user.role == 'manager' %}<form method="post" action="{{ url_for('labtests.cancel', oid=o.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="{{ back }}">
+  <input name="reason" maxlength="200" placeholder="{{ _('Why is it being cancelled?') }}" aria-label="{{ _('Reason for cancelling this test') }}" required> <button type="submit">{{ _("Cancel the test") }}</button></form>{% endif %}
+{% elif o.status == 'resulted' %}
+{% if o.result_by != user.id %}<form method="post" action="{{ url_for('labtests.verify', oid=o.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="{{ back }}">
+  <button class="primary" type="submit">{{ _("Check and make final") }}</button></form>
+{% else %}<span class="muted small">{{ _("A different person must check this result.") }}</span>{% endif %}
+{% endif %}
+{% if o.status in ('resulted', 'verified') and user.role == 'manager' %}
+<form method="post" action="{{ url_for('labtests.correct', oid=o.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="{{ back }}">
+  <input name="value" maxlength="40" required aria-label="{{ _('The corrected result') }}" style="width:7em"> <input name="reason" maxlength="200" placeholder="{{ _('Why is it being corrected?') }}" aria-label="{{ _('Reason for the correction') }}" required>
+  <button type="submit">{{ _("Correct the result") }}</button></form>
+{% endif %}
+{% endmacro %}
+{% macro result(o, flags) %}{% if o.result_value is not none %}<strong>{{ o.result_value }}</strong> {{ o.result_unit or o.test_unit }}{% if o.flag %} <span class="badge">{{ _(flags[o.flag]) }}</span>{% endif %}
+{% if o.ref_low is not none or o.ref_high is not none %}<br><span class="muted small">{{ limits(o.ref_low, o.ref_high) }}</span>{% endif %}{% else %}<span class="muted">-</span>{% endif %}{% endmacro %}

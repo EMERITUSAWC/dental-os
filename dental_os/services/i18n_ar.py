@@ -204,6 +204,7 @@ WORDS = {
     "Paystack needs an email address. Add one to the patient's record, or the clinic's email under Settings.": "يحتاج Paystack إلى عنوان بريد إلكتروني. أضفه إلى ملف المريض، أو بريد العيادة في الإعدادات.",
     "Pharmacist": "الصيدلي",
     "Pharmacy": "الصيدلية",
+    "Lab tests": "فحوصات المختبر",
     "Pharmacy and network": "الصيدلية والشبكة",
     "Pharmacy check": "تحقق الصيدلية",
     "Pharmacy: scan to check this prescription is genuine and to record that it was dispensed.": "الصيدلية: امسح الرمز للتحقق من أن هذه الوصفة أصلية ولتسجيل صرفها.",
