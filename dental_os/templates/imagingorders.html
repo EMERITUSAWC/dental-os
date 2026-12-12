@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "_imaging_actions.html" import actions, report with context %}
+{% block title %}{{ _("Imaging orders") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Imaging orders") }}</h1>
+<p class="muted small">{{ _("Exams the clinic does itself. Doing the exam puts the price on the person's account. Someone writes the report, and a different person must check it before it is final.") }}</p>
+<p class="small"><a href="{{ url_for('imagingorders.worklist') }}">{{ _("All types") }}</a>{% for k, label in modalities.items() %} | <a href="{{ url_for('imagingorders.worklist', modality=k) }}"{% if kind == k %} aria-current="true"{% endif %}>{{ _(label) }}</a>{% endfor %}</p>
+<section class="card"><h2>{{ _("Waiting for action") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Person") }}</th><th>{{ _("Exam") }}</th><th>{{ _("Priority") }}</th><th>{{ _("State") }}</th><th>{{ _("Report") }}</th><th></th></tr>
+  {% for o in rows %}<tr><td><a href="{{ url_for('imagingorders.patient', pid=o.patient_id) }}">{{ o.patient }}</a></td>
+    <td>{{ o.exam_name }} <span class="muted small">({{ _(modalities[o.modality]) }})</span>{% if o.indication %}<br><span class="muted small">{{ o.indication }}</span>{% endif %}</td>
+    <td>{% if o.priority == 'urgent' %}<span class="badge">{{ _(priorities[o.priority]) }}</span>{% else %}{{ _(priorities[o.priority]) }}{% endif %}</td>
+    <td>{{ _(words[o.status]) }}</td><td>{{ report(o) }}</td><td>{{ actions(o, 'worklist', none) }}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("No imaging exams are waiting.") }}</p>{% endif %}
+</section>
+{% if user.role == 'manager' %}<p><a href="{{ url_for('imagingorders.setup') }}">{{ _("Set up the list of exams and their prices") }}</a></p>{% endif %}
+{% endblock %}

@@ -40,7 +40,7 @@ DIRECT = ["erx_sends", "xray_ai_reads", "aftercare_given", "refunds", "reactivat
           "tooth_conditions", "perio_charts", "clinical_notes", "consents", "patient_files", "treatment_plans", "memberships",
           "payment_plans", "patient_cover", "claims", "invoices", "outbox", "booking_requests", "intake_submissions", "lab_cases",
           "data_requests", "prescriptions", "referrals_out", "vitals", "letters", "contact_log", "image_mounts", "tasks", "pay_links",
-          "calls", "steri_packs", "nhs_courses", "imaging_requests", "ortho_cases", "statement_items", "staff_messages", "saved_cards", "card_charges", "form_responses", "external_results", "external_orders", "visits", "dispenses", "lab_orders"]
+          "calls", "steri_packs", "nhs_courses", "imaging_requests", "ortho_cases", "statement_items", "staff_messages", "saved_cards", "card_charges", "form_responses", "external_results", "external_orders", "visits", "dispenses", "lab_orders", "imaging_orders"]
 # child table -> (column that points at the parent, parent table). Rows are found through the parent.
 CHILD = {"rx_links": ("prescription_id", "prescriptions"), "xray_checks": ("file_id", "patient_files"), "xray_ai_findings": ("read_id", "xray_ai_reads"), "kit_uses": ("procedure_id", "procedures"), "complaint_steps": ("complaint_id", "complaints"), "perio_readings": ("chart_id", "perio_charts"), "plan_items": ("plan_id", "treatment_plans"),
          "plan_events": ("plan_id", "treatment_plans"), "membership_charges": ("membership_id", "memberships"),
@@ -50,8 +50,9 @@ CHILD = {"rx_links": ("prescription_id", "prescriptions"), "xray_checks": ("file
          "image_mount_slots": ("mount_id", "image_mounts"), "cover_benefits": ("cover_id", "patient_cover"),
          "cover_limits": ("cover_id", "patient_cover"), "ortho_visits": ("case_id", "ortho_cases"),
          "ortho_contracts": ("case_id", "ortho_cases"), "ortho_charges": ("contract_id", "ortho_contracts"), "bed_stays": ("visit_id", "visits"), "bed_stay_charges": ("bed_stay_id", "bed_stays"),
-         "lab_result_changes": ("order_id", "lab_orders")}
-NOT_RECORDS = {"lab_tests": "the clinic's list of in-house tests with their limits and prices; nothing about any patient",
+         "lab_result_changes": ("order_id", "lab_orders"), "imaging_report_changes": ("order_id", "imaging_orders")}
+NOT_RECORDS = {"imaging_exams": "the clinic's list of imaging exams with their prices; nothing about any patient",
+               "lab_tests": "the clinic's list of in-house tests with their limits and prices; nothing about any patient",
                "drug_stock": "which stock item each medicine is dispensed from and its price for one unit; nothing about any patient",
                 "ward_rates": "the clinic's daily price for a bed in each ward; nothing about any patient",
                "erx_network": "the clinic's e-prescribing network, its address and its key (encrypted); nothing about any patient",
@@ -183,6 +184,10 @@ def anonymise_check(db, clinic, pid):
                            (cid, pid)).fetchone()[0]
     if open_labs:
         why.append("A lab test is still open (not yet resulted and checked). Finish or cancel it first.")
+    open_imaging = db.execute("SELECT COUNT(*) FROM imaging_orders WHERE clinic_id = ? AND patient_id = ? AND status IN ('ordered','performed','reported')",
+                              (cid, pid)).fetchone()[0]
+    if open_imaging:
+        why.append("An imaging exam is still open (not yet reported and checked). Finish or cancel it first.")
     return why
 
 
@@ -233,6 +238,9 @@ def anonymise(db, clinic, user_id, pid, reason, confirm, request_id=None):
     db.execute("UPDATE external_orders SET note = '', reason = '', ordered_by = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE visits SET reason = '', location = '', note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE lab_result_changes SET reason = '' WHERE clinic_id = ? AND order_id IN (SELECT id FROM lab_orders WHERE clinic_id = ? AND patient_id = ?)",
+               (cid, cid, pid))
+    db.execute("UPDATE imaging_orders SET indication = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
+    db.execute("UPDATE imaging_report_changes SET reason = '' WHERE clinic_id = ? AND order_id IN (SELECT id FROM imaging_orders WHERE clinic_id = ? AND patient_id = ?)",
                (cid, cid, pid))
     webhooks.redact_patient(db, cid, pid)
     audit.log(db, cid, user_id, "patient.anonymise", "patient", pid, reason[:120])

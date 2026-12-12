@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Imaging exam set-up") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Imaging exam set-up") }}</h1>
+<p class="muted small">{{ _("The clinic's list of imaging exams. A price of 0 means no charge. The price is taken when the exam is done, so a later change does not alter finished work.") }}</p>
+<section class="card"><h2>{{ _("Add an exam") }}</h2>
+<form method="post" action="{{ url_for('imagingorders.save') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input name="code" maxlength="20" required placeholder="{{ _('Code') }}" aria-label="{{ _('Code') }}" style="width:6em"> <input name="name" maxlength="80" required placeholder="{{ _('Name of the exam') }}" aria-label="{{ _('Name of the exam') }}">
+  <select name="modality" aria-label="{{ _('Type of exam') }}">{% for k, label in modalities.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+  <input name="price" inputmode="decimal" required value="0" aria-label="{{ _('Price') }}" style="width:6em">
+  <button class="primary" type="submit">{{ _("Add") }}</button></form>
+</section>
+<section class="card"><h2>{{ _("Exams") }}</h2>
+{% if exams %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Code") }}</th><th>{{ _("Name of the exam") }}</th><th>{{ _("Type of exam") }}</th><th>{{ _("Price") }}</th><th>{{ _("In use") }}</th><th></th></tr>
+  {% for e in exams %}<tr><td colspan="6"><form method="post" action="{{ url_for('imagingorders.save') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="exam_id" value="{{ e.id }}">
+    <input name="code" value="{{ e.code }}" maxlength="20" required aria-label="{{ _('Code') }}" style="width:6em"> <input name="name" value="{{ e.name }}" maxlength="80" required aria-label="{{ _('Name of the exam') }}">
+    <select name="modality" aria-label="{{ _('Type of exam') }}">{% for k, label in modalities.items() %}<option value="{{ k }}"{{ ' selected' if e.modality == k }}>{{ _(label) }}</option>{% endfor %}</select>
+    <input name="price" value="{{ e.price_p|plain }}" inputmode="decimal" required aria-label="{{ _('Price') }}" style="width:6em">
+    <label><input type="checkbox" name="active" value="1"{{ ' checked' if e.active }}> {{ _("In use") }}</label> <button type="submit">{{ _("Save") }}</button></form></td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("There are no exams on the clinic's list yet.") }}</p>{% endif %}
+</section>
+<p><a href="{{ url_for('imagingorders.worklist') }}">{{ _("Back to the imaging orders") }}</a></p>
+{% endblock %}

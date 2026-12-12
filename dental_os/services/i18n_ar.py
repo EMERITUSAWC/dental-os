@@ -205,6 +205,7 @@ WORDS = {
     "Pharmacist": "الصيدلي",
     "Pharmacy": "الصيدلية",
     "Lab tests": "فحوصات المختبر",
+    "Imaging orders": "طلبات التصوير",
     "Pharmacy and network": "الصيدلية والشبكة",
     "Pharmacy check": "تحقق الصيدلية",
     "Pharmacy: scan to check this prescription is genuine and to record that it was dispensed.": "الصيدلية: امسح الرمز للتحقق من أن هذه الوصفة أصلية ولتسجيل صرفها.",

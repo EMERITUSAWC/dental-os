@@ -3049,3 +3049,56 @@ CREATE TABLE IF NOT EXISTS lab_result_changes (         -- every correction of a
   changed_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_lab_result_changes_order ON lab_result_changes(order_id);
+CREATE TABLE IF NOT EXISTS imaging_exams (              -- the clinic's list of imaging exams (0.85), with a price
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  modality TEXT NOT NULL CHECK (modality IN ('xray','opg','cbct','ct','mri','ultrasound','other')),
+  price_p INTEGER NOT NULL DEFAULT 0 CHECK (price_p >= 0),
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, code)
+);
+CREATE TABLE IF NOT EXISTS imaging_orders (             -- one exam ordered for one person, from order to final report
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  exam_id INTEGER NOT NULL REFERENCES imaging_exams(id),
+  exam_name TEXT NOT NULL,
+  modality TEXT NOT NULL CHECK (modality IN ('xray','opg','cbct','ct','mri','ultrasound','other')),
+  status TEXT NOT NULL DEFAULT 'ordered' CHECK (status IN ('ordered','performed','reported','verified','cancelled')),
+  priority TEXT NOT NULL DEFAULT 'routine' CHECK (priority IN ('routine','urgent')),
+  indication TEXT NOT NULL DEFAULT '',
+  price_p INTEGER NOT NULL DEFAULT 0 CHECK (price_p >= 0),
+  procedure_id INTEGER REFERENCES procedures(id),
+  file_id INTEGER REFERENCES patient_files(id),
+  ordered_by INTEGER REFERENCES users(id),
+  ordered_at TEXT NOT NULL DEFAULT (datetime('now')),
+  performed_by INTEGER REFERENCES users(id),
+  performed_at TEXT,
+  findings TEXT,
+  impression TEXT,
+  reported_by INTEGER REFERENCES users(id),
+  reported_at TEXT,
+  verified_by INTEGER REFERENCES users(id),
+  verified_at TEXT,
+  cancelled_by INTEGER REFERENCES users(id),
+  cancelled_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_imaging_order ON imaging_orders(patient_id, exam_id) WHERE status IN ('ordered','performed');
+CREATE INDEX IF NOT EXISTS idx_imaging_orders_clinic ON imaging_orders(clinic_id, status);
+CREATE INDEX IF NOT EXISTS idx_imaging_orders_patient ON imaging_orders(clinic_id, patient_id);
+CREATE TABLE IF NOT EXISTS imaging_report_changes (     -- every correction of a report keeps the report it replaced
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  order_id INTEGER NOT NULL REFERENCES imaging_orders(id),
+  old_findings TEXT NOT NULL,
+  old_impression TEXT NOT NULL,
+  new_findings TEXT NOT NULL CHECK (new_findings <> ''),
+  new_impression TEXT NOT NULL CHECK (new_impression <> ''),
+  reason TEXT NOT NULL DEFAULT '',
+  changed_by INTEGER REFERENCES users(id),
+  changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_imaging_report_changes_order ON imaging_report_changes(order_id);

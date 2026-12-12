@@ -13,6 +13,7 @@
   <a href="{{ url_for('visits.patient', pid=p.id) }}" class="{{ 'on' if active == 'visits' }}">{{ _("Visits") }}</a>
   {% if can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('wards.charges', pid=p.id) }}" class="{{ 'on' if active == 'bedcharges' }}">{{ _("Bed charges") }}</a>{% endif %}
   {% if can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('labtests.patient', pid=p.id) }}" class="{{ 'on' if active == 'labtests' }}">{{ _("Lab tests") }}</a>{% endif %}
+  {% if can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('imagingorders.patient', pid=p.id) }}" class="{{ 'on' if active == 'imagingorders' }}">{{ _("Imaging orders") }}</a>{% endif %}
   <a href="{{ url_for('care.results', pid=p.id) }}" class="{{ 'on' if active == 'results' }}">{{ _("Results") }}</a>
   <a href="{{ url_for('care.prescriptions', pid=p.id) }}" class="{{ 'on' if active == 'rx' }}">{{ _("Prescriptions") }}</a>
   <a href="{{ url_for('care.patient_referrals', pid=p.id) }}" class="{{ 'on' if active == 'referrals' }}">{{ _("Referrals") }}</a>
