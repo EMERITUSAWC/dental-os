@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Emergency department") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("emergency department") }}</h1>
+{{ tabs(p, 'emergency') }}
+<section class="card"><h2>{{ _("Register an arrival") }}</h2>
+  <form method="post" action="{{ url_for('emergency.register', pid=p.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select name="triage_level" aria-label="{{ _('Triage level') }}" required><option value="">{{ _("Triage level") }}</option>{% for k, label in triage.items() %}<option value="{{ k }}">{{ k }}: {{ _(label) }}</option>{% endfor %}</select>
+    <select name="arrival_mode" aria-label="{{ _('How the person arrived') }}" required><option value="">{{ _("How the person arrived") }}</option>{% for k, label in modes.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <input name="complaint" maxlength="200" placeholder="{{ _('Complaint') }}" aria-label="{{ _('Complaint') }}">
+    <select name="provider_id" aria-label="{{ _('Clinician') }}"><option value="">{{ _("Clinician") }}</option>{% for pr in providers %}<option value="{{ pr.id }}">{{ pr.name }}</option>{% endfor %}</select>
+    <button class="primary" type="submit">{{ _("Register") }}</button></form>
+</section>
+<section class="card"><h2>{{ _("Emergency visits") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Arrived") }}</th><th>{{ _("Triage") }}</th><th>{{ _("How they arrived") }}</th><th>{{ _("Complaint") }}</th><th>{{ _("Seen") }}</th><th>{{ _("Decision") }}</th><th>{{ _("Ended") }}</th></tr>
+  {% for r in rows %}<tr><td class="nw">{{ r.arrived_at }}</td><td>{{ r.triage_level }}: {{ _(triage[r.triage_level]) }}{% if r.changes %}<br><span class="muted small">{{ _("Level changed %(n)s times", n=r.changes) }}</span>{% endif %}</td>
+    <td>{{ _(mode_words[r.arrival_mode]) }}</td><td>{{ r.reason }}</td>
+    <td class="nw">{% if r.seen_at %}{{ r.seen_at }}{% if r.seen_by %}<br><span class="muted small">{{ r.seen_by }}</span>{% endif %}{% else %}<span class="muted">-</span>{% endif %}</td>
+    <td>{% if r.decision %}{{ _(decisions[r.decision]) }}{% else %}<span class="muted">-</span>{% endif %}</td>
+    <td class="nw">{% if r.status == 'finished' %}{{ r.ended_at }}<br><span class="muted small">{{ _(dispositions[r.disposition]) }}</span>{% else %}<span class="muted">{{ _("Here now") }}</span>{% endif %}</td></tr>
+  {% if changes[r.id] %}<tr><td></td><td colspan="6"><ul class="small">{% for c in changes[r.id] %}<li>{{ c.changed_at }}: {{ c.from_level }} &rarr; {{ c.to_level }} ({{ _(reasons[c.reason_code]) }})</li>{% endfor %}</ul></td></tr>{% endif %}
+  {% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("This person has no emergency visits.") }}</p>{% endif %}
+</section>
+{% endblock %}

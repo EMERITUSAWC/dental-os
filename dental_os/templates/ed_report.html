@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Waiting time report") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Waiting time report") }}</h1>
+<p class="muted small">{{ _("Every emergency arrival from the first day to the last day, both included. The level counted is the one the person arrived with. The target is the Manchester target for waiting to be seen.") }}</p>
+<form method="get" action="{{ url_for('emergency.report') }}" class="row inline-form">
+  <label>{{ _("From") }} <input type="date" name="start" value="{{ start }}"></label>
+  <label>{{ _("To") }} <input type="date" name="end" value="{{ end }}"></label>
+  <button class="primary" type="submit">{{ _("Show") }}</button> <a href="{{ url_for('emergency.board') }}">{{ _("Back to the emergency department") }}</a></form>
+{% macro num(v, unit='') %}{% if v is none %}<span class="muted">-</span>{% else %}{{ '%g' % v }}{{ unit }}{% endif %}{% endmacro %}
+{% if r %}
+<section class="card"><h2>{{ _("Arrivals") }}: {{ r.arrivals }}</h2>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Triage") }}</th>{% for k in triage %}<th>{{ k }}</th>{% endfor %}</tr>
+    <tr><td>{{ _("Arrived with this level") }}</td>{% for k in triage %}<td>{{ r.by_level[k] }}</td>{% endfor %}</tr>
+    <tr><td>{{ _("Target to be seen (min)") }}</td>{% for k in triage %}<td>{{ targets[k] }}</td>{% endfor %}</tr></table></div>
+  <div class="tbl-wrap"><table><tr><th>{{ _("How they arrived") }}</th><th>{{ _("People") }}</th></tr>
+    {% for k, n in r.by_mode.items() %}{% if n %}<tr><td>{{ _(mode_words[k]) }}</td><td>{{ n }}</td></tr>{% endif %}{% endfor %}</table></div>
+</section>
+<section class="card"><h2>{{ _("Waiting to see a clinician") }}</h2>
+  <table><tr><td>{{ _("People seen") }}</td><td>{{ r.seen }}</td></tr>
+    <tr><td>{{ _("Median wait (min)") }}</td><td>{{ num(r.door_to_seen_median) }}</td></tr>
+    <tr><td>{{ _("Nine in ten were seen within (min)") }}</td><td>{{ num(r.door_to_seen_p90) }}</td></tr>
+    <tr><td>{{ _("Seen within their target") }}</td><td>{{ num(r.seen_in_target_pct, '%') }}</td></tr></table>
+</section>
+<section class="card"><h2>{{ _("Time in the department") }}</h2>
+  <table><tr><td>{{ _("Visits finished") }}</td><td>{{ r.finished }}</td></tr>
+    <tr><td>{{ _("Median stay (min)") }}</td><td>{{ num(r.stay_median) }}</td></tr>
+    <tr><td>{{ _("Left within four hours") }}</td><td>{{ num(r.within_4h_pct, '%') }}</td></tr>
+    <tr><td>{{ _("Left without being seen") }}</td><td>{{ r.left_unseen }} ({{ num(r.left_unseen_pct, '%') }})</td></tr>
+    <tr><td>{{ _("Admitted") }}</td><td>{{ r.admitted }} ({{ num(r.admitted_pct, '%') }})</td></tr></table>
+</section>
+{% endif %}
+{% endblock %}

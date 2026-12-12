@@ -177,6 +177,9 @@ def finish(db, clinic, user_id, vid, disposition, at=None, note="", now=None):
         raise VisitError("To admit someone from the emergency department, use Admit, which starts the stay at the same time.")
     if disposition not in ALLOWED[kind]:
         raise VisitError("Pick how the " + TYPES[kind].lower() + " visit ended, from the list.")
+    if disposition == "left_without_being_seen" and db.execute("SELECT 1 FROM ed_episodes WHERE clinic_id = ? AND visit_id = ? AND seen_at IS NOT NULL",
+                                                                (cid, vid)).fetchone():
+        raise VisitError("A person who was seen by a clinician did not leave without being seen.")      # 0.86
     note = _text(note, MAX_NOTE, "note")
     if at:
         try:

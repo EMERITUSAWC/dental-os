@@ -3102,3 +3102,38 @@ CREATE TABLE IF NOT EXISTS imaging_report_changes (     -- every correction of a
   changed_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_imaging_report_changes_order ON imaging_report_changes(order_id);
+
+-- 0.86: emergency department depth. One episode row sits beside each emergency visit and holds what the visit row does not: how the person
+-- arrived, when a clinician first saw them (and who), and the decision made (home, admit, refer, transfer) and when. It holds no typed
+-- words: the complaint is the visit's own reason. A decision needs the person to have been seen first, and cannot come before that time.
+-- 'unknown' is for emergency visits made before 0.86. ed_triage_changes keeps every change of triage level with a coded reason.
+CREATE TABLE IF NOT EXISTS ed_episodes (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL UNIQUE REFERENCES visits(id),
+  arrival_mode TEXT NOT NULL DEFAULT 'unknown' CHECK (arrival_mode IN ('unknown','walk_in','ambulance','police','referred','other')),
+  seen_at TEXT,
+  seen_by_provider_id INTEGER REFERENCES providers(id),
+  seen_recorded_by INTEGER REFERENCES users(id),
+  decision TEXT NOT NULL DEFAULT '' CHECK (decision IN ('','home','admit','refer','transfer')),
+  decision_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (decision = '' OR (seen_at IS NOT NULL AND decision_at IS NOT NULL)),
+  CHECK (decision != '' OR decision_at IS NULL),
+  CHECK (decision_at IS NULL OR seen_at IS NULL OR decision_at >= seen_at)
+);
+CREATE INDEX IF NOT EXISTS idx_ed_episodes_clinic ON ed_episodes(clinic_id, patient_id);
+CREATE TABLE IF NOT EXISTS ed_triage_changes (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  from_level INTEGER NOT NULL CHECK (from_level BETWEEN 1 AND 5),
+  to_level INTEGER NOT NULL CHECK (to_level BETWEEN 1 AND 5),
+  reason_code TEXT NOT NULL CHECK (reason_code IN ('worse','better','new_information','error')),
+  changed_by INTEGER REFERENCES users(id),
+  changed_at TEXT NOT NULL,
+  CHECK (from_level != to_level)
+);
+CREATE INDEX IF NOT EXISTS idx_ed_triage_changes_visit ON ed_triage_changes(visit_id, id);
