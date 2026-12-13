@@ -247,9 +247,8 @@ def _serial(value, kind, base):
         f = float(value)
     except ValueError:
         return value
-    days, part = int(f), f - int(f)
-    minutes = int(round(part * 1440))
-    hhmm = f"{minutes // 60 % 24:02d}:{minutes % 60:02d}"
+    days, minutes = divmod(int(round(f * 1440)), 1440)                  # whole minutes first, so 23:59:59.9 becomes midnight of the next day
+    hhmm = f"{minutes // 60:02d}:{minutes % 60:02d}"
     if kind == "time" or days == 0:
         return hhmm
     day = (base + datetime.timedelta(days=days)).isoformat()

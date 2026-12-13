@@ -6,6 +6,7 @@ import gzip
 import io
 import re
 import zipfile
+from unittest import mock
 
 from tests.test_v04 import Base
 from tests.test_v48 import OPEN_DENTAL, PLAIN, zipped
@@ -190,6 +191,77 @@ class ExcelTests(Move):
             MI.files_in("x.zip", zipped({"inner.xlsx": "not a zip"}))
 
 
+def workbook(rows_xml, shared="", styles=None, book_pr=""):
+    """A one-sheet workbook with hand-written rows, for the cell types the simple helper above does not make."""
+    parts = {"xl/worksheets/sheet1.xml": f'<?xml version="1.0" encoding="UTF-8"?><worksheet {NS}><sheetData>{rows_xml}</sheetData></worksheet>',
+             "xl/sharedStrings.xml": f'<?xml version="1.0" encoding="UTF-8"?><sst {NS}>{shared}</sst>',
+             "xl/workbook.xml": (f'<?xml version="1.0" encoding="UTF-8"?><workbook {NS}>{book_pr}<sheets><sheet name="Patients" sheetId="1" r:id="rId1"/></sheets></workbook>')}
+    if styles:
+        parts["xl/styles.xml"] = styles
+    return xlsx({"Patients": [["x"]]}, extra=parts)
+
+
+class ExcelDetailTests(Move):
+    def read(self, data):
+        name, header, rows = MI.files_in("b.xlsx", data)[0]
+        return header, rows
+
+    def test_rich_text_booleans_errors_missing_strings_and_blank_rows(self):
+        shared = "<si><t>Name</t></si><si><t>Flag</t></si><si><r><t>Ama </t></r><r><t>Maa</t></r></si>"
+        rows = ('<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>'
+                '<row r="4"><c r="A4" t="s"><v>2</v></c><c r="B4" t="b"><v>1</v></c><c r="C4" t="b"><v>0</v></c>'
+                '<c r="D4" t="e"><v>#N/A</v></c><c r="E4" t="s"><v>99</v></c></row>')
+        header, body = self.read(workbook(rows, shared))
+        self.assertEqual(header, ["Name", "Flag"])
+        self.assertEqual(body, [[], [], ["Ama Maa", "TRUE", "FALSE", "", ""]])          # two blank rows kept, so line numbers match Excel
+
+    def test_date_and_time_formats_and_numbers_too_big_to_be_whole(self):
+        styles = (f'<?xml version="1.0" encoding="UTF-8"?><styleSheet {NS}><numFmts count="2"><numFmt numFmtId="164" formatCode="d mmm"/>'
+                  '<numFmt numFmtId="165" formatCode="h:mm"/></numFmts>'
+                  '<cellXfs count="4"><xf numFmtId="0"/><xf numFmtId="22"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>')
+        rows = ('<row r="1"><c r="A1" t="inlineStr"><is><t>a</t></is></c></row>'
+                '<row r="2"><c r="A2" s="1"><v>45000</v></c><c r="B2" s="2"><v>45000</v></c><c r="C2" s="3"><v>0.375</v></c><c r="D2"><v>1E+20</v></c></row>')
+        header, body = self.read(workbook(rows, styles=styles))
+        self.assertEqual(body, [["2023-03-15", "2023-03-15", "09:00", "1E+20"]])
+
+    def test_a_1904_workbook_may_say_true(self):
+        book = {"Sheet1": [["Patient ID", "First name", "Last name", "Date of birth"],
+                           [("n", 1), "Abena", "Ofori", ("d", serial("1995-06-30", datetime.date(1904, 1, 1)))]]}
+        pr = f'<?xml version="1.0" encoding="UTF-8"?><workbook {NS}><workbookPr date1904="true"/><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>'
+        files = MI.files_in("patients.xlsx", xlsx(book, extra={"xl/workbook.xml": pr}))
+        self.assertEqual(files[0][2][0][3], "1995-06-30")
+
+    def test_serial_numbers_round_to_the_minute_and_never_say_24_00(self):
+        base = datetime.date(1899, 12, 30)
+        self.assertEqual(MI._serial("0.5", "date", base), "12:00")                       # a time in a date column has no day
+        self.assertEqual(MI._serial("0.3333333333", "time", base), "08:00")              # 479.99999 minutes is 08:00, not 07:59
+        self.assertEqual(MI._serial("0.9999999", "time", base), "00:00")
+        self.assertEqual(MI._serial("45000.9999999", "date", base), "2023-03-16")        # rounding up to midnight goes to the next day
+        self.assertEqual(MI._date_style("d mmm"), "date")
+        self.assertEqual(MI._number("1E+20"), "1E+20")
+
+    def test_a_doctype_alone_is_refused(self):
+        dtd = f'<?xml version="1.0"?><!DOCTYPE sst SYSTEM "http://example.invalid/x.dtd"><sst {NS}><si><t>x</t></si></sst>'
+        with self.assertRaises(MI.MigrateError):
+            MI.files_in("x.xlsx", xlsx(BOOK, extra={"xl/sharedStrings.xml": dtd}))
+
+    def test_a_zip_that_unpacks_to_far_more_than_it_weighs_is_refused(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("patients.csv", "ID,First name,Last name\n" + "1,A,B\n" * 20000)
+        big = buf.getvalue()
+        with mock.patch.object(MI, "MAX_BYTES", 5000):
+            self.assertLess(len(big), 5000)
+            with self.assertRaisesRegex(MI.MigrateError, "too large once unpacked"):
+                MI.files_in("all.zip", big)
+
+    def test_mac_junk_folders_in_a_zip_are_ignored(self):
+        csv = "Patient ID,First name,Last name\n1,A,B\n"
+        files = MI.files_in("all.zip", zipped({"patients.csv": csv, "__MACOSX/patients.csv": csv.replace("1,A,B", "9,Z,Y")}))
+        self.assertEqual(len(files), 1)
+        self.assertEqual(files[0][2], [["1", "A", "B"]])
+
+
 class DatabaseCopyTests(Move):
     def test_open_dental_tables_come_straight_from_the_dump(self):
         files = MI.files_in("opendental.sql", DUMP.encode())
@@ -217,6 +289,38 @@ class DatabaseCopyTests(Move):
         a = MI.files_in("od.sql.gz", gzip.compress(DUMP.encode()))
         b = MI.files_in("od.zip", zipped({"backup/opendental.sql": DUMP}))
         self.assertEqual([f[1:] for f in sorted(a)], [f[1:] for f in sorted(b)])
+
+    def test_insert_ignore_null_in_any_case_and_character_set_introducers(self):
+        dump = ("CREATE TABLE `patient` (\n  `PatNum` bigint(20) NOT NULL,\n  `LName` varchar(100) DEFAULT '',\n  `FName` varchar(100) DEFAULT ''\n) ENGINE=MyISAM;\n"
+                "INSERT IGNORE INTO `patient` VALUES (1,'Mensah','Ama');\n"
+                "INSERT INTO `patient` VALUES (2,_utf8mb4'Boadu',null);\n")
+        files = MI.files_in("c.sql", dump.encode())
+        self.assertEqual(files, [("patient (c.sql)", ["PatNum", "LName", "FName"], [["1", "Mensah", "Ama"], ["2", "Boadu", ""]])])
+
+    def test_a_copy_with_none_of_the_tables_is_refused(self):
+        with self.assertRaisesRegex(MI.MigrateError, "No Open Dental tables"):
+            MI.files_in("c.sql", b"CREATE TABLE `other` (\n  `a` int\n);\nINSERT INTO `other` VALUES (1);\n")
+
+    def test_a_compressed_copy_is_known_by_its_first_bytes_not_its_name(self):
+        files = MI.files_in("copy.bin", gzip.compress(DUMP.encode()))
+        self.assertIn("patient (copy.bin)", [f[0] for f in files])
+
+    def test_a_compressed_copy_is_read_with_a_limit_and_refused_when_too_big(self):
+        reads = []
+        real = gzip.GzipFile
+
+        class Spy(real):
+            def read(self, size=-1):
+                reads.append(size)
+                return super().read(size)
+        with mock.patch.object(MI.gzip, "GzipFile", Spy):
+            MI.files_in("c.sql.gz", gzip.compress(DUMP.encode()))
+        self.assertEqual(reads, [MI.MAX_BYTES * 3 + 1])
+        bomb = gzip.compress(b"-- padding\n" * 20000)
+        with mock.patch.object(MI, "MAX_BYTES", 5000):
+            self.assertLess(len(bomb), 5000)
+            with self.assertRaisesRegex(MI.MigrateError, "too large once unpacked"):
+                MI.files_in("c.sql.gz", bomb)
 
     def test_damaged_copies_are_refused(self):
         with self.assertRaises(MI.MigrateError):
@@ -283,7 +387,21 @@ class DuplicateTests(Move):
         self.assertEqual((res["matched"], res["counts"]["patients"]), (0, 2))                 # two old records for one person: the merge tool decides
         self.assertEqual(len(res["possible"]), 1)
 
-    def test_other_clinics_and_archived_records_are_never_matched(self):
+    def test_same_name_and_phone_with_no_birthday_is_flagged_never_linked(self):
+        for n, blank in enumerate(("NULL", "''")):
+            self.conn.execute("DELETE FROM patients WHERE id > 3")
+            self.conn.execute(f"INSERT INTO patients(clinic_id, first_name, last_name, phone, dob) VALUES (1, 'Kojo', 'Bekoe', '+233244000999', {blank})")
+            res = MI.run(self.conn, self.c(), 1, self.people([(f"K{n}", "Kojo", "Bekoe", "0244000999", "", "")]), keep=True)
+            self.assertEqual((res["matched"], res["counts"]["patients"], len(res["possible"])), (0, 1, 1), blank)
+
+    def test_an_alert_is_cut_at_500_and_never_added_twice(self):
+        long_alert = "x" * 600
+        MI.run(self.conn, self.c(), 1, self.people([("P1", "Ama", "Mensah", "0201112223", "01/05/1990", long_alert)]), keep=True)
+        self.assertEqual(self.conn.execute("SELECT LENGTH(text) FROM patient_alerts WHERE patient_id = 1").fetchone()[0], 500)
+        MI.run(self.conn, self.c(), 1, self.people([("P9", "Ama", "Mensah", "0201112223", "01/05/1990", long_alert)]), keep=True)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM patient_alerts WHERE patient_id = 1").fetchone()[0], 1)
+
+    def test_the_other_clinics_and_archived_records_are_never_matched(self):
         self.conn.execute("UPDATE patients SET dob = '1970-01-01' WHERE id = 3")
         res = MI.run(self.conn, self.c(), 1, self.people([("Z", "Zed", "Other", "+12025550147", "01/01/1970", "")]))
         self.assertEqual((res["matched"], res["possible"]), (0, []))
@@ -303,6 +421,10 @@ class CountTests(Move):
         self.assertEqual(od["appointments"]["reasons"], {"Appointment notes, not visits": 1})
         plain = MI.run(self.conn, self.c(), 1, MI.files_in("x.zip", zipped(PLAIN)))
         self.assertEqual(plain["left_files"], [{"name": "mystery.csv", "rows": 1, "why": "unknown", "missing": []}])
+
+    def test_only_the_kinds_that_were_read_have_a_count_line(self):
+        res = MI.run(self.conn, self.c(), 1, MI.files_in("patients.csv", b"ID,First name,Last name\nP1,Zed,Other\n"))
+        self.assertEqual([c["kind"] for c in res["count"]], ["patients"])
 
     def test_a_messy_file_still_adds_up(self):
         files = MI.files_in("x.zip", zipped({
@@ -335,6 +457,13 @@ class CountTests(Move):
         self.assertEqual(lines[-1], ",,,100 more lines are not listed")
         self.assertNotIn("NOBODY", "\n".join(lines))                                       # line numbers, never the row
         self.assertEqual(MI._cell("=cmd|' /C calc'!A0"), "'=cmd|' /C calc'!A0")
+
+
+class ErrorReportTests(Move):
+    def test_cells_that_could_run_as_formulas_are_defused(self):
+        for lead in "=+-@\t\r":
+            self.assertEqual(MI._cell(lead + "SUM(1)"), "'" + lead + "SUM(1)")
+        self.assertEqual((MI._cell("plain"), MI._cell(None)), ("plain", ""))
 
 
 class FileAndLogTests(Move):
@@ -403,6 +532,18 @@ class ScreenTests(Move):
         self.assertIn("Download the error report", page)
         self.assertIn("A first name and a last name", mgr.get(f"/tools/move-in/{rid}/problems.csv").get_data(as_text=True))
         self.assertIn("Mgr", self.page(mgr, "/tools/move-in"))
+
+    def test_the_report_downloads_as_a_file_and_the_import_is_logged_against_its_run(self):
+        mgr = self.login("mgr")
+        url = self.upload(mgr, b"ID,First name,Last name\nP1,Ama,\n", "patients.csv")
+        rid = int(url.rstrip("/").split("/")[-1])
+        r = mgr.get(f"/tools/move-in/{rid}/problems.csv")
+        self.assertEqual(r.headers["Content-Disposition"], f"attachment; filename=move-in-{rid}-problems.csv")
+        self.post(mgr, url, {"what": "import", "notation": "fdi"}, follow_redirects=True)
+        conn = self.db()
+        imp = conn.execute("SELECT * FROM audit_log WHERE action = 'migrate.import'").fetchone()
+        conn.close()
+        self.assertEqual((imp["object_type"], imp["object_id"]), ("migration_run", rid))
 
     def test_possible_duplicates_link_to_the_merge_tool(self):
         mgr = self.login("mgr")
