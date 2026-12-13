@@ -1150,7 +1150,12 @@ CREATE TABLE IF NOT EXISTS vitals (
   glucose_mmol REAL,
   note TEXT,
   recorded_by INTEGER REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  resp_rate INTEGER,                                               -- 0.92: breaths a minute
+  on_oxygen INTEGER CHECK (on_oxygen IN (0, 1)),                   -- 0.92: 1 when on supplemental oxygen
+  consciousness TEXT CHECK (consciousness IN ('A','C','V','P','U')),   -- 0.92: ACVPU
+  news2 INTEGER CHECK (news2 >= 0),                                -- 0.92: only when all seven readings were taken
+  news2_red INTEGER CHECK (news2_red IN (0, 1))                    -- 0.92: 1 when one reading scored 3
 );
 CREATE INDEX IF NOT EXISTS idx_vitals_patient ON vitals(clinic_id, patient_id, taken_at);
 
