@@ -3360,3 +3360,4 @@ CREATE TABLE IF NOT EXISTS lab_alerts (                -- a critical result, ope
   CHECK ((acknowledged_at IS NULL AND acknowledged_by IS NULL AND told = '') OR (acknowledged_at IS NOT NULL AND acknowledged_by IS NOT NULL AND told != ''))
 );
 CREATE INDEX IF NOT EXISTS idx_lab_alerts_open ON lab_alerts(clinic_id, acknowledged_at);
+CREATE INDEX IF NOT EXISTS idx_lab_alerts_patient ON lab_alerts(clinic_id, patient_id);
