@@ -40,7 +40,8 @@ def queue():
 def dispense(item_id):
     if not PH.get_item(get_db(), g.clinic["id"], item_id):
         abort(404)
-    return _do(lambda: PH.dispense(get_db(), g.clinic, g.user, item_id, _whole(request.form.get("qty"))), "Dispensed.", url_for("pharmacy.queue"))
+    return _do(lambda: PH.dispense(get_db(), g.clinic, g.user, item_id, _whole(request.form.get("qty")),
+                                       request.form.get("reason")), "Dispensed.", url_for("pharmacy.queue"))
 
 
 @bp.post("/pharmacy/return/<int:did>")

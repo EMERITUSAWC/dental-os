@@ -1,4 +1,4 @@
-# Dental OS, version 0.75
+# Dental OS, version 0.88
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -145,6 +145,26 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
 - Webhooks: signed messages to an https address when a patient, appointment, payment, invoice, plan or online-booking event
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
+
+### Added in versions 0.76 to 0.88: the first steps towards Aukhenz HealthOS
+
+Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
+change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
+
+- 0.76: HL7 v2. Reads v2.3 to v2.8 messages, takes a patient in over a keyed web address with an HL7 reply, and builds outgoing messages.
+- 0.77: sending HL7 v2. A webhook address can be set to HL7, for patient and appointment events, queued, signed and retried.
+- 0.78: taking HL7 v2 results, orders and appointments in, through the normal record and diary rules.
+- 0.79: HL7 over a socket (MLLP), with the same rules and rate limit as the web address.
+- 0.80: visit types. Outpatient, day case, inpatient and emergency, with Manchester triage levels for emergencies.
+- 0.81: wards and beds. One person per bed and one bed per person, refused by the database too.
+- 0.82: bed charges. A daily rate per ward, charged once the person leaves.
+- 0.83: pharmacy dispensing. Each medicine linked to a stock item with a price per unit; stock goes down and the price goes on the account.
+- 0.84: in-house lab orders and results, with a second person checking each result and every correction kept.
+- 0.85: imaging orders and reports, with a second person checking each report and every correction kept.
+- 0.86: emergency department depth: an emergency board, triage changes kept with a reason, and waiting times.
+- 0.87: theatre lists, cases and sessions.
+- 0.88: safety checks at dispensing. Each medicine is checked again against the person's allergies and medicines when it is handed over. A
+  stop needs a dentist or a manager to write why it is right to go ahead.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

@@ -247,6 +247,7 @@ def anonymise(db, clinic, user_id, pid, reason, confirm, request_id=None):
     db.execute("UPDATE imaging_orders SET indication = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE imaging_report_changes SET reason = '' WHERE clinic_id = ? AND order_id IN (SELECT id FROM imaging_orders WHERE clinic_id = ? AND patient_id = ?)",
                (cid, cid, pid))
+    db.execute("UPDATE dispenses SET safety_reason = '' WHERE clinic_id = ? AND patient_id = ? AND safety_reason IS NOT NULL", (cid, pid))
     webhooks.redact_patient(db, cid, pid)
     audit.log(db, cid, user_id, "patient.anonymise", "patient", pid, reason[:120])
     if request_id:

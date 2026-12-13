@@ -13,7 +13,13 @@ from tests.test_all import clean_gh
 from tests.test_v04 import Base
 
 # "now" for the sender: a few minutes ahead of the real clock, because queued messages are due from the real time they were made
-NOW = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None, microsecond=0) + datetime.timedelta(minutes=5)
+def _fresh_now():
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None, microsecond=0) + datetime.timedelta(minutes=5)
+
+
+# Five minutes ahead of the clock. Sending tests take it again in setUp, because a whole-suite run can reach this module long after it
+# was imported, and a time taken at import would then be earlier than the deliveries queued during the test.
+NOW = _fresh_now()
 CLINIC = {"id": 1, "name": "KnightSmile Dental Centre"}
 HOOK = "https://interface.example.com/hl7"
 
@@ -119,6 +125,8 @@ class Replies(unittest.TestCase):
 
 class Sending(Base):
     def setUp(self):
+        global NOW
+        NOW = _fresh_now()
         super().setUp()
         self.conn = self.db()
         self.conn.execute("INSERT INTO chairs(clinic_id, name) VALUES (1, 'Chair 1')")
@@ -141,8 +149,8 @@ class Sending(Base):
         self.conn.commit()
         return self.conn.execute("SELECT * FROM appointments WHERE id = ?", (cur.lastrowid,)).fetchone()
 
-    def run_due(self, rx, now=NOW):
-        out = WH.deliver_due(self.conn, post=rx, now=now)
+    def run_due(self, rx, now=None):
+        out = WH.deliver_due(self.conn, post=rx, now=now or NOW)
         self.conn.commit()
         return out
 

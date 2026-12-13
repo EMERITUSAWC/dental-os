@@ -2989,6 +2989,8 @@ CREATE TABLE IF NOT EXISTS dispenses (
   dispensed_at TEXT NOT NULL DEFAULT (datetime('now')),
   returned_by INTEGER REFERENCES users(id),
   returned_at TEXT,
+  safety_stops INTEGER NOT NULL DEFAULT 0 CHECK (safety_stops >= 0),   -- 0.88: stop warnings found at dispensing
+  safety_reason TEXT,                                                -- 0.88: why a dentist or manager went ahead past them
   CHECK (amount_p = qty * unit_price_p)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_live_dispense_per_item ON dispenses(prescription_item_id) WHERE status = 'dispensed';
