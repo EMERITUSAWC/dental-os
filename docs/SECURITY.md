@@ -5,7 +5,7 @@ patient data, which control does what, and how to prove each claim yourself rath
 Nothing here says that a clinic, a host or the product meets ISO/IEC 27001, HIPAA, the GDPR or Ghana's Data Protection Act. Those
 depend on the clinic and the host as much as on the software, and only an auditor or a lawyer can say so.
 
-Version 0.99. The privacy side (what is stored, who receives it, data rights) is in `docs/PRIVACY.md`.
+Version 0.100. The privacy side (what is stored, who receives it, data rights) is in `docs/PRIVACY.md`.
 
 ## 1. How it is built
 
@@ -52,6 +52,7 @@ its database; each outside service.
 | A clinic slot is given to two people | One booked referral per session slot, held by the database; a slot is free again only when its visit was cancelled or missed; only a manager cancels a session, never one with someone already seen | test_v97 Slots |
 | A clinic letter is written twice, too early or by front desk | One referral letter and one letter back per referral; the letter back only once the outcome is recorded; clinical staff only; letters are kept as printed and anonymising clears them | test_v98 Letters |
 | A person is put on the wrong register, or a typed condition leaks | Registers are built only from open ICD-10 codes in fixed groups; one open problem per code, held by the database; the activity log carries the code, never typed words; anonymising clears typed titles | test_v99 Problems, Registers |
+| A reminder text tells others what condition a person has | The review reminder never names the condition; it goes only to people who agreed to messages, once per due date, and is dropped if the person was reviewed first | test_v100 Reminders |
 | Someone covers their tracks in the activity log | The database refuses to change or delete log rows; daily seals show a change made around the database | `test_v67` LockTests and SealTests |
 | A login nobody needs any more | Quarterly access review; remove switches the login off at once | `test_v67` ReviewTests |
 | A disk, laptop or backup is lost | Off-site copies are locked with a passphrase before they leave; monthly restore drill. Disk encryption is the host's job | `test_v50`, `test_v58` |

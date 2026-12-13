@@ -70,7 +70,9 @@ def resolve(prid):
 def review(pid, register):
     _patient(pid)
     back = local_path(request.form.get("back")) or url_for("problems.patient", pid=pid)
-    return _do(lambda: PR.review(get_db(), g.clinic, g.user, pid, register, request.form.get("on")), "The review is recorded.", back)
+    f = request.form
+    readings = {k: f.get(k) for k in PR.READINGS}
+    return _do(lambda: PR.review(get_db(), g.clinic, g.user, pid, register, f.get("on"), readings=readings), "The review is recorded.", back)
 
 
 @bp.get("/registers")
@@ -82,7 +84,7 @@ def registers():
         abort(404)
     rows = PR.members(db, g.clinic, register) if register else None
     return render_template("registers.html", summary=PR.summary(db, g.clinic), register=register, rows=rows,
-                           intervals=PR.intervals(db, g.clinic["id"]), **_words())
+                           settings=PR.settings(db, g.clinic["id"]), intervals=PR.intervals(db, g.clinic["id"]), **_words())
 
 
 @bp.post("/registers/intervals")
@@ -91,3 +93,29 @@ def set_interval():
     f = request.form
     return _do(lambda: PR.set_interval(get_db(), g.clinic, g.user, f.get("register"), f.get("months")), "The review interval is saved.",
                url_for("problems.registers"))
+
+
+@bp.post("/registers/targets")
+@clinical_required
+def set_targets():
+    f = request.form
+    return _do(lambda: PR.set_targets(get_db(), g.clinic, g.user, f.get("register"), f.get("bp_sys"), f.get("bp_dia"), f.get("hba1c")),
+               "The targets are saved.", url_for("problems.registers", register=f.get("register")) if f.get("register") in PR.REGISTERS
+               else url_for("problems.registers"))
+
+
+@bp.post("/registers/<register>/remind")
+@clinical_required
+def remind(register):
+    if register not in PR.REGISTERS:
+        abort(404)
+    db = get_db()
+    try:
+        n = PR.queue_reminders(db, g.clinic, g.user, register)
+        db.commit()
+        flash("Messages added to the send list." if n["queued"] else
+              "Nobody new to message: the rest have not agreed to messages, or already have one waiting.", "ok")
+    except PR.ProblemError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("problems.registers", register=register))

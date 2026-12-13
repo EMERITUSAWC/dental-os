@@ -3457,6 +3457,9 @@ CREATE TABLE IF NOT EXISTS register_settings (
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),
   register TEXT NOT NULL CHECK (register IN ('diabetes','hypertension','asthma','copd')),
   months INTEGER NOT NULL CHECK (months BETWEEN 1 AND 60),
+  bp_sys_target INTEGER CHECK (bp_sys_target BETWEEN 80 AND 220),      -- 0.100: the clinic's own targets; none are built in
+  bp_dia_target INTEGER CHECK (bp_dia_target BETWEEN 40 AND 140),
+  hba1c_target INTEGER CHECK (hba1c_target BETWEEN 20 AND 200),        -- mmol/mol (IFCC)
   UNIQUE (clinic_id, register)
 );
 CREATE TABLE IF NOT EXISTS register_reviews (
@@ -3466,7 +3469,13 @@ CREATE TABLE IF NOT EXISTS register_reviews (
   register TEXT NOT NULL CHECK (register IN ('diabetes','hypertension','asthma','copd')),
   reviewed_on TEXT NOT NULL,
   reviewed_by INTEGER REFERENCES users(id),
+  systolic INTEGER CHECK (systolic BETWEEN 50 AND 300),                -- 0.100: readings taken at the review, all optional
+  diastolic INTEGER CHECK (diastolic BETWEEN 20 AND 200),
+  hba1c INTEGER CHECK (hba1c BETWEEN 15 AND 250),                      -- mmol/mol (IFCC)
+  peak_flow INTEGER CHECK (peak_flow BETWEEN 30 AND 1000),             -- litres a minute
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((systolic IS NULL) = (diastolic IS NULL)),
+  CHECK (systolic IS NULL OR systolic > diastolic),
   UNIQUE (clinic_id, patient_id, register, reviewed_on)
 );
 CREATE INDEX IF NOT EXISTS idx_register_reviews_patient ON register_reviews(clinic_id, patient_id);

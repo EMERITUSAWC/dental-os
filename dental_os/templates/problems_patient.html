@@ -22,8 +22,14 @@
 </table></div>{% else %}<p class="muted">{{ _("No problems recorded.") }}</p>{% endif %}</section>
 {% if on %}<section class="card"><h2>{{ _("Register reviews") }}</h2>
 {% for reg in on %}<form method="post" action="{{ url_for('problems.review', pid=p.id, register=reg) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
-  <strong>{{ _(registers[reg]) }}</strong> <input type="date" name="on" aria-label="{{ _('Date of the review') }}"> <button type="submit">{{ _("Record a review") }}</button></form>{% endfor %}
-{% if reviews %}<div class="tbl-wrap"><table><tr><th>{{ _("Register") }}</th><th>{{ _("Reviewed") }}</th><th>{{ _("By") }}</th></tr>
-{% for v in reviews %}<tr><td>{{ _(registers[v.register]) }}</td><td class="nw">{{ v.reviewed_on }}</td><td>{{ v.by_name or '' }}</td></tr>{% endfor %}</table></div>{% endif %}
+  <strong>{{ _(registers[reg]) }}</strong> <input type="date" name="on" aria-label="{{ _('Date of the review') }}">
+  <label>{{ _("Blood pressure") }} <input name="systolic" inputmode="numeric" maxlength="3" size="3" aria-label="{{ _('Top number') }}"> / <input name="diastolic" inputmode="numeric" maxlength="3" size="3" aria-label="{{ _('Bottom number') }}"></label>
+  {% if reg == 'diabetes' %}<label>{{ _("HbA1c (mmol/mol)") }} <input name="hba1c" inputmode="numeric" maxlength="3" size="3"></label>{% endif %}
+  {% if reg in ('asthma', 'copd') %}<label>{{ _("Peak flow (litres a minute)") }} <input name="peak_flow" inputmode="numeric" maxlength="4" size="4"></label>{% endif %}
+  <button type="submit">{{ _("Record a review") }}</button></form>{% endfor %}
+<p class="muted small">{{ _("Readings are optional. Leave a box empty if it was not measured.") }}</p>
+{% if reviews %}<div class="tbl-wrap"><table><tr><th>{{ _("Register") }}</th><th>{{ _("Reviewed") }}</th><th>{{ _("Blood pressure") }}</th><th>{{ _("HbA1c (mmol/mol)") }}</th><th>{{ _("Peak flow (litres a minute)") }}</th><th>{{ _("By") }}</th></tr>
+{% for v in reviews %}<tr><td>{{ _(registers[v.register]) }}</td><td class="nw">{{ v.reviewed_on }}</td><td class="nw">{% if v.systolic %}{{ v.systolic }}/{{ v.diastolic }}{% endif %}</td>
+  <td>{{ v.hba1c if v.hba1c is not none else '' }}</td><td>{{ v.peak_flow if v.peak_flow is not none else '' }}</td><td>{{ v.by_name or '' }}</td></tr>{% endfor %}</table></div>{% endif %}
 </section>{% endif %}
 {% endblock %}
