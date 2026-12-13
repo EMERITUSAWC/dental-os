@@ -2225,7 +2225,9 @@ CREATE TABLE IF NOT EXISTS migration_runs (              -- one upload; the file
   summary TEXT,                                          -- JSON: the counts, once done
   created_by INTEGER REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  finished_at TEXT
+  finished_at TEXT,
+  file_sha256 TEXT,                                      -- 0.91: the SHA-256 of the file as uploaded, checked again before each run
+  file_bytes INTEGER                                     -- 0.91: its size
 );
 
 CREATE TABLE IF NOT EXISTS migration_links (             -- a record's number in the old system, and what it became here

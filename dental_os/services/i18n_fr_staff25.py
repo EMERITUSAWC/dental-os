@@ -171,7 +171,6 @@ STAFF25 = {'Already here': 'Déjà ici',
  'Upload and preview': 'Envoyer et prévisualiser',
  'Waiting for you': 'En attente de vous',
  'What would be brought in': 'Ce qui serait importé',
- 'ZIP or CSV file (up to 100 MB)': 'Fichier ZIP ou CSV (100 Mo maximum)',
  'already here': 'déjà ici',
  'line': 'ligne',
  'patients have no phone number that could be read. They are brought in with the phone empty; add it when they next call or visit.': 'patients n’ont pas de '

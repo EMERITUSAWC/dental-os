@@ -1,0 +1,12 @@
+{# 0.91: the full count, possible duplicates and the error report, for the preview and for a finished import. res is the result. #}
+{% if res.count %}<h3>{{ _("Every row accounted for") }}</h3>
+<table><thead><tr><th></th><th>{{ _("Rows read") }}</th><th>{{ _("New") }}</th><th>{{ _("Already here") }}</th><th>{{ _("Matched to a record already here") }}</th><th>{{ _("Left out") }}</th><th>{{ _("Could not be read") }}</th><th>{{ _("Not accounted for") }}</th></tr></thead><tbody>
+{% for c in res.count %}<tr><td>{{ _(kinds[c.kind]) }}</td><td>{{ c.read }}</td><td>{{ c.new }}</td><td>{{ c.already }}</td><td>{{ c.matched }}</td><td>{{ c.left_out }}</td><td>{{ c.problems }}</td><td>{% if c.unaccounted %}<span class="pill bad">{{ c.unaccounted }}</span>{% else %}0{% endif %}</td></tr>{% endfor %}
+</tbody></table>
+{% if res.count|selectattr('unaccounted')|list %}<p class="flash error">{{ _("Some rows are not accounted for. Do not import; tell support.") }}</p>{% endif %}
+{% endif %}
+{% if res.left_files %}<h3>{{ _("Files not read") }}</h3>{% for f in res.left_files %}<p class="small">{{ f.name }}: {{ f.rows }} {{ _("rows") }}, {% if f.why == 'unknown' %}{{ _("not recognised") }}{% else %}{{ _("columns still needed") }}: {{ f.missing|join(', ') }}{% endif %}</p>{% endfor %}{% endif %}
+{% if res.matched %}<p>{{ res.matched }} {{ _("patients are already here with the same name and date of birth. Their records are used, not doubled; an allergy or medical alert from the old system is added if it is new.") }}</p>{% endif %}
+{% if res.possible %}<p class="flash error">{{ res.possible|length }} {{ _("new records look like someone already here (same name and date of birth with a different phone, or the same phone and first name). They are brought in as new records. Check them in the merge tool.") }} <a href="{{ url_for('merge.duplicates') }}">{{ _("Merge duplicate records") }}</a></p>{% endif %}
+{% if res.problem_total %}<p><a class="btn" href="{{ url_for('migrate.problems', rid=rid) }}">{{ _("Download the error report") }}</a> <span class="small muted">{{ _("One line per row that could not be read: the file, the line number and the reason. It holds no patient details.") }}</span></p>{% endif %}
+<p class="muted small">{{ _("Consent to messages and offers is never brought across. Patients agree again here.") }}</p>

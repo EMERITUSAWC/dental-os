@@ -1,7 +1,7 @@
-"""Moving in from another system (versions 0.48 and 0.49). Managers only."""
+"""Moving in from another system (versions 0.48, 0.49 and 0.91). Managers only."""
 import json
 
-from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, url_for
 
 from .auth import manager_required
 from .db import get_db
@@ -57,7 +57,8 @@ def preview(rid):
     if not r:
         abort(404)
     if r["status"] != "preview":
-        return render_template("migrate_done.html", r=r, s=json.loads(r["summary"] or "{}"), kinds=MI.KINDS)
+        who = db.execute("SELECT display_name FROM users WHERE id = ?", (r["created_by"],)).fetchone()
+        return render_template("migrate_done.html", r=r, s=json.loads(r["summary"] or "{}"), kinds=MI.KINDS, who=who["display_name"] if who else "")
     try:
         files = MI.load(current_app.instance_path, cid, r)
     except MI.MigrateError as exc:
@@ -68,7 +69,7 @@ def preview(rid):
     if request.method == "POST":
         what = request.form.get("what")
         if what == "cancel":
-            MI.finish(db, current_app.instance_path, cid, rid, "cancelled")
+            MI.finish(db, current_app.instance_path, cid, rid, "cancelled", user_id=g.user["id"])
             db.commit()
             flash("Cancelled. The uploaded file has been deleted.", "ok")
             return redirect(url_for("migrate.home"))
@@ -78,7 +79,7 @@ def preview(rid):
         db.commit()
         if what == "import":
             try:
-                result = MI.run(db, g.clinic, g.user["id"], files, overrides, notation, keep=True)
+                result = MI.run(db, g.clinic, g.user["id"], files, overrides, notation, keep=True, rid=rid)
                 MI.finish(db, current_app.instance_path, cid, rid, "done", result)
                 db.commit()
                 flash("Imported.", "ok")
@@ -94,3 +95,24 @@ def preview(rid):
         result = None
     return render_template("migrate_preview.html", r=r, result=result, files=MI.describe(files, overrides), kinds=MI.KINDS, fields=MI.FIELDS,
                            needed=MI.NEEDED, notation=notation, notations=teeth.NOTATIONS)
+
+
+@bp.route("/tools/move-in/<int:rid>/problems.csv")
+@manager_required
+def problems(rid):
+    """0.91: the error report, one line per row that could not be read (file and line number, never the row itself)."""
+    db = get_db()
+    cid = g.clinic["id"]
+    r = MI.get_run(db, cid, rid)
+    if not r:
+        abort(404)
+    if r["status"] == "preview":
+        try:
+            result = MI.run(db, g.clinic, g.user["id"], MI.load(current_app.instance_path, cid, r), json.loads(r["overrides"] or "{}"), r["notation"])
+        except MI.MigrateError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("migrate.home"))
+    else:
+        result = json.loads(r["summary"] or "{}")
+    return Response(MI.problems_csv(result), mimetype="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename=move-in-{rid}-problems.csv"})
