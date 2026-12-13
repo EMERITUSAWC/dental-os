@@ -64,6 +64,7 @@ def create_app(test_config=None):
         PERMANENT_SESSION_LIFETIME=timedelta(hours=10),
         PUBLIC_URL=os.environ.get("PUBLIC_URL") or None,       # the address patients reach, for example https://clinic.example.com
         SESSION_IDLE_MINUTES=int(os.environ.get("SESSION_IDLE_MINUTES", "60")),
+        DATA_REGION=os.environ.get("DATA_REGION", "").strip(),   # 0.89: where this server keeps its data, for example "AWS eu-west-2 (London)"
         ALLOW_SIGNUP=os.environ.get("ALLOW_SIGNUP", "0") == "1",           # 0.53: clinics can sign themselves up for a trial
         PLATFORM_PAYSTACK_SECRET=os.environ.get("PLATFORM_PAYSTACK_SECRET") or None,   # 0.54: the service's own account, for clinics' bills
         PLATFORM_STRIPE_SECRET=os.environ.get("PLATFORM_STRIPE_SECRET") or None,   # signed out after this long with no activity. 0 turns it off
@@ -301,6 +302,9 @@ def create_app(test_config=None):
 
     @app.after_request
     def finish(resp):
+        if 200 <= resp.status_code < 300 and g.get("user") and g.get("clinic") and request.endpoint != "static":
+            from .services import audit as _audit
+            _audit.log_page_view(dbmod.get_db(), request, g.user, g.clinic)      # 0.89: who looked at which record, on every page
         if "db" in g and resp.status_code < 500:
             g.db.commit()
         resp.headers["X-Content-Type-Options"] = "nosniff"

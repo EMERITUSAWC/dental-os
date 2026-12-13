@@ -32,7 +32,7 @@ def _today():
 @bp.get("/privacy")
 def home():
     db = get_db()
-    return render_template("privacy_home.html", counts=PV.counts(db, g.clinic))
+    return render_template("privacy_home.html", counts=PV.counts(db, g.clinic), data_region=current_app.config.get("DATA_REGION") or "")
 
 
 # ---------------------------------------------------------------------------------------------------------- requests
