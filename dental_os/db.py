@@ -71,6 +71,11 @@ def ensure_column(conn, table, column, ddl):
 COLUMN_UPGRADES = [
     ("migration_runs", "file_sha256", "TEXT"),                           # 0.91: the uploaded file's fingerprint
     ("migration_runs", "file_bytes", "INTEGER"),
+    ("vitals", "resp_rate", "INTEGER"),                                  # 0.92: NEWS2 readings
+    ("vitals", "on_oxygen", "INTEGER"),
+    ("vitals", "consciousness", "TEXT"),
+    ("vitals", "news2", "INTEGER"),
+    ("vitals", "news2_red", "INTEGER"),
     ("dispenses", "safety_stops", "INTEGER NOT NULL DEFAULT 0"),         # 0.88: stop warnings found at dispensing
     ("dispenses", "safety_reason", "TEXT"),                              # 0.88: why someone went ahead past them
     ("users", "must_change_password", "INTEGER NOT NULL DEFAULT 0"),

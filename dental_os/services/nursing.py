@@ -132,6 +132,9 @@ def _adult(person, today):
     return years >= MIN_AGE
 
 
+is_adult = _adult                                            # 0.92: the chairside vital signs page asks the same question
+
+
 def _here(db, cid, pid):
     """The visit that is going on and lets nursing be recorded, the latest if there are several."""
     marks = ",".join("?" for _ in BED_TYPES)
