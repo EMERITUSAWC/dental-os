@@ -5,7 +5,7 @@ patient data, which control does what, and how to prove each claim yourself rath
 Nothing here says that a clinic, a host or the product meets ISO/IEC 27001, HIPAA, the GDPR or Ghana's Data Protection Act. Those
 depend on the clinic and the host as much as on the software, and only an auditor or a lawyer can say so.
 
-Version 0.92. The privacy side (what is stored, who receives it, data rights) is in `docs/PRIVACY.md`.
+Version 0.93. The privacy side (what is stored, who receives it, data rights) is in `docs/PRIVACY.md`.
 
 ## 1. How it is built
 
@@ -47,6 +47,7 @@ its database; each outside service.
 | A medicine is handed over to someone now known to be allergic to it | Checked again at dispensing against the record as it is now; a stop needs a dentist or a manager to write a reason; an assistant cannot go past it | `test_v88` |
 | An import file is swapped or changed between preview and import, or a workbook carries an XML entity attack | The file's SHA-256 is kept and logged at upload and checked before every run; workbook parts with a DOCTYPE or entity are refused | `test_v91` FileAndLogTests, ExcelTests |
 | A visit or operation is charged twice, or with a group meant for another kind of visit | One live charge per visit and per theatre case; the group must apply to the visit type; voiding needs a manager and a reason | `test_v92` Charging |
+| A dangerous lab result is missed, or the note of who was told leaks | A result at or beyond a critical limit raises an alert that stays on the worklist and the person's page until a clinician records who was told; the database refuses a closed alert with no note; the note is never in the activity log and anonymising clears it | test_v93 Critical |
 | Someone covers their tracks in the activity log | The database refuses to change or delete log rows; daily seals show a change made around the database | `test_v67` LockTests and SealTests |
 | A login nobody needs any more | Quarterly access review; remove switches the login off at once | `test_v67` ReviewTests |
 | A disk, laptop or backup is lost | Off-site copies are locked with a passphrase before they leave; monthly restore drill. Disk encryption is the host's job | `test_v50`, `test_v58` |

@@ -3010,6 +3010,8 @@ CREATE TABLE IF NOT EXISTS lab_tests (                  -- the clinic's list of 
   price_p INTEGER NOT NULL DEFAULT 0 CHECK (price_p >= 0),
   active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  crit_low TEXT,                                          -- 0.93: critical limits, the values that need someone told at once
+  crit_high TEXT,
   UNIQUE (clinic_id, code)
 );
 CREATE TABLE IF NOT EXISTS lab_orders (                 -- one test ordered for one person, from order to final result
@@ -3036,7 +3038,12 @@ CREATE TABLE IF NOT EXISTS lab_orders (                 -- one test ordered for 
   verified_by INTEGER REFERENCES users(id),
   verified_at TEXT,
   cancelled_by INTEGER REFERENCES users(id),
-  cancelled_at TEXT
+  cancelled_at TEXT,
+  panel_id INTEGER,                                       -- 0.93: the panel this test was ordered as part of
+  range_id INTEGER,                                       -- 0.93: the reference range used, if any (the limits are copied too)
+  crit_low TEXT,                                          -- 0.93: the critical limits in force when the result was entered
+  crit_high TEXT,
+  critical INTEGER NOT NULL DEFAULT 0 CHECK (critical IN (0,1))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_lab_order ON lab_orders(patient_id, test_id) WHERE status IN ('ordered','collected');
 CREATE INDEX IF NOT EXISTS idx_lab_orders_clinic ON lab_orders(clinic_id, status);
@@ -3308,3 +3315,48 @@ CREATE TABLE IF NOT EXISTS theatre_case_charges (       -- a whole theatre case 
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_theatre_case_charges_case ON theatre_case_charges(clinic_id, case_id);
+
+-- 0.93: lab reference ranges by sex and age, panels of tests ordered together, and alerts for critical results
+CREATE TABLE IF NOT EXISTS lab_test_ranges (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  test_id INTEGER NOT NULL REFERENCES lab_tests(id),
+  sex TEXT NOT NULL DEFAULT 'any' CHECK (sex IN ('any','male','female')),
+  age_from INTEGER NOT NULL DEFAULT 0 CHECK (age_from >= 0 AND age_from <= 130),   -- years, counted in
+  age_to INTEGER CHECK (age_to IS NULL OR (age_to > age_from AND age_to <= 131)),    -- years, not counted in; empty means no upper age
+  ref_low TEXT,
+  ref_high TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (ref_low IS NOT NULL OR ref_high IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_lab_test_ranges_test ON lab_test_ranges(clinic_id, test_id);
+CREATE TABLE IF NOT EXISTS lab_panels (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, code)
+);
+CREATE TABLE IF NOT EXISTS lab_panel_tests (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  panel_id INTEGER NOT NULL REFERENCES lab_panels(id),
+  test_id INTEGER NOT NULL REFERENCES lab_tests(id),
+  position INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (panel_id, test_id)
+);
+CREATE TABLE IF NOT EXISTS lab_alerts (                -- a critical result, open until a clinician records who was told
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  order_id INTEGER NOT NULL REFERENCES lab_orders(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  value TEXT NOT NULL,
+  raised_at TEXT NOT NULL DEFAULT (datetime('now')),
+  told TEXT NOT NULL DEFAULT '',                         -- who was told, as typed; never in the activity log
+  acknowledged_by INTEGER REFERENCES users(id),
+  acknowledged_at TEXT,
+  CHECK ((acknowledged_at IS NULL AND acknowledged_by IS NULL AND told = '') OR (acknowledged_at IS NOT NULL AND acknowledged_by IS NOT NULL AND told != ''))
+);
+CREATE INDEX IF NOT EXISTS idx_lab_alerts_open ON lab_alerts(clinic_id, acknowledged_at);

@@ -22,5 +22,5 @@
   <button type="submit">{{ _("Correct the result") }}</button></form>
 {% endif %}
 {% endmacro %}
-{% macro result(o, flags) %}{% if o.result_value is not none %}<strong>{{ o.result_value }}</strong> {{ o.result_unit or o.test_unit }}{% if o.flag %} <span class="badge">{{ _(flags[o.flag]) }}</span>{% endif %}
+{% macro result(o, flags) %}{% if o.result_value is not none %}<strong>{{ o.result_value }}</strong> {{ o.result_unit or o.test_unit }}{% if o.flag %} <span class="badge">{{ _(flags[o.flag]) }}</span>{% endif %}{% if o.critical %} <span class="pill bad">{{ _("Critical") }}</span>{% endif %}
 {% if o.ref_low is not none or o.ref_high is not none %}<br><span class="muted small">{{ limits(o.ref_low, o.ref_high) }}</span>{% endif %}{% else %}<span class="muted">-</span>{% endif %}{% endmacro %}
