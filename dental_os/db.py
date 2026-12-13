@@ -69,6 +69,8 @@ def ensure_column(conn, table, column, ddl):
 
 # New columns on tables that already existed in an earlier version: (table, column, definition).
 COLUMN_UPGRADES = [
+    ("dispenses", "safety_stops", "INTEGER NOT NULL DEFAULT 0"),         # 0.88: stop warnings found at dispensing
+    ("dispenses", "safety_reason", "TEXT"),                              # 0.88: why someone went ahead past them
     ("users", "must_change_password", "INTEGER NOT NULL DEFAULT 0"),
     ("payments", "purpose", "TEXT NOT NULL DEFAULT 'treatment'"),       # 'membership' fees stay out of the treatment balance
     ("payments", "plan_id", "INTEGER"),                                  # a deposit held against a treatment plan

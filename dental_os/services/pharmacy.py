@@ -4,15 +4,23 @@ when it is above zero, and a record says what was handed over. The quantity and 
 never changes it. An item has one live dispense at a time. A manager can take a dispense back: the stock comes back and the charge is voided,
 and the item can then be dispensed again. A controlled medicine can only be dispensed by a manager.
 The money goes through the ordinary account, so a closed accounting period refuses a charge dated inside it.
-Audit entries say what happened and never carry words typed by anyone."""
+Audit entries say what happened and never carry words typed by anyone.
+
+From version 0.88 each medicine is checked again at the moment it is handed over, against the person's allergies and medicines as they are
+now, with the same checks used when a prescription is written. An allergy recorded after the prescription was written is caught here. A stop
+warning blocks the dispense unless a dentist or a manager writes why it is right to go ahead. The number of stops and that reason are kept on
+the dispense. The checks are a safety net, not a replacement for clinical judgement: they look for plain words in the record."""
 import datetime
 
-from . import audit, money, periodlock, stock, treatment
+from . import audit, money, periodlock, permissions, prescriptions as rx, stock, treatment
 from .billing import _begin
 from .timeutil import now_local
 
 CODE, CODE_NAME, CODE_CATEGORY = "MEDICINE", "Medicine", "Pharmacy"
 WAITING_DAYS = 30
+REASON_MIN, REASON_MAX = 3, 300
+STOP_ASK = "This medicine has a safety warning for this person. Ask a dentist or a manager to check it."
+STOP_REASON = "This medicine has a safety warning for this person. Write why it is right to hand it over, or do not dispense it."
 
 
 class PharmacyError(Exception):
@@ -83,8 +91,16 @@ def _code(db, cid):
                       (cid, CODE, CODE_NAME, CODE_CATEGORY)).lastrowid
 
 
-def dispense(db, clinic, user, item_id, qty):
-    """Hand over one prescription item. Returns the id of the dispense."""
+def item_checks(db, cid, item):
+    """The prescribing checks for one prescription item, run against the person's record as it is now. The controlled-drug note is left
+    out here: the queue already marks a controlled medicine, and only a manager can dispense one."""
+    drug = rx.get_drug(db, cid, item["drug_id"]) if item["drug_id"] else None
+    row = {"name": drug["name"] if drug else item["name"], "drug_class": drug["drug_class"] if drug else "other", "controlled": 0}
+    return rx.checks(db, cid, item["patient_id"], [row])
+
+
+def dispense(db, clinic, user, item_id, qty, reason=None):
+    """Hand over one prescription item. Returns the id of the dispense. reason is needed only when the checks give a stop warning."""
     cid = clinic["id"]
     if type(qty) is not int or qty <= 0:
         raise PharmacyError("Enter how many were handed over.")
@@ -101,6 +117,14 @@ def dispense(db, clinic, user, item_id, qty):
         raise PharmacyError("This medicine is not linked to a stock item. Ask a manager to link it first.")
     if item["controlled"] and user["role"] != "manager":
         raise PharmacyError("Only a manager can dispense a controlled medicine.")
+    stops = sum(1 for w in item_checks(db, cid, item) if w["level"] == "stop")
+    kept_reason = None
+    if stops:
+        if not permissions.can_sign(user):
+            raise PharmacyError(STOP_ASK)
+        kept_reason = reason.strip()[:REASON_MAX] if isinstance(reason, str) else ""
+        if len(kept_reason) < REASON_MIN:
+            raise PharmacyError(STOP_REASON)
     price = lk["unit_price_p"]
     amount = qty * price
     today = _today(clinic).isoformat()
@@ -116,10 +140,11 @@ def dispense(db, clinic, user, item_id, qty):
             """INSERT INTO procedures(clinic_id, patient_id, code_id, status, fee_p, planned_on, done_on, created_by)
                VALUES (?,?,?,'done',?,?,?,?)""", (cid, item["patient_id"], _code(db, cid), amount, today, today, user["id"])).lastrowid
     did = db.execute(
-        """INSERT INTO dispenses(clinic_id, prescription_item_id, patient_id, item_id, qty, unit_price_p, amount_p, procedure_id, stock_move_id, dispensed_by)
-           VALUES (?,?,?,?,?,?,?,?,?,?)""",
-        (cid, item["id"], item["patient_id"], lk["item_id"], qty, price, amount, proc_id, move_id, user["id"])).lastrowid
-    audit.log(db, cid, user["id"], "pharmacy.dispense", "patient", item["patient_id"], f"{qty} units")
+        """INSERT INTO dispenses(clinic_id, prescription_item_id, patient_id, item_id, qty, unit_price_p, amount_p, procedure_id, stock_move_id, dispensed_by,
+                                safety_stops, safety_reason)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (cid, item["id"], item["patient_id"], lk["item_id"], qty, price, amount, proc_id, move_id, user["id"], stops, kept_reason)).lastrowid
+    audit.log(db, cid, user["id"], "pharmacy.dispense", "patient", item["patient_id"], f"{qty} units" + (", safety warning overridden" if stops else ""))
     return did
 
 
@@ -158,7 +183,7 @@ def waiting(db, clinic):
     cid = clinic["id"]
     since = (_today(clinic) - datetime.timedelta(days=WAITING_DAYS)).isoformat()
     rows = db.execute(
-        """SELECT i.id AS item_id, i.name, i.strength, i.form, i.dose, i.quantity, i.controlled, r.id AS rx_id, r.issued_on, r.patient_id,
+        """SELECT i.id AS item_id, i.drug_id, i.name, i.strength, i.form, i.dose, i.quantity, i.controlled, r.id AS rx_id, r.issued_on, r.patient_id,
                   p.first_name, p.last_name, s.item_id AS stock_item_id, s.unit_price_p, st.unit AS unit
            FROM prescription_items i JOIN prescriptions r ON r.id = i.prescription_id JOIN patients p ON p.id = r.patient_id
            LEFT JOIN drug_stock s ON s.drug_id = i.drug_id AND s.clinic_id = r.clinic_id LEFT JOIN stock_items st ON st.id = s.item_id
@@ -168,11 +193,13 @@ def waiting(db, clinic):
     out = []
     for r in rows:
         linked = r["stock_item_id"] is not None
+        warnings = item_checks(db, cid, r)
         out.append({"item_id": r["item_id"], "rx_id": r["rx_id"], "patient_id": r["patient_id"], "patient": f"{r['first_name']} {r['last_name']}",
                     "issued_on": r["issued_on"], "name": r["name"], "strength": r["strength"], "form": r["form"], "dose": r["dose"],
                     "quantity": r["quantity"], "controlled": r["controlled"], "linked": linked, "unit": r["unit"],
                     "unit_price_p": r["unit_price_p"] if linked else None,
-                    "in_stock": stock.level(db, cid, r["stock_item_id"]) if linked else None})
+                    "in_stock": stock.level(db, cid, r["stock_item_id"]) if linked else None,
+                    "warnings": warnings, "stop": any(w["level"] == "stop" for w in warnings)})
     return out
 
 
