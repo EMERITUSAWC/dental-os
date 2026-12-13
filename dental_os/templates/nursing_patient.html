@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Nursing") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("nursing") }}</h1>
+{{ tabs(p, 'nursing') }}
+{% set back = url_for('nursing.patient', pid=p.id) %}
+{% if d.here %}
+<section class="card"><h2>{{ _("Now") }}</h2>
+  <p>{{ _(visit_types[d.here.visit_type]) }}, {{ _("arrived") }} {{ d.here.arrived_at }}.
+  {% if d.latest %}{{ _("Latest score") }}: <span class="pill {{ 'bad' if d.latest.news_level == 'high' else ('warn' if d.latest.news_level in ('medium', 'low_medium') else '') }}">{{ d.latest.news_score }} {{ _(levels[d.latest.news_level]) }}</span>
+    ({{ d.latest.taken_at }}).{% else %}{{ _("No readings yet.") }}{% endif %}
+  {% if d.needs_response %}<span class="badge">{{ _("Needs a response") }}</span>{% endif %}</p>
+  <p>{% if d.due.state == 'continuous' %}{{ _("Continuous monitoring") }}.
+    {% elif d.due.state == 'overdue' %}<span class="badge">{{ _("Overdue") }}</span> {{ _("The next set was due at %(t)s, %(n)s min ago.", t=d.due.due_at, n=d.due.minutes_over) }}
+    {% else %}{{ _("The next set is due at %(t)s.", t=d.due.due_at) }}{% endif %}</p>
+</section>
+<section class="card"><h2>{{ _("Record readings") }}</h2>
+  <form method="post" action="{{ url_for('nursing.observe', pid=p.id) }}" class="card">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="no-at">{{ _("Time (leave empty for now)") }}</label><input id="no-at" type="datetime-local" name="at">
+    <label for="no-resp">{{ _("Breathing rate (breaths a minute)") }}</label><input id="no-resp" name="resp" inputmode="numeric" required>
+    <label for="no-spo2">{{ _("Oxygen level (percent)") }}</label><input id="no-spo2" name="spo2" inputmode="numeric" required>
+    <label for="no-scale">{{ _("Oxygen scale") }}</label>
+    <select id="no-scale" name="spo2_scale"><option value="1">{{ _("Scale 1 (usual)") }}</option><option value="2">{{ _("Scale 2 (target 88 to 92 percent, set by a clinician)") }}</option></select>
+    <label><input type="checkbox" name="oxygen" value="1"> {{ _("On oxygen") }}</label>
+    <label for="no-sys">{{ _("Top blood pressure") }}</label><input id="no-sys" name="systolic" inputmode="numeric" required>
+    <label for="no-dia">{{ _("Lower blood pressure") }}</label><input id="no-dia" name="diastolic" inputmode="numeric">
+    <label for="no-pulse">{{ _("Pulse (beats a minute)") }}</label><input id="no-pulse" name="pulse" inputmode="numeric" required>
+    <label for="no-cons">{{ _("How awake") }}</label>
+    <select id="no-cons" name="consciousness" required>{% for k, label in consciousness.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <label for="no-temp">{{ _("Temperature (degrees Celsius)") }}</label><input id="no-temp" name="temp" inputmode="decimal" required>
+    <label for="no-pain">{{ _("Pain score (0 to 10)") }}</label><input id="no-pain" name="pain" inputmode="numeric">
+    <p><button class="primary" type="submit">{{ _("Record the readings") }}</button></p>
+  </form>
+</section>
+{% else %}<p class="muted">{{ _("This person is not here as an inpatient, a day case or an emergency, so nothing new can be recorded.") }}</p>{% endif %}
+
+<section class="card"><h2>{{ _("Readings") }}</h2>
+{% if d.observations %}<div class="tbl-wrap"><table><tr><th>{{ _("Time") }}</th><th>{{ _("Breathing") }}</th><th>{{ _("Oxygen") }}</th><th>{{ _("Blood pressure") }}</th><th>{{ _("Pulse") }}</th><th>{{ _("How awake") }}</th><th>{{ _("Temperature") }}</th><th>{{ _("Pain") }}</th><th>{{ _("Score") }}</th><th>{{ _("Response") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for o in d.observations %}<tr {% if o.struck %}class="muted"{% endif %}><td class="nw">{{ o.taken_at }}<br><span class="muted small">{{ o.recorded_name }}</span></td>
+    <td>{{ o.resp_rate }}</td>
+    <td>{{ o.spo2 }}{% if o.on_oxygen %} <span class="small">{{ _("on oxygen") }}</span>{% endif %}{% if o.spo2_scale == 2 %} <span class="small">{{ _("scale 2") }}</span>{% endif %}</td>
+    <td>{{ o.systolic }}{% if o.diastolic %}/{{ o.diastolic }}{% endif %}</td><td>{{ o.pulse }}</td><td>{{ _(consciousness[o.consciousness]) }}</td><td>{{ o.temp_c }}</td>
+    <td>{% if o.pain_score is not none %}{{ o.pain_score }}{% else %}-{% endif %}</td>
+    <td><span class="pill {{ 'bad' if o.news_level == 'high' else ('warn' if o.news_level in ('medium', 'low_medium') else '') }}">{{ o.news_score }} {{ _(levels[o.news_level]) }}</span></td>
+    <td class="small">{% if o.response %}{{ _(responses[o.response]) }}<br><span class="muted">{{ o.responded_at }}</span>
+      {% elif o.news_level != 'low' and not o.struck %}
+      <form method="post" action="{{ url_for('nursing.respond', oid=o.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+        <select name="response" aria-label="{{ _('Response') }}">{% for k, label in responses.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+        <button type="submit">{{ _("Record the response") }}</button></form>
+      {% else %}-{% endif %}</td>
+    <td class="small">{% if o.struck %}{{ _("Struck out") }}: {{ _(strike_reasons[o.void_reason]) }}
+      {% else %}<form method="post" action="{{ url_for('nursing.strike_observation', oid=o.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+        <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for k, label in strike_reasons.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+        <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("No readings have been recorded for this person.") }}</p>{% endif %}
+</section>
+
+<section class="card"><h2>{{ _("Nursing notes") }}</h2>
+{% if d.here %}<form method="post" action="{{ url_for('nursing.note', pid=p.id) }}" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label for="nn-kind">{{ _("Kind of note") }}</label>
+  <select id="nn-kind" name="kind" required>{% for k, label in note_kinds.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+  <label for="nn-body">{{ _("Note") }}</label><textarea id="nn-body" name="body" maxlength="1000" rows="3" required></textarea>
+  <p><button class="primary" type="submit">{{ _("Add the note") }}</button></p></form>{% endif %}
+{% if d.notes %}<div class="tbl-wrap"><table><tr><th>{{ _("Time") }}</th><th>{{ _("Kind of note") }}</th><th>{{ _("Note") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for n in d.notes %}<tr {% if n.struck %}class="muted"{% endif %}><td class="nw">{{ n.noted_at }}<br><span class="muted small">{{ n.recorded_name }}</span></td><td>{{ _(note_kinds[n.kind]) }}</td><td>{{ n.body }}</td>
+    <td class="small">{% if n.struck %}{{ _("Struck out") }}: {{ _(strike_reasons[n.void_reason]) }}
+      {% else %}<form method="post" action="{{ url_for('nursing.strike_note', nid=n.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+        <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for k, label in strike_reasons.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+        <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("No notes have been written for this person.") }}</p>{% endif %}
+</section>
+
+<section class="card"><h2>{{ _("Care plan") }}</h2>
+{% if d.here %}<form method="post" action="{{ url_for('nursing.care', pid=p.id) }}" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label for="nc-need">{{ _("Need") }}</label>
+  <select id="nc-need" name="need" required>{% for k, label in needs.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+  <label for="nc-ins">{{ _("What is to be done") }}</label><input id="nc-ins" name="instruction" maxlength="300" required>
+  <p><button class="primary" type="submit">{{ _("Add to the care plan") }}</button></p></form>{% endif %}
+{% if d.care_items %}<div class="tbl-wrap"><table><tr><th>{{ _("Need") }}</th><th>{{ _("What is to be done") }}</th><th>{{ _("Started") }}</th><th>{{ _("Status") }}</th></tr>
+  {% for c in d.care_items %}<tr {% if c.status == 'stopped' %}class="muted"{% endif %}><td>{{ _(needs[c.need]) }}</td><td>{{ c.instruction }}</td>
+    <td class="nw">{{ c.started_at }}<br><span class="muted small">{{ c.recorded_name }}</span></td>
+    <td>{% if c.status == 'active' %}<form method="post" action="{{ url_for('nursing.stop_care', iid=c.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+        <button type="submit">{{ _("Stop") }}</button></form>
+      {% else %}{{ _("Stopped") }} {{ c.stopped_at }}{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("There are no care items for this person.") }}</p>{% endif %}
+</section>
+{% endblock %}

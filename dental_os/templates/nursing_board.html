@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Nursing") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Nursing") }}{% if b.ward %}: {{ b.ward.name }}{% endif %}</h1>
+<p class="muted small">{{ _("Everyone who is in a bed, by ward and bed, with the latest early warning score (NEWS2) and when the next set of readings is due. A set is overdue when its due time has passed. A score that is not low needs a response to be recorded.") }}
+  <a href="{{ url_for('nursing.report') }}">{{ _("Nursing report") }}</a></p>
+<form method="get" action="{{ url_for('nursing.board') }}" class="row inline-form">
+  <label for="nb-ward">{{ _("Ward") }}</label>
+  <select id="nb-ward" name="ward"><option value="">{{ _("All wards") }}</option>{% for w in b.wards %}<option value="{{ w.id }}" {{ 'selected' if b.ward and b.ward.id == w.id }}>{{ w.name }}</option>{% endfor %}</select>
+  <button type="submit">{{ _("Show") }}</button></form>
+<p>{{ _("%(n)s in a bed: %(o)s overdue, %(r)s waiting for a response, %(h)s high.", n=b.counts.beds, o=b.counts.overdue, r=b.counts.needs_response, h=b.counts.high) }}</p>
+{% if b.rows %}
+<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Ward") }}</th><th>{{ _("Bed") }}</th><th>{{ _("Patient") }}</th><th>{{ _("Latest set") }}</th><th>{{ _("Next set") }}</th><th>{{ _("Care") }}</th><th>{{ _("Handover") }}</th></tr>
+  {% for r in b.rows %}<tr><td>{{ r.ward }}</td><td>{{ r.bed }}</td>
+    <td><a href="{{ url_for('nursing.patient', pid=r.patient_id) }}">{{ r.name }}</a><br><span class="muted small">{{ _(visit_types[r.visit_type]) }}{% if r.reason %}: {{ r.reason }}{% endif %}</span></td>
+    <td>{% if r.latest %}<span class="pill {{ 'bad' if r.latest.news_level == 'high' else ('warn' if r.latest.news_level in ('medium', 'low_medium') else '') }}">{{ r.latest.news_score }} {{ _(levels[r.latest.news_level]) }}</span>
+      <br><span class="muted small">{{ r.latest.taken_at }}</span>
+      {% if r.needs_response %}<br><span class="badge">{{ _("Needs a response") }}</span>{% endif %}
+      {% else %}<span class="muted">{{ _("No readings yet") }}</span>{% endif %}</td>
+    <td class="nw">{% if r.state == 'continuous' %}{{ _("Continuous monitoring") }}
+      {% elif r.state == 'overdue' %}<span class="badge">{{ _("Overdue") }}</span> {{ _("%(n)s min", n=r.minutes_over) }}<br><span class="muted small">{{ _("Due") }} {{ r.due_at }}</span>
+      {% else %}{{ _("On time") }}<br><span class="muted small">{{ _("Due") }} {{ r.due_at }}</span>{% endif %}
+      {% if r.first %}<br><span class="muted small">{{ _("First set after arrival") }}</span>{% endif %}</td>
+    <td class="small">{% for c in r.care_items %}<div>{{ _(needs[c.need]) }}: {{ c.instruction }}</div>{% else %}<span class="muted">-</span>{% endfor %}</td>
+    <td class="small">{% if r.handover %}{{ r.handover.body }}<br><span class="muted">{{ r.handover.noted_at }}</span>{% else %}<span class="muted">-</span>{% endif %}</td></tr>{% endfor %}
+</table></div></section>
+{% else %}<p class="muted">{{ _("Nobody is in a bed.") }}</p>{% endif %}
+{% endblock %}

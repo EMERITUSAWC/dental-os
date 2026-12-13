@@ -3198,3 +3198,76 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_case_in_a_theatre_at_once ON theatre_cases
 CREATE UNIQUE INDEX IF NOT EXISTS one_theatre_for_a_person_at_once ON theatre_cases(patient_id) WHERE status IN ('in_theatre','operating','finished');
 CREATE INDEX IF NOT EXISTS idx_theatre_cases_day ON theatre_cases(clinic_id, planned_start);
 CREATE INDEX IF NOT EXISTS idx_theatre_cases_patient ON theatre_cases(clinic_id, patient_id);
+
+-- 0.88 nursing. Observations (one set of readings for one person who is here, scored with the National Early Warning Score 2 and kept with the score
+-- and level at the time), nursing notes, and a nursing care plan. Nothing is ever deleted: a wrong set or note is struck out with a coded reason and
+-- stays in the record. A response (who was told, or what was called) can be recorded once on a set whose level is not low. Typed words (note body and
+-- care instruction) are cleared when a person is anonymised; the readings are not words and stay.
+CREATE TABLE IF NOT EXISTS nursing_observations (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  taken_at TEXT NOT NULL,
+  resp_rate INTEGER NOT NULL CHECK (resp_rate BETWEEN 1 AND 80),
+  spo2 INTEGER NOT NULL CHECK (spo2 BETWEEN 50 AND 100),
+  spo2_scale INTEGER NOT NULL DEFAULT 1 CHECK (spo2_scale IN (1,2)),
+  on_oxygen INTEGER NOT NULL DEFAULT 0 CHECK (on_oxygen IN (0,1)),
+  systolic INTEGER NOT NULL CHECK (systolic BETWEEN 40 AND 300),
+  diastolic INTEGER,
+  pulse INTEGER NOT NULL CHECK (pulse BETWEEN 20 AND 300),
+  consciousness TEXT NOT NULL CHECK (consciousness IN ('alert','confusion','voice','pain','unresponsive')),
+  temp_tenths INTEGER NOT NULL CHECK (temp_tenths BETWEEN 300 AND 450),
+  pain_score INTEGER CHECK (pain_score IS NULL OR pain_score BETWEEN 0 AND 10),
+  news_score INTEGER NOT NULL CHECK (news_score BETWEEN 0 AND 20),
+  news_level TEXT NOT NULL CHECK (news_level IN ('low','low_medium','medium','high')),
+  response TEXT NOT NULL DEFAULT '' CHECK (response IN ('','nurse_in_charge','doctor','urgent_review','emergency_team')),
+  responded_at TEXT,
+  responded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  recorded_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (diastolic IS NULL OR (diastolic BETWEEN 20 AND 200 AND diastolic < systolic)),
+  CHECK ((news_score >= 7 AND news_level = 'high') OR (news_score BETWEEN 5 AND 6 AND news_level = 'medium')
+         OR (news_score <= 4 AND news_level IN ('low','low_medium'))),
+  CHECK ((response = '' AND responded_at IS NULL) OR (response != '' AND responded_at IS NOT NULL AND news_level != 'low' AND responded_at >= taken_at)),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_nursing_obs_visit ON nursing_observations(clinic_id, visit_id, taken_at);
+CREATE INDEX IF NOT EXISTS idx_nursing_obs_patient ON nursing_observations(clinic_id, patient_id, taken_at);
+CREATE TABLE IF NOT EXISTS nursing_notes (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  kind TEXT NOT NULL CHECK (kind IN ('general','handover','wound','medicines','family')),
+  body TEXT NOT NULL DEFAULT '',
+  noted_at TEXT NOT NULL,
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_nursing_notes_visit ON nursing_notes(clinic_id, visit_id, noted_at);
+CREATE INDEX IF NOT EXISTS idx_nursing_notes_patient ON nursing_notes(clinic_id, patient_id, noted_at);
+CREATE TABLE IF NOT EXISTS nursing_care_items (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  need TEXT NOT NULL CHECK (need IN ('hygiene','mobility','pressure_care','falls_risk','nutrition','wound_care','pain','infection_control','other')),
+  instruction TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','stopped')),
+  started_at TEXT NOT NULL,
+  started_by INTEGER REFERENCES users(id),
+  stopped_at TEXT,
+  stopped_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((status = 'active' AND stopped_at IS NULL) OR (status = 'stopped' AND stopped_at IS NOT NULL AND stopped_at >= started_at))
+);
+CREATE INDEX IF NOT EXISTS idx_nursing_care_visit ON nursing_care_items(clinic_id, visit_id, status);
+CREATE INDEX IF NOT EXISTS idx_nursing_care_patient ON nursing_care_items(clinic_id, patient_id);

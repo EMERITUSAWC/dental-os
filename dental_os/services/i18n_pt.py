@@ -208,6 +208,7 @@ WORDS = {
     "Imaging orders": "Exames de imagem",
     "Emergency": "Urgência",
     "Theatre": "Bloco operatório",
+    "Nursing": "Enfermagem",
     "Emergency department": "Serviço de urgência",
     "Pharmacy and network": "Farmácia e rede",
     "Pharmacy check": "Verificação na farmácia",

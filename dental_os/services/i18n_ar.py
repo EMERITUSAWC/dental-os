@@ -208,6 +208,7 @@ WORDS = {
     "Imaging orders": "طلبات التصوير",
     "Emergency": "الطوارئ",
     "Theatre": "غرفة العمليات",
+    "Nursing": "التمريض",
     "Emergency department": "قسم الطوارئ",
     "Pharmacy and network": "الصيدلية والشبكة",
     "Pharmacy check": "تحقق الصيدلية",
