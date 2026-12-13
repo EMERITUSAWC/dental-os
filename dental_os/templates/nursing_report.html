@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Nursing report") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Nursing report") }}</h1>
+<p class="muted small">{{ _("Every set of readings, note and care item from the first day to the last day, both included. Sets that were struck out are not counted in the figures. Scores are the National Early Warning Score 2 (NEWS2, Royal College of Physicians, 2017).") }}</p>
+<form method="get" action="{{ url_for('nursing.report') }}" class="row inline-form">
+  <label>{{ _("From") }} <input type="date" name="start" value="{{ start }}"></label>
+  <label>{{ _("To") }} <input type="date" name="end" value="{{ end }}"></label>
+  <button class="primary" type="submit">{{ _("Show") }}</button> <a href="{{ url_for('nursing.board') }}">{{ _("Back to the nursing board") }}</a></form>
+{% macro num(v, unit='') %}{% if v is none %}<span class="muted">-</span>{% else %}{{ '%g' % v }}{{ unit }}{% endif %}{% endmacro %}
+{% if r %}
+<section class="card"><h2>{{ _("Sets recorded") }}: {{ r.sets }}</h2>
+  <table><tr><td>{{ _("People") }}</td><td>{{ r.people }}</td></tr>
+    <tr><td>{{ _("Struck out") }}</td><td>{{ r.struck }}</td></tr></table>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Risk level") }}</th><th>{{ _("Sets") }}</th></tr>
+    {% for k, n in r.by_level.items() %}<tr><td>{{ _(levels[k]) }}</td><td>{{ n }}</td></tr>{% endfor %}</table></div>
+</section>
+<section class="card"><h2>{{ _("Responses") }}</h2>
+  <table><tr><td>{{ _("Sets that needed a response") }}</td><td>{{ r.needing_response }}</td></tr>
+    <tr><td>{{ _("Responses recorded") }}</td><td>{{ r.responded }} ({{ num(r.responded_pct, '%') }})</td></tr>
+    <tr><td>{{ _("Average time to respond (min)") }}</td><td>{{ num(r.avg_response_minutes) }}</td></tr></table>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Response") }}</th><th>{{ _("Sets") }}</th></tr>
+    {% for k, n in r.by_response.items() %}<tr><td>{{ _(responses[k]) }}</td><td>{{ n }}</td></tr>{% endfor %}</table></div>
+</section>
+<section class="card"><h2>{{ _("Notes and care") }}</h2>
+  <table><tr><td>{{ _("Nursing notes") }}</td><td>{{ r.notes }}</td></tr>
+    <tr><td>{{ _("Care items started") }}</td><td>{{ r.care_added }}</td></tr></table></section>
+{% endif %}
+{% endblock %}
