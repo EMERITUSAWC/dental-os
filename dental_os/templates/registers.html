@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Disease registers") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Disease registers") }}</h1>
+<p class="muted small">{{ _("A register is everyone with an open problem in its ICD-10 codes. A person is due a review when the interval since their last review has passed, or from the day the problem was recorded if they have never been reviewed. The intervals are the clinic's own choice.") }}</p>
+<div class="tbl-wrap"><table><tr><th>{{ _("Register") }}</th><th>{{ _("People") }}</th><th>{{ _("Due a review") }}</th><th>{{ _("Review every (months)") }}</th></tr>
+{% for s in summary %}<tr><td><a href="{{ url_for('problems.registers', register=s.register) }}">{{ _(registers[s.register]) }}</a></td><td>{{ s.people }}</td><td>{% if s.due %}<span class="pill warn">{{ s.due }}</span>{% else %}0{% endif %}</td>
+  <td>{% if user.role == 'manager' %}<form method="post" action="{{ url_for('problems.set_interval') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="register" value="{{ s.register }}">
+    <input name="months" value="{{ intervals[s.register] }}" inputmode="numeric" maxlength="2" aria-label="{{ _('Months between reviews') }}"> <button type="submit">{{ _("Save") }}</button></form>{% else %}{{ intervals[s.register] }}{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% if register %}<section class="card"><h2>{{ _(registers[register]) }}</h2>
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Person") }}</th><th>{{ _("Codes") }}</th><th>{{ _("Last review") }}</th><th>{{ _("Next review due") }}</th><th></th></tr>
+{% for m in rows %}<tr><td><a href="{{ url_for('problems.patient', pid=m.patient_id) }}">{{ m.first_name }} {{ m.last_name }}</a></td><td class="nw">{{ m.codes }}</td><td class="nw">{{ m.last_review or _("Never") }}</td>
+  <td class="nw">{{ m.due_on }}{% if m.due %} <span class="pill warn">{{ _("Due") }}</span>{% endif %}</td>
+  <td><form method="post" action="{{ url_for('problems.review', pid=m.patient_id, register=register) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ request.full_path }}">
+    <button type="submit">{{ _("Record a review today") }}</button></form></td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("Nobody is on this register.") }}</p>{% endif %}</section>{% endif %}
+{% endblock %}

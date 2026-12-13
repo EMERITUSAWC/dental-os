@@ -3434,3 +3434,39 @@ CREATE TABLE IF NOT EXISTS specialty_sessions (
   UNIQUE (specialty_clinic_id, day, start_time)
 );
 CREATE INDEX IF NOT EXISTS idx_specialty_sessions_day ON specialty_sessions(clinic_id, specialty_clinic_id, day);
+
+-- 0.99: problem list and disease registers (services/problems.py)
+CREATE TABLE IF NOT EXISTS patient_problems (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  code TEXT NOT NULL,                                    -- ICD-10, for example E11.9
+  title TEXT NOT NULL,
+  onset TEXT,                                            -- YYYY-MM-DD, when it began, if known
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','resolved')),
+  resolved_on TEXT,
+  recorded_by INTEGER REFERENCES users(id),
+  recorded_at TEXT NOT NULL,                             -- clinic time
+  CHECK ((status = 'resolved') = (resolved_on IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_patient_problems_patient ON patient_problems(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_patient_problems_code ON patient_problems(clinic_id, code, status);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_problem_per_code ON patient_problems(clinic_id, patient_id, code) WHERE status = 'active';
+CREATE TABLE IF NOT EXISTS register_settings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  register TEXT NOT NULL CHECK (register IN ('diabetes','hypertension','asthma','copd')),
+  months INTEGER NOT NULL CHECK (months BETWEEN 1 AND 60),
+  UNIQUE (clinic_id, register)
+);
+CREATE TABLE IF NOT EXISTS register_reviews (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  register TEXT NOT NULL CHECK (register IN ('diabetes','hypertension','asthma','copd')),
+  reviewed_on TEXT NOT NULL,
+  reviewed_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, patient_id, register, reviewed_on)
+);
+CREATE INDEX IF NOT EXISTS idx_register_reviews_patient ON register_reviews(clinic_id, patient_id);
