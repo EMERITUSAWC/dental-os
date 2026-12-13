@@ -15,17 +15,27 @@
   <div class="grid three">
     <div><label for="temperature_c">{{ _("Temperature (°C)") }}</label><input id="temperature_c" name="temperature_c" inputmode="decimal" maxlength="5"></div>
     <div><label for="glucose_mmol">{{ _("Blood sugar (mmol/L)") }}</label><input id="glucose_mmol" name="glucose_mmol" inputmode="decimal" maxlength="5"></div>
+  </div>
+  <div class="grid three">
+    <div><label for="resp_rate">{{ _("Breathing rate (breaths a minute)") }}</label><input id="resp_rate" name="resp_rate" inputmode="numeric" maxlength="2"></div>
+    <div><label for="oxygen">{{ _("Air or oxygen") }}</label><select id="oxygen" name="oxygen"><option value="">{{ _("Not noted") }}</option><option value="air">{{ _("Breathing air") }}</option><option value="oxygen">{{ _("On oxygen") }}</option></select></div>
+    <div><label for="consciousness">{{ _("Awake and aware (ACVPU)") }}</label><select id="consciousness" name="consciousness"><option value="">{{ _("Not noted") }}</option>{% for k, label in levels.items() %}<option value="{{ k }}">{{ k }}: {{ _(label) }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="grid three">
     <div><label for="appointment_id">{{ _("Visit (optional)") }}</label><select id="appointment_id" name="appointment_id"><option value="">{{ _("Not linked") }}</option>{% for v in visits %}<option value="{{ v.id }}">{{ v.start_at|date }}, {{ _(v.category) }}</option>{% endfor %}</select></div>
   </div>
   <label for="note">{{ _("Note") }}</label><input id="note" name="note" maxlength="300">
   <p><button class="primary" type="submit">{{ _("Save readings") }}</button></p>
+  <p class="muted small">{{ _("With all seven readings (breathing rate, oxygen, air or oxygen, top blood pressure number, pulse, how awake the person is, and temperature) the page works out the National Early Warning Score 2 of the Royal College of Physicians. It helps staff notice someone getting worse. It does not replace their judgement.") }}</p>
   <p class="muted small">{{ _("Blood pressure from %(amber)s: put off planned treatment and refer to a doctor. From %(red)s: no treatment of any kind without a doctor's advice. A manager can change these levels under Settings.", amber=clinic.bp_amber, red=clinic.bp_red) }}</p>
 </form>
 <section class="card"><h2>{{ _("Earlier readings") }}</h2>
-  {% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("Blood pressure") }}</th><th>{{ _("Pulse") }}</th><th>{{ _("Oxygen") }}</th><th>{{ _("Temperature") }}</th><th>{{ _("Blood sugar") }}</th><th>{{ _("By") }}</th></tr>
+  {% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("Blood pressure") }}</th><th>{{ _("Pulse") }}</th><th>{{ _("Oxygen") }}</th><th>{{ _("Temperature") }}</th><th>{{ _("Blood sugar") }}</th><th>{{ _("Breathing") }}</th><th>NEWS2</th><th>{{ _("By") }}</th></tr>
   {% for x in rows %}{% set v = x.row %}<tr><td class="nw">{{ v.taken_at[:10]|date }} {{ v.taken_at|time }}</td>
     <td>{% if v.bp_systolic %}<span class="pill {{ {'red': 'bad', 'amber': 'warn', 'low': 'warn', 'ok': 'ok'}[x.grade] }}" title="{{ _(grades[x.grade]) }}">{{ v.bp_systolic }}/{{ v.bp_diastolic }}</span>{% endif %}</td>
     <td>{{ v.pulse or '' }}</td><td>{{ (v.spo2 ~ '%') if v.spo2 else '' }}</td><td>{{ (v.temperature_c ~ ' °C') if v.temperature_c else '' }}</td><td>{{ v.glucose_mmol or '' }}</td>
+    <td>{{ v.resp_rate or '' }}{% if v.on_oxygen %} <span class="small">{{ _("On oxygen") }}</span>{% endif %}{% if v.consciousness and v.consciousness != 'A' %} <span class="small">{{ v.consciousness }}</span>{% endif %}</td>
+    <td>{% if x.risk %}<span class="pill {{ {'high': 'bad', 'medium': 'bad', 'red': 'warn', 'low': 'ok'}[x.risk] }}">{{ v.news2 }}</span> <span class="small">{{ _(risks[x.risk]) }}</span>{% else %}<span class="muted small">{{ _("Not all seven readings") }}</span>{% endif %}</td>
     <td class="small">{{ v.by_name or '' }}{% if v.note %}<br>{{ v.note }}{% endif %}</td></tr>{% endfor %}
   </table></div>{% else %}<p class="muted">{{ _("No readings yet.") }}</p>{% endif %}
 </section>

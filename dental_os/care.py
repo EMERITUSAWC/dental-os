@@ -244,7 +244,11 @@ def vitals(pid):
     p = _patient(pid)
     if request.method == "POST":
         try:
-            _vid, grade = V.record(db, g.clinic, g.user["id"], pid, request.form, request.form.get("appointment_id", type=int))
+            vid, grade = V.record(db, g.clinic, g.user["id"], pid, request.form, request.form.get("appointment_id", type=int))
+            row = db.execute("SELECT news2, news2_red FROM vitals WHERE id = ?", (vid,)).fetchone()
+            risk = V.risk_of(row)
+            if risk in ("red", "medium", "high"):
+                flash(V.RISKS[risk], "error")
             if grade in ("amber", "red"):
                 flash(V.GRADES[grade], "error")
             else:
@@ -254,8 +258,9 @@ def vitals(pid):
             flash(str(exc), "error")
         return redirect(url_for("care.vitals", pid=pid))
     rows = V.history(db, cid, pid)
-    graded = [{"row": r, "grade": V.grade(g.clinic, r["bp_systolic"], r["bp_diastolic"])} for r in rows]
-    return render_template("vitals.html", p=p, rows=graded, grades=V.GRADES, visits=_visits(pid))
+    graded = [{"row": r, "grade": V.grade(g.clinic, r["bp_systolic"], r["bp_diastolic"]), "risk": V.risk_of(r)} for r in rows]
+    return render_template("vitals.html", p=p, rows=graded, grades=V.GRADES, visits=_visits(pid), risks=V.RISKS,
+                           levels=V.CONSCIOUSNESS)
 
 
 @bp.post("/settings/blood-pressure")
