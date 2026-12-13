@@ -69,6 +69,14 @@ def ensure_column(conn, table, column, ddl):
 
 # New columns on tables that already existed in an earlier version: (table, column, definition).
 COLUMN_UPGRADES = [
+    ("lab_tests", "crit_low", "TEXT"),                                   # 0.95: critical limits and panels
+    ("lab_tests", "crit_high", "TEXT"),
+    ("lab_orders", "panel_id", "INTEGER"),
+    ("lab_orders", "range_id", "INTEGER"),
+    ("lab_orders", "crit_low", "TEXT"),
+    ("lab_orders", "crit_high", "TEXT"),
+    ("lab_orders", "critical", "INTEGER NOT NULL DEFAULT 0"),
+    ("visits", "payer_ref", "TEXT NOT NULL DEFAULT ''"),                 # 0.94: the payer's attendance code
     ("migration_runs", "file_sha256", "TEXT"),                           # 0.91: the uploaded file's fingerprint
     ("migration_runs", "file_bytes", "INTEGER"),
     ("vitals", "resp_rate", "INTEGER"),                                  # 0.92: NEWS2 readings

@@ -13,6 +13,17 @@
   <button class="primary" type="submit">{{ _("Order") }}</button></form>
 {% else %}<p class="muted">{{ _("There are no tests on the clinic's list yet.") }}{% if user.role == 'manager' %} <a href="{{ url_for('labtests.setup') }}">{{ _("Set up the list of tests and their prices") }}</a>{% endif %}</p>{% endif %}
 </section>
+{% if panels %}<section class="card"><h2>{{ _("Order a panel") }}</h2>
+<form method="post" action="{{ url_for('labtests.order_panel', pid=p.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <select name="panel_id" aria-label="{{ _('Panel') }}" required><option value="">{{ _("Pick a panel") }}</option>
+    {% for pn in panels %}<option value="{{ pn.id }}">{{ pn.name }} ({{ pn.tests|length }} {{ _("tests") }})</option>{% endfor %}</select>
+  <select name="priority" aria-label="{{ _('Priority') }}">{% for k, label in priorities.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+  <button class="primary" type="submit">{{ _("Order") }}</button></form></section>{% endif %}
+{% if alerts %}<section class="card"><h2>{{ _("Critical results") }}</h2>
+  {% for a in alerts %}<p><span class="pill bad">{{ _("Critical") }}</span> {{ a.test_name }} <strong>{{ a.value }}</strong> {{ a.result_unit or '' }} <span class="muted small">{{ a.raised_at }}</span>
+    {% if a.acknowledged_at %}<br><span class="small">{{ _("Passed on") }} {{ a.acknowledged_at }}: {{ a.told }}</span>{% else %}</p>
+    <form method="post" action="{{ url_for('labtests.told', aid=a.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="patient"><input name="told" maxlength="200" required placeholder="{{ _('Who was told, and how') }}" aria-label="{{ _('Who was told, and how') }}"> <button class="primary" type="submit">{{ _("Record and close") }}</button></form>{% endif %}{% if a.acknowledged_at %}</p>{% endif %}{% endfor %}
+</section>{% endif %}
 <section class="card"><h2>{{ _("Orders and results") }}</h2>
 {% if orders %}<div class="tbl-wrap"><table>
   <tr><th>{{ _("Ordered") }}</th><th>{{ _("Test") }}</th><th>{{ _("Priority") }}</th><th>{{ _("State") }}</th><th>{{ _("Result") }}</th><th>{{ _("Amount") }}</th><th></th></tr>

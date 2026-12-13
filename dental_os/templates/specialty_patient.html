@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% from "_specialty_actions.html" import actions with context %}
+{% block title %}{{ _("Specialty clinics") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("specialty clinics") }}</h1>
+{{ tabs(p, 'specialty') }}
+{% if clinics %}
+<form method="post" action="{{ url_for('specialty.refer', pid=p.id) }}" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <h2>{{ _("Refer to a clinic") }}</h2>
+  <label for="sr-clinic">{{ _("Clinic") }}</label><select id="sr-clinic" name="clinic_id" required><option value="">{{ _("Pick a clinic") }}</option>{% for c in clinics %}<option value="{{ c.id }}">{{ c.name }} ({{ _(specialties[c.specialty]) }})</option>{% endfor %}</select>
+  <label for="sr-priority">{{ _("Priority") }}</label><select id="sr-priority" name="priority">{% for k, v in priorities.items()|reverse %}<option value="{{ k }}">{{ _(v) }}</option>{% endfor %}</select>
+  <label for="sr-reason">{{ _("Reason for the referral") }}</label><textarea id="sr-reason" name="reason" maxlength="500" rows="3" required></textarea>
+  <p><button class="primary" type="submit">{{ _("Send the referral") }}</button></p>
+</form>
+{% else %}<p class="muted">{{ _("No clinics are set up yet.") }}</p>{% endif %}
+<section class="card"><h2>{{ _("Referrals") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Clinic") }}</th><th>{{ _("Referred") }}</th><th>{{ _("Priority") }}</th><th>{{ _("Reason") }}</th><th>{{ _("State") }}</th><th>{{ _("Days") }}</th><th></th></tr>
+{% for r in rows %}<tr><td>{{ r.clinic_name }}</td><td class="nw">{{ r.referred_at }}<br><span class="small muted">{{ r.referred_by_name or '' }}</span></td>
+  <td>{{ _(priorities[r.priority]) }}</td><td>{{ r.reason }}</td>
+  <td>{{ _(status_words[r.status]) }}{% if r.status == 'booked' %}<br><span class="small nw">{{ r.planned_for }}</span>{% endif %}
+    {% if r.status == 'closed' %}<br><span class="small">{{ _(outcomes[r.outcome]) }}</span>{% elif r.status == 'declined' %}<br><span class="small">{{ _(decline_reasons[r.end_reason]) }}</span>{% elif r.status == 'cancelled' %}<br><span class="small">{{ _(cancel_reasons[r.end_reason]) }}</span>{% endif %}</td>
+  <td class="nw">{% if r.status in ('waiting', 'accepted', 'booked', 'closed') %}{{ r.days }}{% if r.over %} <span class="pill bad">{{ _("Past target") }}</span>{% endif %}{% endif %}</td>
+  <td>{{ actions(r, url_for('specialty.patient', pid=p.id)) }}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No referrals yet.") }}</p>{% endif %}</section>
+{% endblock %}

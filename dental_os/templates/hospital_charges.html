@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Hospital charges") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("hospital charges") }}</h1>
+{{ tabs(p, 'hospitalcharges') }}
+<p class="muted small">{{ _("A finished visit or theatre case is charged as one tariff group. The charge goes on the account as finished work on the day the visit ended, so it appears on the balance, invoices and claims. Bed days are charged on the bed charges page.") }}</p>
+{% macro picker(kind) %}<select name="code_id" aria-label="{{ _('Tariff group') }}" required><option value="">{{ _("Pick a group") }}</option>{% for t in groups if t.applies_to == kind %}<option value="{{ t.code_id }}">{{ t.code }} {{ t.name }} ({{ t.fee_p|money }})</option>{% endfor %}</select>
+  <select name="dx" aria-label="{{ _('Diagnosis') }}"><option value="">{{ _("Diagnosis (optional)") }}</option>{% for code, title in dx.items() %}<option value="{{ code }}">{{ code }} {{ title }}</option>{% endfor %}</select>{% endmacro %}
+<section class="card"><h2>{{ _("Finished visits") }}</h2>
+{% if d.visits %}<div class="tbl-wrap"><table><tr><th>{{ _("Visit") }}</th><th>{{ _("Arrived") }}</th><th>{{ _("Left") }}</th><th>{{ _("Attendance code") }}</th><th></th></tr>
+{% for v in d.visits %}<tr><td>{{ _(types[v.visit_type]) }}</td><td class="nw">{{ v.arrived_at }}</td><td class="nw">{{ v.ended_at }}</td>
+  <td><form method="post" action="{{ url_for('hospitalbill.payer_ref', vid=v.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input name="payer_ref" value="{{ v.payer_ref }}" maxlength="40" aria-label="{{ _('Attendance code') }}"> <button type="submit">{{ _("Save") }}</button></form></td>
+  <td>{% if v.charge_id %}<span class="pill ok">{{ _("Charged") }}</span>{% elif groups|selectattr('applies_to', 'equalto', v.visit_type)|list %}<form method="post" action="{{ url_for('hospitalbill.charge_visit', vid=v.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">{{ picker(v.visit_type) }} <button class="primary" type="submit">{{ _("Charge") }}</button></form>{% else %}<span class="muted small">{{ _("No tariff group for this kind of visit yet.") }}</span>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No finished visits.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Finished theatre cases") }}</h2>
+{% if d.cases %}<div class="tbl-wrap"><table><tr><th>{{ _("Procedure") }}</th><th>{{ _("Theatre") }}</th><th>{{ _("Left theatre") }}</th><th></th></tr>
+{% for c in d.cases %}<tr><td>{{ c.procedure_name }}</td><td>{{ c.theatre }}</td><td class="nw">{{ c.patient_out_at }}</td>
+  <td>{% if c.charge_id %}<span class="pill ok">{{ _("Charged") }}</span>{% elif groups|selectattr('applies_to', 'equalto', 'theatre')|list %}<form method="post" action="{{ url_for('hospitalbill.charge_case', case_id=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">{{ picker('theatre') }} <button class="primary" type="submit">{{ _("Charge") }}</button></form>{% else %}<span class="muted small">{{ _("No tariff group for theatre cases yet.") }}</span>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No finished theatre cases.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Charges made") }}</h2>
+{% if d.made %}<div class="tbl-wrap"><table><tr><th>{{ _("Code") }}</th><th>{{ _("Group") }}</th><th>{{ _("Date") }}</th><th>{{ _("Diagnosis") }}</th><th>{{ _("Amount") }}</th><th>{{ _("State") }}</th><th></th></tr>
+{% for c in d.made %}<tr><td class="nw">{{ c.code }}</td><td>{{ c.name }}</td><td class="nw">{{ c.done_on }}</td><td>{{ c.dx_code or '' }}</td><td class="nw">{{ c.amount_p|money }}</td><td>{{ _("On the account") if c.work_status == 'done' else _("Voided") }}</td>
+  <td>{% if c.work_status == 'done' and user.role == 'manager' %}<form method="post" action="{{ url_for('hospitalbill.void', kind=c.kind, charge_id=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input name="reason" maxlength="200" placeholder="{{ _('Why is it being voided?') }}" aria-label="{{ _('Reason for voiding this charge') }}" required> <button type="submit">{{ _("Void") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("Nothing has been charged yet.") }}</p>{% endif %}</section>
+{% endblock %}

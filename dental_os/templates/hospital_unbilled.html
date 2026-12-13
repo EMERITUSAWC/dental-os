@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Not yet charged") }}{% endblock %}
+{% block body %}
+<div class="row spread"><h1>{{ _("Not yet charged") }}</h1><a class="btn" href="{{ url_for('hospitalbill.tariffs') }}">{{ _("Tariff groups") }}</a></div>
+<p class="muted small">{{ _("Finished visits, theatre cases and bed stays with nothing on the account for them yet, oldest first. Open the person to charge them.") }}</p>
+<section class="card"><h2>{{ _("Visits") }} ({{ u.visits|length }})</h2>
+{% for v in u.visits %}<p><a href="{{ url_for('hospitalbill.patient', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a> {{ _(types[v.visit_type]) }}, {{ _("left") }} {{ v.ended_at }}</p>{% else %}<p class="muted">{{ _("None.") }}</p>{% endfor %}</section>
+<section class="card"><h2>{{ _("Theatre cases") }} ({{ u.cases|length }})</h2>
+{% for c in u.cases %}<p><a href="{{ url_for('hospitalbill.patient', pid=c.patient_id) }}">{{ c.first_name }} {{ c.last_name }}</a> {{ _("left theatre") }} {{ c.patient_out_at }}</p>{% else %}<p class="muted">{{ _("None.") }}</p>{% endfor %}</section>
+<section class="card"><h2>{{ _("Bed stays") }} ({{ u.stays|length }})</h2>
+{% for s in u.stays %}<p><a href="{{ url_for('wards.charges', pid=s.patient_id) }}">{{ s.first_name }} {{ s.last_name }}</a> {{ _("left the bed") }} {{ s.ended_at }}</p>{% else %}<p class="muted">{{ _("None.") }}</p>{% endfor %}</section>
+{% endblock %}

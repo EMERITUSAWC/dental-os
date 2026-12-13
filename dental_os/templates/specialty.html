@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "_specialty_actions.html" import actions with context %}
+{% block title %}{{ _("Specialty clinics") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Specialty clinics") }}</h1>
+<p class="muted small">{{ _("Open referrals, urgent first and then those waiting longest. Days are counted from the day of the referral. A referral past its clinic's target is marked.") }}
+{% if user.role == 'manager' %}<a href="{{ url_for('specialty.setup') }}">{{ _("Set up clinics") }}</a> · <a href="{{ url_for('specialty.report') }}">{{ _("Waiting time report") }}</a>{% endif %}</p>
+<form method="get" action="{{ url_for('specialty.lists') }}" class="row inline-form">
+  <select name="clinic" aria-label="{{ _('Clinic') }}"><option value="">{{ _("All clinics") }}</option>{% for c in clinics %}<option value="{{ c.id }}" {{ 'selected' if c.id == sc_id }}>{{ c.name }}</option>{% endfor %}</select>
+  <button type="submit">{{ _("Show") }}</button></form>
+{% if not clinics %}<p class="muted">{{ _("No clinics are set up yet.") }}</p>{% endif %}
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Person") }}</th><th>{{ _("Clinic") }}</th><th>{{ _("Priority") }}</th><th>{{ _("State") }}</th><th>{{ _("Days waiting") }}</th><th></th></tr>
+{% for r in rows %}<tr><td><a href="{{ url_for('specialty.patient', pid=r.patient_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td><td>{{ r.clinic_name }}</td>
+  <td>{% if r.priority == 'urgent' %}<span class="pill warn">{{ _("Urgent") }}</span>{% else %}{{ _("Routine") }}{% endif %}</td>
+  <td>{{ _(status_words[r.status]) }}{% if r.status == 'booked' %}<br><span class="small nw">{{ r.planned_for }}</span>{% if r.visit_status in ('cancelled', 'no_show') %} <span class="pill warn">{{ _("Not seen: book again") }}</span>{% endif %}{% endif %}</td>
+  <td class="nw">{{ r.days }} / {{ r.target }}{% if r.over %} <span class="pill bad">{{ _("Past target") }}</span>{% endif %}</td>
+  <td>{{ actions(r, request.full_path) }}</td></tr>{% endfor %}
+</table></div>{% elif clinics %}<p class="muted">{{ _("Nobody is waiting.") }}</p>{% endif %}
+{% endblock %}
