@@ -76,6 +76,8 @@ COLUMN_UPGRADES = [
     ("lab_orders", "crit_low", "TEXT"),
     ("lab_orders", "crit_high", "TEXT"),
     ("lab_orders", "critical", "INTEGER NOT NULL DEFAULT 0"),
+    ("clinic_referrals", "session_id", "INTEGER"),                       # 0.97: the clinic session and slot a referral is booked into
+    ("clinic_referrals", "slot_time", "TEXT"),
     ("visits", "payer_ref", "TEXT NOT NULL DEFAULT ''"),                 # 0.94: the payer's attendance code
     ("migration_runs", "file_sha256", "TEXT"),                           # 0.91: the uploaded file's fingerprint
     ("migration_runs", "file_bytes", "INTEGER"),
@@ -199,6 +201,8 @@ def init_schema(conn):
     for table, column, ddl in COLUMN_UPGRADES:
         ensure_column(conn, table, column, ddl)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_provider ON messages(clinic_id, provider_id)")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_referral_per_slot ON clinic_referrals(session_id, slot_time) "
+                 "WHERE status = 'booked' AND session_id IS NOT NULL")          # 0.97: a slot is never given twice
     conn.commit()
     lock_logs(conn)
 

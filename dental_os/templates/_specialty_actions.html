@@ -11,6 +11,11 @@
 {% elif r.status == 'waiting' %}<span class="muted small">{{ _("A dentist or manager looks at it next.") }}</span>
 {% endif %}
 {% if r.can_book %}
+  {% set slots = free.get(r.specialty_clinic_id, []) if free else [] %}
+  {% if slots %}<form method="post" action="{{ url_for('specialty.book_slot', rid=r.id) }}" class="row inline-form">{{ hidden }}
+    <select name="slot" aria-label="{{ _('Free slot in a clinic session') }}" required><option value="">{{ _("Pick a free slot") }}</option>{% for sl in slots %}<option value="{{ sl.session_id }}|{{ sl.time }}">{{ sl.day }} {{ sl.time }}{% if sl.provider_name %} ({{ sl.provider_name }}){% endif %}</option>{% endfor %}</select>
+    <button class="primary" type="submit">{{ _("Book the slot") }}</button></form>
+  <span class="muted small">{{ _("Or another time:") }}</span>{% endif %}
   <form method="post" action="{{ url_for('specialty.book', rid=r.id) }}" class="row inline-form">{{ hidden }}
     <input type="datetime-local" name="planned_for" aria-label="{{ _('Day and time of the clinic visit') }}" required>
     <select name="provider_id" aria-label="{{ _('Clinician') }}"><option value="">{{ _("Any clinician") }}</option>{% for pr in providers %}<option value="{{ pr.id }}">{{ pr.name }}</option>{% endfor %}</select>
