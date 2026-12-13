@@ -49,9 +49,10 @@ CHILD = {"rx_links": ("prescription_id", "prescriptions"), "xray_checks": ("file
          "lab_events": ("case_id", "lab_cases"), "prescription_items": ("prescription_id", "prescriptions"),
          "image_mount_slots": ("mount_id", "image_mounts"), "cover_benefits": ("cover_id", "patient_cover"),
          "cover_limits": ("cover_id", "patient_cover"), "ortho_visits": ("case_id", "ortho_cases"),
-         "ortho_contracts": ("case_id", "ortho_cases"), "ortho_charges": ("contract_id", "ortho_contracts"), "bed_stays": ("visit_id", "visits"), "bed_stay_charges": ("bed_stay_id", "bed_stays"),
+         "ortho_contracts": ("case_id", "ortho_cases"), "ortho_charges": ("contract_id", "ortho_contracts"), "bed_stays": ("visit_id", "visits"), "bed_stay_charges": ("bed_stay_id", "bed_stays"), "visit_charges": ("visit_id", "visits"), "theatre_case_charges": ("case_id", "theatre_cases"),
          "lab_result_changes": ("order_id", "lab_orders"), "imaging_report_changes": ("order_id", "imaging_orders"), "ed_triage_changes": ("visit_id", "visits")}
 NOT_RECORDS = {"theatres": "the clinic's list of operating theatres; nothing about any patient",
+               "tariff_groups": "the clinic's list of tariff groups (for example G-DRG) and what each applies to; nothing about any patient",
                "imaging_exams": "the clinic's list of imaging exams with their prices; nothing about any patient",
                "lab_tests": "the clinic's list of in-house tests with their limits and prices; nothing about any patient",
                "drug_stock": "which stock item each medicine is dispensed from and its price for one unit; nothing about any patient",
@@ -241,7 +242,7 @@ def anonymise(db, clinic, user_id, pid, reason, confirm, request_id=None):
     db.execute("UPDATE tasks SET title = '[removed]', detail = NULL, close_note = NULL WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE external_results SET note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE external_orders SET note = '', reason = '', ordered_by = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
-    db.execute("UPDATE visits SET reason = '', location = '', note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
+    db.execute("UPDATE visits SET reason = '', location = '', note = '', payer_ref = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE lab_result_changes SET reason = '' WHERE clinic_id = ? AND order_id IN (SELECT id FROM lab_orders WHERE clinic_id = ? AND patient_id = ?)",
                (cid, cid, pid))
     db.execute("UPDATE imaging_orders SET indication = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))

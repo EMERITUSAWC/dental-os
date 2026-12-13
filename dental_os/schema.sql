@@ -2888,6 +2888,7 @@ CREATE TABLE IF NOT EXISTS visits (
   disposition TEXT NOT NULL DEFAULT '' CHECK (disposition IN ('','home','referred','transferred','admitted','left_against_advice',
                                                                'left_without_being_seen','left_early','died')),
   note TEXT NOT NULL DEFAULT '',
+  payer_ref TEXT NOT NULL DEFAULT '',                     -- 0.92: the payer's attendance code for this visit (for example the NHIS one)
   created_by INTEGER REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -3273,3 +3274,37 @@ CREATE TABLE IF NOT EXISTS nursing_care_items (
 );
 CREATE INDEX IF NOT EXISTS idx_nursing_care_visit ON nursing_care_items(clinic_id, visit_id, status);
 CREATE INDEX IF NOT EXISTS idx_nursing_care_patient ON nursing_care_items(clinic_id, patient_id);
+
+-- 0.92: hospital billing by tariff group (for example the NHIS G-DRG list). The group is a treatment code with its own category.
+CREATE TABLE IF NOT EXISTS tariff_groups (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  code_id INTEGER NOT NULL UNIQUE REFERENCES procedure_codes(id),
+  applies_to TEXT NOT NULL CHECK (applies_to IN ('outpatient','day_case','inpatient','emergency','theatre')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_tariff_groups_clinic ON tariff_groups(clinic_id, applies_to);
+
+CREATE TABLE IF NOT EXISTS visit_charges (              -- a whole visit charged as one group; live while its work is still done
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  procedure_id INTEGER NOT NULL UNIQUE REFERENCES procedures(id),
+  code_id INTEGER NOT NULL REFERENCES procedure_codes(id),
+  amount_p INTEGER NOT NULL CHECK (amount_p >= 0),       -- the price when charged, kept so a later price change does not alter it
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_visit_charges_visit ON visit_charges(clinic_id, visit_id);
+
+CREATE TABLE IF NOT EXISTS theatre_case_charges (       -- a whole theatre case charged as one group
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  procedure_id INTEGER NOT NULL UNIQUE REFERENCES procedures(id),
+  code_id INTEGER NOT NULL REFERENCES procedure_codes(id),
+  amount_p INTEGER NOT NULL CHECK (amount_p >= 0),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_theatre_case_charges_case ON theatre_case_charges(clinic_id, case_id);

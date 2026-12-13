@@ -209,18 +209,22 @@ def remove_from_batch(db, clinic, user_id, bid, claim_id):
 
 
 def batch_csv(db, clinic, bid):
-    """One line per treatment, for the payer's own spreadsheet. Money as plain numbers in the clinic's currency."""
+    """One line per treatment, for the payer's own spreadsheet. Money as plain numbers in the clinic's currency.
+    0.92: the last column is the payer's attendance code of the visit a hospital charge belongs to, blank for other treatment."""
     from .money import plain
     from .dataio import _safe_cell
     cid = clinic["id"]
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(["Claim number", "Member number", "Patient", "Date of birth", "Date of treatment", "Diagnosis (ICD-10)", "Treatment code",
-                "Treatment", "Tooth", "Fee", "Expected from payer"])
+                "Treatment", "Tooth", "Fee", "Expected from payer", "Attendance code"])
     for c in batch_claims(db, cid, bid):
-        for it in db.execute("""SELECT ci.*, pr.done_on, pr.tooth, pc.code, pc.name FROM claim_items ci JOIN procedures pr ON pr.id = ci.procedure_id
+        for it in db.execute("""SELECT ci.*, pr.done_on, pr.tooth, pc.code, pc.name,
+                                       (SELECT v.payer_ref FROM visit_charges vc JOIN visits v ON v.id = vc.visit_id
+                                        WHERE vc.procedure_id = pr.id) AS payer_ref
+                                FROM claim_items ci JOIN procedures pr ON pr.id = ci.procedure_id
                                 JOIN procedure_codes pc ON pc.id = pr.code_id WHERE ci.claim_id = ? ORDER BY pr.done_on, ci.id""", (c["id"],)):
             w.writerow([_safe_cell(v) for v in (c["claim_no"], c["member_no"] or "", f"{c['first_name']} {c['last_name']}", c["dob"] or "",
                         (it["done_on"] or "")[:10], it["dx_code"] or "", it["code"], it["name"], it["tooth"] or "",
-                        plain(it["fee_p"], clinic["currency"]), plain(it["estimate_p"], clinic["currency"]))])
+                        plain(it["fee_p"], clinic["currency"]), plain(it["estimate_p"], clinic["currency"]), it["payer_ref"] or "")])
     return out.getvalue()

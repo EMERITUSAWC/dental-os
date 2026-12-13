@@ -69,6 +69,7 @@ def ensure_column(conn, table, column, ddl):
 
 # New columns on tables that already existed in an earlier version: (table, column, definition).
 COLUMN_UPGRADES = [
+    ("visits", "payer_ref", "TEXT NOT NULL DEFAULT ''"),                 # 0.92: the payer's attendance code
     ("migration_runs", "file_sha256", "TEXT"),                           # 0.91: the uploaded file's fingerprint
     ("migration_runs", "file_bytes", "INTEGER"),
     ("dispenses", "safety_stops", "INTEGER NOT NULL DEFAULT 0"),         # 0.88: stop warnings found at dispensing

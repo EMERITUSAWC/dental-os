@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Tariff groups") }}{% endblock %}
+{% block body %}
+<div class="row spread"><h1>{{ _("Tariff groups") }}</h1><a class="btn" href="{{ url_for('hospitalbill.unbilled') }}">{{ _("Not yet charged") }}</a></div>
+<p class="muted small">{{ _("A tariff group is one price for a whole visit or a whole operation, as payers that pay by diagnosis-related groups set it (for example the NHIS G-DRG list). No list comes with Dental OS: import the one your payer has given you, because payers change their prices.") }}</p>
+<form method="get" class="card row"><label for="payer_id">{{ _("Show the prices of") }}</label>
+  <select id="payer_id" name="payer_id"><option value="">{{ _("The clinic's own prices") }}</option>{% for py in payers %}<option value="{{ py.id }}" {{ 'selected' if py.id == payer_id }}>{{ py.name }}</option>{% endfor %}</select>
+  <button type="submit">{{ _("Show") }}</button> <a class="btn" href="{{ url_for('hospitalbill.tariffs_csv', payer_id=payer_id) }}">{{ _("Download as CSV") }}</a></form>
+{% if result %}<section class="card"><h2>{% if result.kept %}{{ _("Imported") }}{% else %}{{ _("Preview: nothing has been saved") }}{% endif %}</h2>
+  <p>{{ _("Rows read") }}: {{ result.rows }}. {{ _("New") }}: {{ result.new }}. {{ _("Changed") }}: {{ result.changed }}. {{ _("Could not be read") }}: {{ result.problems|length }}.</p>
+  {% for pr in result.problems[:200] %}<p class="small">{{ pr.file }}, {{ _("line") }} {{ pr.line }}: {{ _(pr.text) }}</p>{% endfor %}
+  {% if not result.kept %}<p class="muted small">{{ _("To import, choose the same file again and tick Import for real.") }}</p>{% endif %}</section>{% endif %}
+<section class="card"><h2>{{ _("The list") }} ({{ groups|length }})</h2>
+{% if groups %}<div class="tbl-wrap"><table><tr><th>{{ _("Code") }}</th><th>{{ _("Name") }}</th><th>{{ _("For") }}</th><th>{{ _("Clinic price") }}</th>{% if payer_id %}<th>{{ _("Payer price") }}</th>{% endif %}</tr>
+{% for t in groups %}<tr><td class="nw">{{ t.code }}</td><td>{{ t.name }}</td><td>{{ _(applies[t.applies_to]) }}</td><td class="nw">{{ t.fee_p|money }}</td>{% if payer_id %}<td class="nw">{% if t.payer_fee_p is not none %}{{ t.payer_fee_p|money }}{% else %}<span class="muted">{{ _("Not set") }}</span>{% endif %}</td>{% endif %}</tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No tariff groups yet.") }}</p>{% endif %}</section>
+<form method="post" action="{{ url_for('hospitalbill.save_tariff') }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><h2>{{ _("Add or change one group") }}</h2>
+  <div class="grid three"><div><label for="code">{{ _("Code") }}</label><input id="code" name="code" maxlength="20" required></div>
+  <div><label for="name">{{ _("Name") }}</label><input id="name" name="name" maxlength="120" required></div>
+  <div><label for="applies_to">{{ _("For") }}</label><select id="applies_to" name="applies_to">{% for k, v in applies.items() %}<option value="{{ k }}">{{ _(v) }}</option>{% endfor %}</select></div>
+  <div><label for="price">{{ _("Price") }}</label><input id="price" name="price" inputmode="decimal" required></div>
+  <div><label for="payer_one">{{ _("Price for") }}</label><select id="payer_one" name="payer_id"><option value="">{{ _("The clinic's own prices") }}</option>{% for py in payers %}<option value="{{ py.id }}">{{ py.name }}</option>{% endfor %}</select></div></div>
+  <p class="muted small">{{ _("The same code again changes the name and price. A payer's price goes in that payer's price list, so estimates and claims use it.") }}</p>
+  <button class="primary" type="submit">{{ _("Save") }}</button></form>
+<form method="post" action="{{ url_for('hospitalbill.import_tariffs') }}" enctype="multipart/form-data" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><h2>{{ _("Import a list") }}</h2>
+  <p class="muted small">{{ _("A CSV or Excel file with four columns: code, name, applies to (outpatient, day case, inpatient, emergency or theatre) and price. The file is read and then deleted; it is not kept.") }}</p>
+  <div class="grid three"><div><label for="file">{{ _("File") }}</label><input id="file" type="file" name="file" accept=".csv,.xlsx,.txt" required></div>
+  <div><label for="payer_imp">{{ _("Prices are for") }}</label><select id="payer_imp" name="payer_id"><option value="">{{ _("The clinic's own prices") }}</option>{% for py in payers %}<option value="{{ py.id }}">{{ py.name }}</option>{% endfor %}</select></div>
+  <div><label><input type="checkbox" name="keep" value="1"> {{ _("Import for real") }}</label></div></div>
+  <button class="primary" type="submit">{{ _("Check the file") }}</button></form>
+{% endblock %}
