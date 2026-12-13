@@ -211,6 +211,8 @@ WORDS = {
     "Nursing": "Enfermería",
     "Emergency department": "Departamento de urgencias",
     "Pharmacy and network": "Farmacia y red",
+    "Hospital billing": "Facturación hospitalaria",
+    "Specialty clinics": "Consultas de especialidad",
     "Pharmacy check": "Verificación en farmacia",
     "Pharmacy: scan to check this prescription is genuine and to record that it was dispensed.": "Farmacia: escanee para comprobar que esta receta es auténtica y para registrar que se dispensó.",
     "Phase %(n)s": "Fase %(n)s",

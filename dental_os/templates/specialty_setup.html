@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Set up specialty clinics") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Set up specialty clinics") }}</h1>
+<p class="muted small">{{ _("Each clinic has one specialty and two targets: how many days a person should wait from referral to being seen, for routine and for urgent referrals. A clinic out of use takes no new referrals; the ones it has stay on its list.") }} <a href="{{ url_for('specialty.lists') }}">{{ _("Back to the waiting lists") }}</a></p>
+{% macro fields(c, prefix) %}
+  <label for="{{ prefix }}-code">{{ _("Code") }}</label><input id="{{ prefix }}-code" name="code" value="{{ c.code if c else '' }}" maxlength="20" required>
+  <label for="{{ prefix }}-name">{{ _("Clinic name") }}</label><input id="{{ prefix }}-name" name="name" value="{{ c.name if c else '' }}" maxlength="80" required>
+  <label for="{{ prefix }}-spec">{{ _("Specialty") }}</label><select id="{{ prefix }}-spec" name="specialty" required>{% for k, v in specialties.items() %}<option value="{{ k }}" {{ 'selected' if c and c.specialty == k }}>{{ _(v) }}</option>{% endfor %}</select>
+  <label for="{{ prefix }}-routine">{{ _("Routine target (days)") }}</label><input id="{{ prefix }}-routine" name="routine_days" value="{{ c.routine_days if c else '' }}" inputmode="numeric" maxlength="3" required>
+  <label for="{{ prefix }}-urgent">{{ _("Urgent target (days)") }}</label><input id="{{ prefix }}-urgent" name="urgent_days" value="{{ c.urgent_days if c else '' }}" inputmode="numeric" maxlength="3" required>
+  <label><input type="checkbox" name="active" value="1" {{ 'checked' if not c or c.active }}> {{ _("In use") }}</label>
+{% endmacro %}
+<form method="post" action="{{ url_for('specialty.save_clinic') }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <h2>{{ _("Add a clinic") }}</h2>{{ fields(None, 'new') }}
+  <p><button class="primary" type="submit">{{ _("Add the clinic") }}</button></p></form>
+{% for c in clinics %}
+<form method="post" action="{{ url_for('specialty.save_clinic') }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="sc_id" value="{{ c.id }}">
+  <h2>{{ c.name }}{% if not c.active %} <span class="muted small">({{ _("out of use") }})</span>{% endif %}</h2>{{ fields(c, 'c' ~ c.id) }}
+  <p><button type="submit">{{ _("Save") }}</button></p></form>
+{% endfor %}
+{% endblock %}

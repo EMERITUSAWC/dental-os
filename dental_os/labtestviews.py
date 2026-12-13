@@ -4,7 +4,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import labtests as LT
+from .services import labpanels as LP, labtests as LT
 
 bp = Blueprint("labtests", __name__)
 
@@ -50,7 +50,9 @@ def _back(row):
 @bp.get("/labtests")
 @clinical_required
 def worklist():
-    return render_template("labtests.html", rows=LT.worklist(get_db(), g.clinic), words=LT.STATUS_WORDS, priorities=LT.PRIORITIES, flags=LT.FLAGS)
+    db = get_db()
+    return render_template("labtests.html", rows=LT.worklist(db, g.clinic), words=LT.STATUS_WORDS, priorities=LT.PRIORITIES, flags=LT.FLAGS,
+                           alerts=LP.alerts(db, g.clinic["id"]))
 
 
 @bp.get("/labtests/patient/<int:pid>")
@@ -61,7 +63,8 @@ def patient(pid):
     orders = LT.for_patient(db, g.clinic["id"], pid)
     changes = {o["id"]: LT.changes(db, g.clinic["id"], o["id"]) for o in orders if o["corrections"]}
     return render_template("labtests_patient.html", p=p, orders=orders, changes=changes, tests=LT.tests(db, g.clinic["id"], active_only=True),
-                           words=LT.STATUS_WORDS, priorities=LT.PRIORITIES, flags=LT.FLAGS, specimens=LT.SPECIMENS)
+                           words=LT.STATUS_WORDS, priorities=LT.PRIORITIES, flags=LT.FLAGS, specimens=LT.SPECIMENS,
+                           panels=LP.panels(db, g.clinic["id"], active_only=True), alerts=LP.alerts(db, g.clinic["id"], pid, open_only=False))
 
 
 @bp.post("/labtests/patient/<int:pid>/order")
@@ -111,7 +114,11 @@ def cancel(oid):
 @bp.get("/labtests/setup")
 @manager_required
 def setup():
-    return render_template("labtests_setup.html", tests=LT.tests(get_db(), g.clinic["id"]), specimens=LT.SPECIMENS)
+    db = get_db()
+    cid = g.clinic["id"]
+    tests = LT.tests(db, cid)
+    return render_template("labtests_setup.html", tests=tests, specimens=LT.SPECIMENS, sexes=LP.SEXES,
+                           ranges={t["id"]: LP.ranges(db, cid, t["id"]) for t in tests}, panels=LP.panels(db, cid))
 
 
 @bp.post("/labtests/setup/save")
@@ -120,5 +127,48 @@ def save():
     f = request.form
     tid = _whole(f.get("test_id"))
     return _do(lambda: LT.save_test(get_db(), g.clinic, g.user["id"], tid, f.get("code"), f.get("name"), f.get("specimen"), f.get("unit"),
-                                    f.get("low"), f.get("high"), f.get("price"), active=bool(f.get("active")) if tid else True),
+                                    f.get("low"), f.get("high"), f.get("price"), active=bool(f.get("active")) if tid else True,
+                                    crit_low=f.get("crit_low"), crit_high=f.get("crit_high")),
                "Saved.", url_for("labtests.setup"))
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ 0.93
+@bp.post("/labtests/patient/<int:pid>/panel")
+@clinical_required
+def order_panel(pid):
+    _patient(pid)
+    return _do(lambda: LP.order_panel(get_db(), g.clinic, g.user, pid, _whole(request.form.get("panel_id")), request.form.get("priority") or "routine"),
+               "The panel is ordered.", url_for("labtests.patient", pid=pid))
+
+
+@bp.post("/labtests/alerts/<int:aid>/told")
+@clinical_required
+def told(aid):
+    row = get_db().execute("SELECT * FROM lab_alerts WHERE id = ? AND clinic_id = ?", (aid, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    back = url_for("labtests.patient", pid=row["patient_id"]) if request.form.get("from") == "patient" else url_for("labtests.worklist")
+    return _do(lambda: LP.acknowledge(get_db(), g.clinic, g.user, aid, request.form.get("told")), "Saved. The alert is closed.", back)
+
+
+@bp.post("/labtests/setup/ranges")
+@manager_required
+def add_range():
+    f = request.form
+    return _do(lambda: LP.add_range(get_db(), g.clinic, g.user["id"], _whole(f.get("test_id")), f.get("sex"), f.get("age_from"), f.get("age_to"),
+                                    f.get("low"), f.get("high")), "Range added.", url_for("labtests.setup"))
+
+
+@bp.post("/labtests/setup/ranges/<int:rid>/remove")
+@manager_required
+def remove_range(rid):
+    return _do(lambda: LP.remove_range(get_db(), g.clinic, g.user["id"], rid), "Range removed.", url_for("labtests.setup"))
+
+
+@bp.post("/labtests/setup/panels")
+@manager_required
+def save_panel():
+    f = request.form
+    pid = _whole(f.get("panel_id"))
+    return _do(lambda: LP.save_panel(get_db(), g.clinic, g.user["id"], pid, f.get("code"), f.get("name"), f.getlist("test_id"),
+                                     active=bool(f.get("active")) if pid else True), "Panel saved.", url_for("labtests.setup"))

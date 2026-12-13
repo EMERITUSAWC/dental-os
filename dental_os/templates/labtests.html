@@ -4,6 +4,10 @@
 {% block body %}
 <h1>{{ _("Lab tests") }}</h1>
 <p class="muted small">{{ _("Tests the clinic runs itself. Taking the specimen puts the price on the person's account. A number outside the limits is flagged low or high. A different person must check each result before it is final.") }}</p>
+{% if alerts %}<section class="card"><h2>{{ _("Critical results not yet passed on") }} ({{ alerts|length }})</h2>
+  {% for a in alerts %}<div class="row"><p><span class="pill bad">{{ _("Critical") }}</span> <a href="{{ url_for('labtests.patient', pid=a.patient_id) }}">{{ a.first_name }} {{ a.last_name }}</a>: {{ a.test_name }} <strong>{{ a.value }}</strong> {{ a.result_unit or '' }} <span class="muted small">{{ a.raised_at }}</span></p>
+    <form method="post" action="{{ url_for('labtests.told', aid=a.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input name="told" maxlength="200" required placeholder="{{ _('Who was told, and how') }}" aria-label="{{ _('Who was told, and how') }}"> <button class="primary" type="submit">{{ _("Record and close") }}</button></form></div>{% endfor %}
+</section>{% endif %}
 <section class="card"><h2>{{ _("Waiting for action") }}</h2>
 {% if rows %}<div class="tbl-wrap"><table>
   <tr><th>{{ _("Person") }}</th><th>{{ _("Test") }}</th><th>{{ _("Priority") }}</th><th>{{ _("State") }}</th><th>{{ _("Result") }}</th><th></th></tr>

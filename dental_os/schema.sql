@@ -2893,6 +2893,7 @@ CREATE TABLE IF NOT EXISTS visits (
   disposition TEXT NOT NULL DEFAULT '' CHECK (disposition IN ('','home','referred','transferred','admitted','left_against_advice',
                                                                'left_without_being_seen','left_early','died')),
   note TEXT NOT NULL DEFAULT '',
+  payer_ref TEXT NOT NULL DEFAULT '',                     -- 0.94: the payer's attendance code for this visit (for example the NHIS one)
   created_by INTEGER REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -3014,6 +3015,8 @@ CREATE TABLE IF NOT EXISTS lab_tests (                  -- the clinic's list of 
   price_p INTEGER NOT NULL DEFAULT 0 CHECK (price_p >= 0),
   active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  crit_low TEXT,                                          -- 0.95: critical limits, the values that need someone told at once
+  crit_high TEXT,
   UNIQUE (clinic_id, code)
 );
 CREATE TABLE IF NOT EXISTS lab_orders (                 -- one test ordered for one person, from order to final result
@@ -3040,7 +3043,12 @@ CREATE TABLE IF NOT EXISTS lab_orders (                 -- one test ordered for 
   verified_by INTEGER REFERENCES users(id),
   verified_at TEXT,
   cancelled_by INTEGER REFERENCES users(id),
-  cancelled_at TEXT
+  cancelled_at TEXT,
+  panel_id INTEGER,                                       -- 0.95: the panel this test was ordered as part of
+  range_id INTEGER,                                       -- 0.95: the reference range used, if any (the limits are copied too)
+  crit_low TEXT,                                          -- 0.95: the critical limits in force when the result was entered
+  crit_high TEXT,
+  critical INTEGER NOT NULL DEFAULT 0 CHECK (critical IN (0,1))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_lab_order ON lab_orders(patient_id, test_id) WHERE status IN ('ordered','collected');
 CREATE INDEX IF NOT EXISTS idx_lab_orders_clinic ON lab_orders(clinic_id, status);
@@ -3278,3 +3286,126 @@ CREATE TABLE IF NOT EXISTS nursing_care_items (
 );
 CREATE INDEX IF NOT EXISTS idx_nursing_care_visit ON nursing_care_items(clinic_id, visit_id, status);
 CREATE INDEX IF NOT EXISTS idx_nursing_care_patient ON nursing_care_items(clinic_id, patient_id);
+
+-- 0.94: hospital billing by tariff group (for example the NHIS G-DRG list). The group is a treatment code with its own category.
+CREATE TABLE IF NOT EXISTS tariff_groups (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  code_id INTEGER NOT NULL UNIQUE REFERENCES procedure_codes(id),
+  applies_to TEXT NOT NULL CHECK (applies_to IN ('outpatient','day_case','inpatient','emergency','theatre')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_tariff_groups_clinic ON tariff_groups(clinic_id, applies_to);
+
+CREATE TABLE IF NOT EXISTS visit_charges (              -- a whole visit charged as one group; live while its work is still done
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  procedure_id INTEGER NOT NULL UNIQUE REFERENCES procedures(id),
+  code_id INTEGER NOT NULL REFERENCES procedure_codes(id),
+  amount_p INTEGER NOT NULL CHECK (amount_p >= 0),       -- the price when charged, kept so a later price change does not alter it
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_visit_charges_visit ON visit_charges(clinic_id, visit_id);
+
+CREATE TABLE IF NOT EXISTS theatre_case_charges (       -- a whole theatre case charged as one group
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  procedure_id INTEGER NOT NULL UNIQUE REFERENCES procedures(id),
+  code_id INTEGER NOT NULL REFERENCES procedure_codes(id),
+  amount_p INTEGER NOT NULL CHECK (amount_p >= 0),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_theatre_case_charges_case ON theatre_case_charges(clinic_id, case_id);
+
+-- 0.95: lab reference ranges by sex and age, panels of tests ordered together, and alerts for critical results
+CREATE TABLE IF NOT EXISTS lab_test_ranges (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  test_id INTEGER NOT NULL REFERENCES lab_tests(id),
+  sex TEXT NOT NULL DEFAULT 'any' CHECK (sex IN ('any','male','female')),
+  age_from INTEGER NOT NULL DEFAULT 0 CHECK (age_from >= 0 AND age_from <= 130),   -- years, counted in
+  age_to INTEGER CHECK (age_to IS NULL OR (age_to > age_from AND age_to <= 131)),    -- years, not counted in; empty means no upper age
+  ref_low TEXT,
+  ref_high TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (ref_low IS NOT NULL OR ref_high IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_lab_test_ranges_test ON lab_test_ranges(clinic_id, test_id);
+CREATE TABLE IF NOT EXISTS lab_panels (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, code)
+);
+CREATE TABLE IF NOT EXISTS lab_panel_tests (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  panel_id INTEGER NOT NULL REFERENCES lab_panels(id),
+  test_id INTEGER NOT NULL REFERENCES lab_tests(id),
+  position INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (panel_id, test_id)
+);
+CREATE TABLE IF NOT EXISTS lab_alerts (                -- a critical result, open until a clinician records who was told
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  order_id INTEGER NOT NULL REFERENCES lab_orders(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  value TEXT NOT NULL,
+  raised_at TEXT NOT NULL DEFAULT (datetime('now')),
+  told TEXT NOT NULL DEFAULT '',                         -- who was told, as typed; never in the activity log
+  acknowledged_by INTEGER REFERENCES users(id),
+  acknowledged_at TEXT,
+  CHECK ((acknowledged_at IS NULL AND acknowledged_by IS NULL AND told = '') OR (acknowledged_at IS NOT NULL AND acknowledged_by IS NOT NULL AND told != ''))
+);
+CREATE INDEX IF NOT EXISTS idx_lab_alerts_open ON lab_alerts(clinic_id, acknowledged_at);
+CREATE INDEX IF NOT EXISTS idx_lab_alerts_patient ON lab_alerts(clinic_id, patient_id);
+
+-- 0.96: specialty clinics, the referrals sent to them and their waiting lists (services/specialty.py)
+CREATE TABLE IF NOT EXISTS specialty_clinics (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  specialty TEXT NOT NULL,
+  routine_days INTEGER NOT NULL CHECK (routine_days BETWEEN 1 AND 365),       -- target from referral to being seen
+  urgent_days INTEGER NOT NULL CHECK (urgent_days BETWEEN 1 AND 365),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, code),
+  CHECK (urgent_days <= routine_days)
+);
+CREATE TABLE IF NOT EXISTS clinic_referrals (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  specialty_clinic_id INTEGER NOT NULL REFERENCES specialty_clinics(id),
+  priority TEXT NOT NULL CHECK (priority IN ('routine','urgent')),
+  reason TEXT NOT NULL,                                  -- as typed by the referrer; never in the activity log
+  status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','accepted','booked','closed','declined','cancelled')),
+  referred_by INTEGER REFERENCES users(id),
+  referred_at TEXT NOT NULL,                             -- clinic time
+  decided_by INTEGER REFERENCES users(id),
+  decided_at TEXT,
+  visit_id INTEGER REFERENCES visits(id),                -- the planned outpatient visit, once booked
+  booked_at TEXT,
+  bookings INTEGER NOT NULL DEFAULT 0,
+  outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','follow_up','discharged','admitted','referred_on')),
+  end_reason TEXT NOT NULL DEFAULT '',                   -- a code from the decline or cancel list
+  seen_at TEXT,
+  closed_by INTEGER REFERENCES users(id),
+  closed_at TEXT,
+  CHECK (status != 'booked' OR visit_id IS NOT NULL),
+  CHECK ((status = 'closed') = (outcome != '')),
+  CHECK (status != 'closed' OR seen_at IS NOT NULL),
+  CHECK ((status IN ('declined','cancelled')) = (end_reason != ''))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_clinic_ref_open ON clinic_referrals(clinic_id, patient_id, specialty_clinic_id)
+  WHERE status IN ('waiting','accepted','booked');
+CREATE INDEX IF NOT EXISTS idx_clinic_ref_list ON clinic_referrals(clinic_id, specialty_clinic_id, status);

@@ -1,0 +1,368 @@
+"""Hospital billing by tariff group (version 0.94): one charge for a whole visit or a whole operation, priced from a list.
+
+Payers that pay hospitals by diagnosis-related groups, Ghana's NHIS among them with its G-DRG list, set one price for a kind of visit or
+operation rather than a price for each item. A clinic keeps those groups here: a code, a name, what the group applies to (an outpatient,
+day case, inpatient or emergency visit, or a theatre case) and its own price. A payer's price for a group goes in that payer's price
+list, as for any treatment, so estimates, claims, diagnoses (ICD-10, 0.52) and monthly batches all work unchanged.
+
+No tariff is shipped with the code. The NHIA publishes its own list and changes it (a 50 per cent rise began in August 2026), and a
+price typed from memory is how claims are lost. A clinic imports the list it has been given, as a CSV or Excel file, with a preview.
+
+Charging. A finished visit, or a theatre case whose person has left the theatre, is charged with one group that applies to it. The
+charge is finished work on the account ("done" on the day the visit ended or the person left theatre), so balances, invoices and
+statements see it. A visit or a case has one live charge at a time; voiding the work (with a reason) lets it be charged again. A closed
+accounting period refuses a charge dated inside it. The payer's attendance code for the visit (for example the code the NHIS gives to
+show that the member attended) can be kept on the visit and goes on the batch CSV.
+
+What is left to charge: finished visits, finished theatre cases and finished bed stays (0.82) without a live charge, for the whole clinic.
+Audit entries say what happened and never carry words typed by anyone. No web framework here."""
+import csv
+import io
+import re
+
+from . import audit, ghclaims, migrate, periodlock, treatment
+from .billing import _begin
+from .money import parse_money
+
+APPLIES = {"outpatient": "Outpatient visit", "day_case": "Day case", "inpatient": "Inpatient stay", "emergency": "Emergency visit",
+           "theatre": "Theatre case"}
+CATEGORY = "Tariff group"
+CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.\-_/]{0,19}$")
+REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\-/ ]{2,39}$")
+IMPORT_COLUMNS = {"code": {"code", "g-drg", "gdrg", "g drg", "drg", "tariff code", "group code"},
+                  "name": {"name", "description", "descript", "group", "group name", "service"},
+                  "applies_to": {"applies to", "type", "kind", "visit type", "for"},
+                  "price": {"price", "fee", "tariff", "tariff price", "amount", "rate"}}
+APPLY_WORDS = {"outpatient": "outpatient", "opd": "outpatient", "out patient": "outpatient", "out-patient": "outpatient",
+               "day case": "day_case", "day_case": "day_case", "daycase": "day_case", "inpatient": "inpatient", "ipd": "inpatient",
+               "in patient": "inpatient", "in-patient": "inpatient", "admission": "inpatient", "emergency": "emergency", "a&e": "emergency",
+               "theatre": "theatre", "surgery": "theatre", "operation": "theatre", "surgical": "theatre"}
+MAX_ROWS = 5000
+
+
+class HospitalBillError(ValueError):
+    pass
+
+
+# ------------------------------------------------------------------------------------------------------------ tariff groups
+def groups(db, cid, applies_to=None, payer_id=None):
+    """The clinic's tariff groups, with the payer's price when a payer is given."""
+    sql = """SELECT t.id, t.applies_to, c.id AS code_id, c.code, c.name, c.fee_p, pf.fee_p AS payer_fee_p
+             FROM tariff_groups t JOIN procedure_codes c ON c.id = t.code_id
+             LEFT JOIN payer_fees pf ON pf.code_id = c.id AND pf.payer_id = ? AND pf.clinic_id = t.clinic_id
+             WHERE t.clinic_id = ?"""
+    args = [payer_id or 0, cid]
+    if applies_to:
+        sql += " AND t.applies_to = ?"
+        args.append(applies_to)
+    return db.execute(sql + " ORDER BY t.applies_to, c.code", args).fetchall()
+
+
+def get_group(db, cid, code_id):
+    return db.execute("""SELECT t.applies_to, c.* FROM tariff_groups t JOIN procedure_codes c ON c.id = t.code_id
+                         WHERE t.clinic_id = ? AND c.id = ?""", (cid, code_id)).fetchone()
+
+
+def _applies(value):
+    v = re.sub(r"\s+", " ", str(value or "").strip().lower())
+    if v in APPLIES:
+        return v
+    if v in APPLY_WORDS:
+        return APPLY_WORDS[v]
+    raise HospitalBillError("Say what the group is for: outpatient, day case, inpatient, emergency or theatre.")
+
+
+def _code_text(value):
+    code = str(value or "").strip().upper()
+    if not CODE_RE.match(code):
+        raise HospitalBillError("A group code is 1 to 20 letters, numbers, dots, dashes or slashes.")
+    return code
+
+
+def _name_text(value):
+    name = re.sub(r"\s+", " ", str(value or "").strip())
+    if not name:
+        raise HospitalBillError("Give the group a name.")
+    if len(name) > 120:
+        raise HospitalBillError("A group name can be at most 120 characters.")
+    return name
+
+
+def _price(text, clinic):
+    try:
+        return parse_money(str(text or ""), clinic["currency"], allow_zero=True)
+    except ValueError as exc:
+        raise HospitalBillError(str(exc))
+
+
+def _payer(db, cid, payer_id):
+    if payer_id in (None, "", 0):
+        return None
+    row = db.execute("SELECT id FROM payers WHERE id = ? AND clinic_id = ?", (payer_id, cid)).fetchone()
+    if not row:
+        raise HospitalBillError("That payer was not found.")
+    return row["id"]
+
+
+def _save(db, clinic, code, name, applies_to, price, payer_id):
+    """Create or update one group. Returns 'new' or 'changed'. The price is the clinic's own, or the payer's when a payer is given."""
+    cid = clinic["id"]
+    row = db.execute("SELECT c.id, t.id AS tid FROM procedure_codes c LEFT JOIN tariff_groups t ON t.code_id = c.id WHERE c.clinic_id = ? AND c.code = ?",
+                     (cid, code)).fetchone()
+    if row and not row["tid"]:
+        raise HospitalBillError("That code is already used for a treatment. Give the group another code.")
+    if row:
+        code_id, outcome = row["id"], "changed"
+        db.execute("UPDATE procedure_codes SET name = ? WHERE id = ?", (name, code_id))
+        db.execute("UPDATE tariff_groups SET applies_to = ? WHERE code_id = ?", (applies_to, code_id))
+    else:
+        code_id, outcome = db.execute("""INSERT INTO procedure_codes(clinic_id, code, name, category, fee_p, active) VALUES (?,?,?,?,?,0)""",
+                                      (cid, code, name, CATEGORY, 0 if payer_id else price)).lastrowid, "new"
+        db.execute("INSERT INTO tariff_groups(clinic_id, code_id, applies_to) VALUES (?,?,?)", (cid, code_id, applies_to))
+    if payer_id:
+        db.execute("""INSERT INTO payer_fees(clinic_id, payer_id, code_id, fee_p) VALUES (?,?,?,?)
+                      ON CONFLICT(payer_id, code_id) DO UPDATE SET fee_p = excluded.fee_p""", (cid, payer_id, code_id, price))
+    else:
+        db.execute("UPDATE procedure_codes SET fee_p = ? WHERE id = ?", (price, code_id))
+    return outcome, code_id
+
+
+def save_group(db, clinic, user_id, code, name, applies_to, price, payer_id=None):
+    payer_id = _payer(db, clinic["id"], payer_id)
+    outcome, code_id = _save(db, clinic, _code_text(code), _name_text(name), _applies(applies_to), _price(price, clinic), payer_id)
+    audit.log(db, clinic["id"], user_id, "tariff.save", "procedure_code", code_id, outcome)
+    return code_id
+
+
+def _columns(header):
+    found = {}
+    for i, h in enumerate(header):
+        n = re.sub(r"[_\s]+", " ", (h or "").replace("﻿", "").strip().lower())
+        for field, names in IMPORT_COLUMNS.items():
+            if field not in found and n in names:
+                found[field] = i
+    return found
+
+
+def import_list(db, clinic, user_id, file_name, data, payer_id=None, keep=False):
+    """Bring a tariff list in from a CSV or Excel file. Without keep, everything is undone at the end, so the result is a true preview.
+    Returns {"new", "changed", "rows", "problems": [{"file", "line", "text"}]}. The file itself is not kept."""
+    cid = clinic["id"]
+    payer_id = _payer(db, cid, payer_id)
+    try:
+        files = migrate.files_in(file_name, data)
+    except migrate.MigrateError as exc:
+        raise HospitalBillError(str(exc))
+    usable = [(name, header, rows, _columns(header)) for name, header, rows in files]
+    usable = [u for u in usable if {"code", "name", "applies_to", "price"} <= set(u[3])]
+    if not usable:
+        raise HospitalBillError("No sheet or file has the four columns needed: code, name, applies to and price.")
+    if sum(len(u[2]) for u in usable) > MAX_ROWS:
+        raise HospitalBillError("That list has more than 5,000 rows. Split it into smaller files.")
+    _begin(db)
+    out = {"new": 0, "changed": 0, "rows": 0, "problems": []}
+    seen = set()
+    try:
+        for name, header, rows, cols in usable:
+            for line, cells in enumerate(rows, start=2):
+                if not any((c or "").strip() for c in cells):
+                    continue
+                out["rows"] += 1
+                get = lambda f: cells[cols[f]] if cols[f] < len(cells) else ""          # noqa: E731
+                try:
+                    code = _code_text(get("code"))
+                    if code in seen:
+                        raise HospitalBillError("This code is on the list twice. Only the first is used.")
+                    seen.add(code)
+                    outcome, _ = _save(db, clinic, code, _name_text(get("name")), _applies(get("applies_to")), _price(get("price"), clinic), payer_id)
+                    out[outcome] += 1
+                except HospitalBillError as exc:
+                    out["problems"].append({"file": name, "line": line, "text": str(exc)})
+    except Exception:
+        db.rollback()
+        raise
+    if keep:
+        audit.log(db, cid, user_id, "tariff.import", "payer" if payer_id else None, payer_id,
+                  f"{out['new']} new, {out['changed']} changed, {len(out['problems'])} not read")
+        db.commit()
+    else:
+        db.rollback()
+    return out
+
+
+def export_csv(db, clinic, payer_id=None):
+    """The clinic's groups as a CSV in the same layout the import reads, so a list can be checked, edited and brought back."""
+    from .dataio import _safe_cell
+    from .money import plain
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["code", "name", "applies to", "price"])
+    for g in groups(db, clinic["id"], payer_id=payer_id):
+        fee = g["payer_fee_p"] if payer_id and g["payer_fee_p"] is not None else g["fee_p"]
+        w.writerow([_safe_cell(g["code"]), _safe_cell(g["name"]), g["applies_to"], plain(fee, clinic["currency"])])
+    return buf.getvalue()
+
+
+# ----------------------------------------------------------------------------------------------------------------- charging
+def _live(db, table, column, row_id):
+    return db.execute(f"""SELECT c.id FROM {table} c JOIN procedures p ON p.id = c.procedure_id
+                          WHERE c.{column} = ? AND p.status = 'done'""", (row_id,)).fetchone()
+
+
+def _charge(db, clinic, user_id, patient_id, code_id, day, dx):
+    cid = clinic["id"]
+    group = db.execute("SELECT * FROM procedure_codes WHERE id = ? AND clinic_id = ?", (code_id, cid)).fetchone()
+    periodlock.check(db, clinic, day, HospitalBillError)
+    pid = db.execute("""INSERT INTO procedures(clinic_id, patient_id, code_id, status, fee_p, planned_on, done_on, created_by)
+                        VALUES (?,?,?,'done',?,?,?,?)""", (cid, patient_id, code_id, group["fee_p"], day, day, user_id)).lastrowid
+    if dx:
+        try:
+            ghclaims.set_dx(db, clinic, user_id, pid, dx)
+        except ghclaims.ClaimFormError as exc:
+            raise HospitalBillError(str(exc))
+    return pid, group["fee_p"]
+
+
+def _group_for(db, cid, code_id, applies_to):
+    try:
+        code_id = int(code_id)
+    except (TypeError, ValueError):
+        raise HospitalBillError("Pick a tariff group.")
+    g = get_group(db, cid, code_id)
+    if not g:
+        raise HospitalBillError("Pick a tariff group from the list.")
+    if g["applies_to"] != applies_to:
+        raise HospitalBillError("That group does not apply to this kind of visit or case. Pick one from the list for it.")
+    return code_id
+
+
+def charge_visit(db, clinic, user_id, vid, code_id, dx=None):
+    """Charge a finished visit with one tariff group that applies to its type. Returns the id of the work it created."""
+    cid = clinic["id"]
+    _begin(db)
+    v = db.execute("SELECT * FROM visits WHERE id = ? AND clinic_id = ?", (vid, cid)).fetchone()
+    if not v:
+        raise HospitalBillError("That visit was not found.")
+    if v["status"] != "finished" or not v["ended_at"]:
+        raise HospitalBillError("Only a finished visit can be charged.")
+    code_id = _group_for(db, cid, code_id, v["visit_type"])
+    if _live(db, "visit_charges", "visit_id", v["id"]):
+        raise HospitalBillError("That visit is already charged.")
+    day = v["ended_at"][:10]
+    pid, amount = _charge(db, clinic, user_id, v["patient_id"], code_id, day, dx)
+    db.execute("INSERT INTO visit_charges(clinic_id, visit_id, procedure_id, code_id, amount_p, created_by) VALUES (?,?,?,?,?,?)",
+               (cid, v["id"], pid, code_id, amount, user_id))
+    audit.log(db, cid, user_id, "visit.charge", "visit", v["id"])
+    return pid
+
+
+def charge_case(db, clinic, user_id, case_id, code_id, dx=None):
+    """Charge a theatre case whose person has left the theatre, with one theatre group."""
+    cid = clinic["id"]
+    _begin(db)
+    c = db.execute("SELECT * FROM theatre_cases WHERE id = ? AND clinic_id = ?", (case_id, cid)).fetchone()
+    if not c:
+        raise HospitalBillError("That theatre case was not found.")
+    if c["status"] != "done" or not c["patient_out_at"]:
+        raise HospitalBillError("Charge a theatre case once the person has left the theatre.")
+    code_id = _group_for(db, cid, code_id, "theatre")
+    if _live(db, "theatre_case_charges", "case_id", c["id"]):
+        raise HospitalBillError("That theatre case is already charged.")
+    day = c["patient_out_at"][:10]
+    pid, amount = _charge(db, clinic, user_id, c["patient_id"], code_id, day, dx)
+    db.execute("INSERT INTO theatre_case_charges(clinic_id, case_id, procedure_id, code_id, amount_p, created_by) VALUES (?,?,?,?,?,?)",
+               (cid, c["id"], pid, code_id, amount, user_id))
+    audit.log(db, cid, user_id, "theatre.charge", "theatre_case", c["id"])
+    return pid
+
+
+TABLES = {"visit": ("visit_charges", "visit_id", "visit.charge_void", "visit"),
+          "case": ("theatre_case_charges", "case_id", "theatre.charge_void", "theatre_case")}
+
+
+def get_charge(db, cid, kind, charge_id):
+    if kind not in TABLES:
+        return None
+    table = TABLES[kind][0]
+    return db.execute(f"""SELECT c.*, p.status AS work_status, p.patient_id FROM {table} c JOIN procedures p ON p.id = c.procedure_id
+                          WHERE c.id = ? AND c.clinic_id = ?""", (charge_id, cid)).fetchone()
+
+
+def void_charge(db, clinic, user_id, kind, charge_id, reason):
+    cid = clinic["id"]
+    row = get_charge(db, cid, kind, charge_id)
+    if not row:
+        raise HospitalBillError("That charge was not found.")
+    reason = reason.strip() if isinstance(reason, str) else ""
+    if len(reason) < 3:
+        raise HospitalBillError("Say why the charge is being voided.")
+    if row["work_status"] != "done":
+        raise HospitalBillError("That charge is already voided.")
+    try:
+        treatment.void(db, cid, user_id, row["procedure_id"], reason)
+    except treatment.TreatmentError as exc:
+        raise HospitalBillError(str(exc))
+    table, column, action, object_type = TABLES[kind]
+    audit.log(db, cid, user_id, action, object_type, row[column])
+
+
+def set_payer_ref(db, clinic, user_id, vid, ref):
+    """The payer's attendance code for a visit (for example the NHIS code that shows the member attended). Blank clears it."""
+    cid = clinic["id"]
+    v = db.execute("SELECT id FROM visits WHERE id = ? AND clinic_id = ?", (vid, cid)).fetchone()
+    if not v:
+        raise HospitalBillError("That visit was not found.")
+    ref = re.sub(r"\s+", " ", ref.strip()) if isinstance(ref, str) else ""
+    if ref and not REF_RE.match(ref):
+        raise HospitalBillError("An attendance code is 3 to 40 letters, numbers, dashes, slashes or spaces.")
+    db.execute("UPDATE visits SET payer_ref = ?, updated_at = datetime('now') WHERE id = ?", (ref, vid))
+    audit.log(db, cid, user_id, "visit.payer_ref", "visit", vid, "set" if ref else "cleared")
+
+
+# ---------------------------------------------------------------------------------------------------------- what is left
+def for_patient(db, clinic, patient_id):
+    """Finished visits and theatre cases, each with its live charge if there is one, newest first, and every charge made."""
+    cid = clinic["id"]
+    visits = db.execute(
+        """SELECT v.id, v.visit_type, v.arrived_at, v.ended_at, v.payer_ref,
+                  (SELECT c.id FROM visit_charges c JOIN procedures p ON p.id = c.procedure_id WHERE c.visit_id = v.id AND p.status = 'done') AS charge_id
+           FROM visits v WHERE v.clinic_id = ? AND v.patient_id = ? AND v.status = 'finished' ORDER BY v.ended_at DESC, v.id DESC""",
+        (cid, patient_id)).fetchall()
+    cases = db.execute(
+        """SELECT t.id, t.procedure_name, t.patient_out_at, th.name AS theatre,
+                  (SELECT c.id FROM theatre_case_charges c JOIN procedures p ON p.id = c.procedure_id WHERE c.case_id = t.id AND p.status = 'done') AS charge_id
+           FROM theatre_cases t JOIN theatres th ON th.id = t.theatre_id
+           WHERE t.clinic_id = ? AND t.patient_id = ? AND t.status = 'done' ORDER BY t.patient_out_at DESC, t.id DESC""",
+        (cid, patient_id)).fetchall()
+    made = db.execute(
+        """SELECT 'visit' AS kind, c.id, c.amount_p, c.created_at, pc.code, pc.name, p.status AS work_status, p.done_on, p.dx_code
+           FROM visit_charges c JOIN procedures p ON p.id = c.procedure_id JOIN procedure_codes pc ON pc.id = c.code_id
+           WHERE c.clinic_id = ? AND p.patient_id = ?
+           UNION ALL
+           SELECT 'case' AS kind, c.id, c.amount_p, c.created_at, pc.code, pc.name, p.status AS work_status, p.done_on, p.dx_code
+           FROM theatre_case_charges c JOIN procedures p ON p.id = c.procedure_id JOIN procedure_codes pc ON pc.id = c.code_id
+           WHERE c.clinic_id = ? AND p.patient_id = ?
+           ORDER BY 4 DESC, 2 DESC""", (cid, patient_id, cid, patient_id)).fetchall()
+    return {"visits": visits, "cases": cases, "made": made}
+
+
+def unbilled(db, clinic, limit=500):
+    """Across the clinic: finished visits, finished theatre cases and finished bed stays with no live charge, oldest first."""
+    cid = clinic["id"]
+    visits = db.execute(
+        """SELECT v.id, v.patient_id, v.visit_type, v.ended_at, pa.first_name, pa.last_name FROM visits v JOIN patients pa ON pa.id = v.patient_id
+           WHERE v.clinic_id = ? AND v.status = 'finished' AND NOT EXISTS (
+             SELECT 1 FROM visit_charges c JOIN procedures p ON p.id = c.procedure_id WHERE c.visit_id = v.id AND p.status = 'done')
+           ORDER BY v.ended_at, v.id LIMIT ?""", (cid, limit)).fetchall()
+    cases = db.execute(
+        """SELECT t.id, t.patient_id, t.patient_out_at, pa.first_name, pa.last_name FROM theatre_cases t JOIN patients pa ON pa.id = t.patient_id
+           WHERE t.clinic_id = ? AND t.status = 'done' AND NOT EXISTS (
+             SELECT 1 FROM theatre_case_charges c JOIN procedures p ON p.id = c.procedure_id WHERE c.case_id = t.id AND p.status = 'done')
+           ORDER BY t.patient_out_at, t.id LIMIT ?""", (cid, limit)).fetchall()
+    stays = db.execute(
+        """SELECT s.id, v.patient_id, s.ended_at, pa.first_name, pa.last_name FROM bed_stays s JOIN visits v ON v.id = s.visit_id
+           JOIN patients pa ON pa.id = v.patient_id
+           WHERE s.clinic_id = ? AND s.ended_at IS NOT NULL AND NOT EXISTS (
+             SELECT 1 FROM bed_stay_charges c JOIN procedures p ON p.id = c.procedure_id WHERE c.bed_stay_id = s.id AND p.status = 'done')
+           ORDER BY s.ended_at, s.id LIMIT ?""", (cid, limit)).fetchall()
+    return {"visits": visits, "cases": cases, "stays": stays}

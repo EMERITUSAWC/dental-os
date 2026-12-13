@@ -5,8 +5,15 @@ and is flagged Low or High when it falls outside them, and the limits in force a
 A different person must check the result before it is final. A manager can correct a result, and every correction keeps the value it replaced.
 A manager can cancel a test after the specimen is taken, which voids the charge. The money goes through the ordinary account, so a closed
 accounting period refuses a charge dated inside it. Audit entries say what happened and never carry words typed by anyone.
-Outside lab results arrive separately through the HL7 inbox (0.78); this module is for tests the clinic runs itself."""
+Outside lab results arrive separately through the HL7 inbox (0.78); this module is for tests the clinic runs itself.
+
+0.95: a test can have reference ranges by sex and age (services/labpanels.py keeps them). When a result is entered, the most fitting range for
+the person is used: one for their sex before one for anyone, and the narrowest age band that holds their age. A person with no date of birth
+only gets ranges that cover every age. With no range that fits, the test's own limits are used. A test can also have critical limits, the
+values that need someone told at once. A result beyond them is marked critical and raises an alert that stays open until a clinician records
+who was told. The limits used are copied onto the order, so a later change never moves an old flag or alert."""
 import re
+from datetime import date
 from decimal import Decimal
 
 from . import audit, money, periodlock, treatment
@@ -41,6 +48,50 @@ def _number(text):
     """The number typed as a Decimal, or None when it is not a plain number (no commas, no exponents, no NaN)."""
     text = text.strip() if isinstance(text, str) else ""
     return Decimal(text) if _NUMBER.fullmatch(text) else None
+
+
+def beyond(crit_low, crit_high, value):
+    """True when a number is at or beyond a critical limit. A value that is not a number is never critical."""
+    number = _number(value)
+    if number is None:
+        return False
+    return (crit_low is not None and number <= Decimal(crit_low)) or (crit_high is not None and number >= Decimal(crit_high))
+
+
+def _age(dob, today):
+    try:
+        born = date.fromisoformat((dob or "")[:10])
+    except ValueError:
+        return None
+    if born > today:
+        return None
+    return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+
+
+def limits_for(db, cid, test, patient, today):
+    """(low, high, range id) for this person: the most fitting range of the test, or the test's own limits (range id None)."""
+    sex = {"male": "male", "female": "female"}.get((patient["gender"] or "").strip().lower())
+    age = _age(patient["dob"], today)
+    best = None
+    for r in db.execute("SELECT * FROM lab_test_ranges WHERE clinic_id = ? AND test_id = ?", (cid, test["id"])):
+        if r["sex"] != "any" and r["sex"] != sex:
+            continue
+        if age is None:
+            if r["age_from"] != 0 or r["age_to"] is not None:
+                continue
+        elif age < r["age_from"] or (r["age_to"] is not None and age >= r["age_to"]):
+            continue
+        width = (r["age_to"] if r["age_to"] is not None else 1000) - r["age_from"]
+        key = (0 if r["sex"] != "any" else 1, width, r["id"])
+        if best is None or key < best[0]:
+            best = (key, r)
+    if best:
+        return best[1]["ref_low"], best[1]["ref_high"], best[1]["id"]
+    return test["ref_low"], test["ref_high"], None
+
+
+def _alert(db, cid, order, value):
+    db.execute("INSERT INTO lab_alerts(clinic_id, order_id, patient_id, value) VALUES (?,?,?,?)", (cid, order["id"], order["patient_id"], value))
 
 
 def flag(low, high, value):
@@ -78,8 +129,11 @@ def _limit(text):
     return text
 
 
-def save_test(db, clinic, user_id, test_id, code, name, specimen, unit, low, high, price_text, active=True):
-    """Add a test (test_id None) or change one. Returns its id."""
+CRITICAL_MESSAGE = "Critical limits must be numbers, the low one at or below the low reference limit and the high one at or above the high one."
+
+
+def save_test(db, clinic, user_id, test_id, code, name, specimen, unit, low, high, price_text, active=True, crit_low=None, crit_high=None):
+    """Add a test (test_id None) or change one. Returns its id. 0.95: optional critical limits."""
     cid = clinic["id"]
     code = (code or "").strip().upper()
     if not code or len(code) > 20:
@@ -96,6 +150,14 @@ def save_test(db, clinic, user_id, test_id, code, name, specimen, unit, low, hig
     if low is not None and high is not None and Decimal(low) > Decimal(high):
         raise LabError(LIMITS_MESSAGE)
     try:
+        crit_low, crit_high = _limit(crit_low), _limit(crit_high)
+    except LabError:
+        raise LabError(CRITICAL_MESSAGE)
+    if (crit_low is not None and ((low is not None and Decimal(crit_low) > Decimal(low)) or (high is not None and Decimal(crit_low) >= Decimal(high)))) \
+            or (crit_high is not None and ((high is not None and Decimal(crit_high) < Decimal(high)) or (low is not None and Decimal(crit_high) <= Decimal(low)))) \
+            or (crit_low is not None and crit_high is not None and Decimal(crit_low) >= Decimal(crit_high)):
+        raise LabError(CRITICAL_MESSAGE)
+    try:
         price = money.parse_money(price_text, clinic["currency"], allow_zero=True)
     except ValueError as exc:
         raise LabError(str(exc))
@@ -106,11 +168,13 @@ def save_test(db, clinic, user_id, test_id, code, name, specimen, unit, low, hig
         raise LabError("That code is already used.")
     if test_id is None:
         test_id = db.execute(
-            """INSERT INTO lab_tests(clinic_id, code, name, specimen, unit, ref_low, ref_high, price_p, active) VALUES (?,?,?,?,?,?,?,?,?)""",
-            (cid, code, name, specimen, unit, low, high, price, 1 if active else 0)).lastrowid
+            """INSERT INTO lab_tests(clinic_id, code, name, specimen, unit, ref_low, ref_high, price_p, active, crit_low, crit_high)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (cid, code, name, specimen, unit, low, high, price, 1 if active else 0, crit_low, crit_high)).lastrowid
     else:
-        db.execute("""UPDATE lab_tests SET code = ?, name = ?, specimen = ?, unit = ?, ref_low = ?, ref_high = ?, price_p = ?, active = ?
-                      WHERE id = ? AND clinic_id = ?""", (code, name, specimen, unit, low, high, price, 1 if active else 0, test_id, cid))
+        db.execute("""UPDATE lab_tests SET code = ?, name = ?, specimen = ?, unit = ?, ref_low = ?, ref_high = ?, price_p = ?, active = ?,
+                      crit_low = ?, crit_high = ? WHERE id = ? AND clinic_id = ?""",
+                   (code, name, specimen, unit, low, high, price, 1 if active else 0, crit_low, crit_high, test_id, cid))
     audit.log(db, cid, user_id, "lab.test.save", "lab_test", test_id)
     return test_id
 
@@ -195,11 +259,19 @@ def enter(db, clinic, user, order_id, value):
     if row["status"] != "collected":
         raise LabError("The specimen must be collected before a result is entered.")
     test = get_test(db, cid, row["test_id"])
-    value, fl = _value(value, test["ref_low"], test["ref_high"])
+    person = db.execute("SELECT gender, dob FROM patients WHERE id = ?", (row["patient_id"],)).fetchone()
+    low, high, range_id = limits_for(db, cid, test, person, _today(clinic))
+    value, fl = _value(value, low, high)
+    critical = beyond(test["crit_low"], test["crit_high"], value)
     db.execute("""UPDATE lab_orders SET status = 'resulted', result_value = ?, flag = ?, ref_low = ?, ref_high = ?, result_unit = ?,
-                  result_by = ?, result_at = datetime('now') WHERE id = ? AND clinic_id = ?""",
-               (value, fl, test["ref_low"], test["ref_high"], test["unit"], user["id"], row["id"], cid))
+                  result_by = ?, result_at = datetime('now'), range_id = ?, crit_low = ?, crit_high = ?, critical = ?
+                  WHERE id = ? AND clinic_id = ?""",
+               (value, fl, low, high, test["unit"], user["id"], range_id, test["crit_low"], test["crit_high"], 1 if critical else 0, row["id"], cid))
+    if critical:
+        _alert(db, cid, row, value)
     audit.log(db, cid, user["id"], "lab.result", "patient", row["patient_id"])
+    if critical:
+        audit.log(db, cid, user["id"], "lab.critical", "patient", row["patient_id"])
 
 
 def verify(db, clinic, user, order_id):
@@ -233,8 +305,13 @@ def correct(db, clinic, user, order_id, value, reason):
     value, fl = _value(value, row["ref_low"], row["ref_high"])
     db.execute("""INSERT INTO lab_result_changes(clinic_id, order_id, old_value, old_flag, new_value, new_flag, reason, changed_by)
                   VALUES (?,?,?,?,?,?,?,?)""", (cid, row["id"], row["result_value"], row["flag"], value, fl, reason, user["id"]))
-    db.execute("UPDATE lab_orders SET result_value = ?, flag = ? WHERE id = ? AND clinic_id = ?", (value, fl, row["id"], cid))
+    critical = beyond(row["crit_low"], row["crit_high"], value)
+    db.execute("UPDATE lab_orders SET result_value = ?, flag = ?, critical = ? WHERE id = ? AND clinic_id = ?",
+               (value, fl, 1 if critical else 0, row["id"], cid))
     audit.log(db, cid, user["id"], "lab.correct", "patient", row["patient_id"])
+    if critical and value != row["result_value"]:
+        _alert(db, cid, row, value)
+        audit.log(db, cid, user["id"], "lab.critical", "patient", row["patient_id"])
 
 
 def cancel(db, clinic, user, order_id, reason=""):
