@@ -22,6 +22,8 @@
   <td>{{ _(status_words[r.status]) }}{% if r.status == 'booked' %}<br><span class="small nw">{{ r.planned_for }}</span>{% endif %}
     {% if r.status == 'closed' %}<br><span class="small">{{ _(outcomes[r.outcome]) }}</span>{% elif r.status == 'declined' %}<br><span class="small">{{ _(decline_reasons[r.end_reason]) }}</span>{% elif r.status == 'cancelled' %}<br><span class="small">{{ _(cancel_reasons[r.end_reason]) }}</span>{% endif %}</td>
   <td class="nw">{% if r.status in ('waiting', 'accepted', 'booked', 'closed') %}{{ r.days }}{% if r.over %} <span class="pill bad">{{ _("Past target") }}</span>{% endif %}{% endif %}</td>
-  <td>{{ actions(r, url_for('specialty.patient', pid=p.id)) }}</td></tr>{% endfor %}
+  <td>{{ actions(r, url_for('specialty.patient', pid=p.id)) }}
+    <p class="small">{% if r.referral_letter_id %}<a href="{{ url_for('care.letter_print', lid=r.referral_letter_id) }}">{{ _("Referral letter") }}</a>{% elif r.status not in ('declined', 'cancelled') %}<a href="{{ url_for('specialty.letter', rid=r.id, kind='referral') }}">{{ _("Write the referral letter") }}</a>{% endif %}
+    {% if r.outcome_letter_id %} · <a href="{{ url_for('care.letter_print', lid=r.outcome_letter_id) }}">{{ _("Letter back to the referrer") }}</a>{% elif r.status == 'closed' %} · <a href="{{ url_for('specialty.letter', rid=r.id, kind='outcome') }}">{{ _("Write the letter back") }}</a>{% endif %}</p></td></tr>{% endfor %}
 </table></div>{% else %}<p class="muted">{{ _("No referrals yet.") }}</p>{% endif %}</section>
 {% endblock %}

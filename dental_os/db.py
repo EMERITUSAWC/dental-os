@@ -78,6 +78,8 @@ COLUMN_UPGRADES = [
     ("lab_orders", "critical", "INTEGER NOT NULL DEFAULT 0"),
     ("clinic_referrals", "session_id", "INTEGER"),                       # 0.97: the clinic session and slot a referral is booked into
     ("clinic_referrals", "slot_time", "TEXT"),
+    ("clinic_referrals", "referral_letter_id", "INTEGER"),               # 0.98: the referral letter and the letter back, once written
+    ("clinic_referrals", "outcome_letter_id", "INTEGER"),
     ("visits", "payer_ref", "TEXT NOT NULL DEFAULT ''"),                 # 0.94: the payer's attendance code
     ("migration_runs", "file_sha256", "TEXT"),                           # 0.91: the uploaded file's fingerprint
     ("migration_runs", "file_bytes", "INTEGER"),

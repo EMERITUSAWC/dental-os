@@ -58,7 +58,7 @@ def _providers():
 
 def _words():
     return {"specialties": S.SPECIALTIES, "priorities": S.PRIORITIES, "status_words": S.STATUS_WORDS, "decline_reasons": S.DECLINE_REASONS,
-            "cancel_reasons": S.CANCEL_REASONS, "outcomes": S.OUTCOMES, "session_reasons": S.SESSION_CANCEL_REASONS, "weekdays": S.WEEKDAYS}
+            "cancel_reasons": S.CANCEL_REASONS, "outcomes": S.OUTCOMES, "session_reasons": S.SESSION_CANCEL_REASONS, "weekdays": S.WEEKDAYS, "letter_kinds": S.LETTER_KINDS}
 
 
 def _free(rows):
@@ -205,3 +205,29 @@ def cancel_session(sid):
         abort(404)
     return _do(lambda: S.cancel_session(get_db(), g.clinic, g.user, sid, request.form.get("why")),
                "The session is cancelled. The people booked in it are marked to book again.", url_for("specialty.sessions", clinic=s["specialty_clinic_id"]))
+
+
+@bp.route("/specialty/<int:rid>/letter/<kind>", methods=["GET", "POST"])
+@clinical_required
+def letter(rid, kind):
+    """0.98: write the referral letter or the letter back to the referrer, starting from a draft filled from the record."""
+    row = _referral(rid)
+    db = get_db()
+    back = url_for("specialty.patient", pid=row["patient_id"])
+    try:
+        draft = S.draft_letter(db, g.clinic, rid, kind)
+    except S.SpecialtyError as exc:
+        flash(str(exc), "error")
+        return redirect(back)
+    if request.method == "POST":
+        try:
+            lid = S.save_letter(db, g.clinic, g.user, rid, kind, request.form.get("body"), request.form.get("provider_id", type=int) or None)
+            db.commit()
+            flash("Letter saved. Print it from here.", "ok")
+            return redirect(url_for("care.letter_print", lid=lid))
+        except S.SpecialtyError as exc:
+            db.rollback()
+            flash(str(exc), "error")
+            draft["body"] = request.form.get("body") or ""
+    return render_template("specialty_letter.html", p=_patient(row["patient_id"]), r=row, kind=kind, draft=draft, providers=_providers(),
+                           back=back, **_words())

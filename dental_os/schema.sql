@@ -3396,6 +3396,8 @@ CREATE TABLE IF NOT EXISTS clinic_referrals (
   visit_id INTEGER REFERENCES visits(id),                -- the planned outpatient visit, once booked
   session_id INTEGER,                                    -- 0.97: the clinic session the visit was booked into, if any
   slot_time TEXT,                                        -- 0.97: and its slot, HH:MM
+  referral_letter_id INTEGER REFERENCES letters(id),     -- 0.98: the referral letter, once written
+  outcome_letter_id INTEGER REFERENCES letters(id),      -- 0.98: the letter back to the referrer, once written
   booked_at TEXT,
   bookings INTEGER NOT NULL DEFAULT 0,
   outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','follow_up','discharged','admitted','referred_on')),

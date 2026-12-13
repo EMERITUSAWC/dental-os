@@ -495,3 +495,66 @@ def cancel_session(db, clinic, user, session_id, why, now=None):
     db.execute("UPDATE specialty_sessions SET status = 'cancelled', cancel_reason = ? WHERE id = ? AND clinic_id = ?", (why, s["id"], cid))
     audit.log(db, cid, user["id"], "specialty.session.cancel", "specialty_clinic", s["specialty_clinic_id"], f"{why}, {len(held)} visits cancelled")
     return len(held)
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ letters (0.98)
+# Two letters go with a referral, both kept in the person's letters (services/letters.py) with the words as printed:
+#   referral  to the clinic, from the referrer: who the person is, the priority and the reason. Written any time before it is closed.
+#   outcome   back to the referrer once the person was seen: when, the outcome, and the clinic's findings and advice.
+# The wording starts from a draft filled from the record; the clinician can change any word before saving. Each letter is written once
+# per referral; the saved letter can be printed again from the person's letters.
+LETTER_KINDS = {"referral": "Referral letter", "outcome": "Letter back to the referrer"}
+
+
+def _person_line(p):
+    dob = f", born {p['dob']}" if p["dob"] else ""
+    return f"{p['first_name']} {p['last_name']}{dob}"
+
+
+def draft_letter(db, clinic, ref_id, kind):
+    """The title, addressee and starting words of a letter for a referral. Refuses a letter that does not fit the referral's state."""
+    cid = clinic["id"]
+    row = _load(db, cid, ref_id)
+    if kind not in LETTER_KINDS:
+        raise SpecialtyError("Pick which letter to write.")
+    p = P.get(db, cid, row["patient_id"])
+    sc = get_clinic(db, cid, row["specialty_clinic_id"])
+    by = db.execute("SELECT display_name FROM users WHERE id = ?", (row["referred_by"],)).fetchone() if row["referred_by"] else None
+    referrer = by["display_name"] if by else ""
+    if kind == "referral":
+        if row["status"] in ("declined", "cancelled"):
+            raise SpecialtyError("A declined or cancelled referral needs no referral letter.")
+        if row["referral_letter_id"]:
+            raise SpecialtyError("The referral letter is already written. Print it from the person's letters.")
+        body = (f"Dear colleague\n\nPlease see {_person_line(p)}, referred to the {sc['name']} on {row['referred_at'][:10]} "
+                f"as {PRIORITIES[row['priority']].lower()}.\n\nReason for the referral: {row['reason']}\n\n"
+                f"Relevant history and findings: \n\nYours sincerely\n\n{referrer}")
+        return {"title": f"Referral to {sc['name']}", "addressee": sc["name"], "body": body}
+    if row["status"] != "closed":
+        raise SpecialtyError("The letter back is written once the person has been seen and the outcome recorded.")
+    if row["outcome_letter_id"]:
+        raise SpecialtyError("The letter back is already written. Print it from the person's letters.")
+    body = (f"Dear {referrer or 'colleague'}\n\nThank you for referring {_person_line(p)}, who was seen in the {sc['name']} on "
+            f"{row['seen_at'][:10]}.\n\nOutcome: {OUTCOMES[row['outcome']]}.\n\nFindings and advice: \n\nYours sincerely\n\n")
+    return {"title": f"{sc['name']}: outcome", "addressee": referrer, "body": body}
+
+
+def save_letter(db, clinic, user, ref_id, kind, body, provider_id=None):
+    """Save the letter with the words as written, link it to the referral, and return the letter's id."""
+    from . import letters as L
+    cid = clinic["id"]
+    if user["role"] not in ("dentist", "manager", "assistant"):
+        raise SpecialtyError("Only clinical staff can write these letters.")
+    d = draft_letter(db, clinic, ref_id, kind)
+    row = _load(db, cid, ref_id)
+    body = body.strip() if isinstance(body, str) else ""
+    if len(body) < 20:
+        raise SpecialtyError("Write the letter before saving it.")
+    try:
+        lid = L.save_letter(db, clinic, user["id"], row["patient_id"], d["title"], body, d["addressee"], provider_id=provider_id)
+    except L.LetterError as exc:
+        raise SpecialtyError(str(exc))
+    column = "referral_letter_id" if kind == "referral" else "outcome_letter_id"
+    db.execute(f"UPDATE clinic_referrals SET {column} = ? WHERE id = ? AND clinic_id = ?", (lid, row["id"], cid))
+    audit.log(db, cid, user["id"], "specialty.letter", "patient", row["patient_id"], kind)
+    return lid
