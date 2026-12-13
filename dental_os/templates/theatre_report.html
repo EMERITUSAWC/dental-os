@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Theatre report") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Theatre report") }}</h1>
+<p class="muted small">{{ _("Every case planned from the first day to the last day, both included. A late start is an operation that began more than 15 minutes after its planned time. An overrun is an operation that took longer than planned.") }}</p>
+<form method="get" action="{{ url_for('theatre.report') }}" class="row inline-form">
+  <label>{{ _("From") }} <input type="date" name="start" value="{{ start }}"></label>
+  <label>{{ _("To") }} <input type="date" name="end" value="{{ end }}"></label>
+  <button class="primary" type="submit">{{ _("Show") }}</button> <a href="{{ url_for('theatre.day') }}">{{ _("Back to the theatre list") }}</a></form>
+{% macro num(v, unit='') %}{% if v is none %}<span class="muted">-</span>{% else %}{{ '%g' % v }}{{ unit }}{% endif %}{% endmacro %}
+{% if r %}
+<section class="card"><h2>{{ _("Cases") }}: {{ r.booked }}</h2>
+  <table><tr><td>{{ _("Done") }}</td><td>{{ r.done }}</td></tr>
+    <tr><td>{{ _("Cancelled") }}</td><td>{{ r.cancelled }} ({{ num(r.cancelled_pct, '%') }})</td></tr>
+    <tr><td>{{ _("Still open") }}</td><td>{{ r.open }}</td></tr></table>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Why cases were cancelled") }}</th><th>{{ _("Cases") }}</th></tr>
+    {% for k, n in r.cancel_reasons.items() %}{% if n %}<tr><td>{{ _(cancel_reasons[k]) }}</td><td>{{ n }}</td></tr>{% endif %}{% endfor %}</table></div>
+  <div class="tbl-wrap"><table><tr><th>{{ _("How urgent") }}</th><th>{{ _("Cases") }}</th></tr>
+    {% for k, n in r.by_priority.items() %}<tr><td>{{ _(priorities[k]) }}</td><td>{{ n }}</td></tr>{% endfor %}</table></div>
+</section>
+<section class="card"><h2>{{ _("Time in theatre") }}</h2>
+  <table><tr><td>{{ _("Late starts") }}</td><td>{{ r.late_starts }}</td></tr>
+    <tr><td>{{ _("Started on time") }}</td><td>{{ num(r.on_time_pct, '%') }}</td></tr>
+    <tr><td>{{ _("Overruns") }}</td><td>{{ r.overruns }} ({{ num(r.overrun_pct, '%') }})</td></tr>
+    <tr><td>{{ _("Operating time (min)") }}</td><td>{{ r.operating_minutes }}</td></tr>
+    <tr><td>{{ _("Planned time of the same cases (min)") }}</td><td>{{ r.planned_minutes }}</td></tr>
+    <tr><td>{{ _("Average operation (min)") }}</td><td>{{ num(r.average_minutes) }}</td></tr></table>
+</section>
+{% if r.by_theatre %}<section class="card"><h2>{{ _("By theatre") }}</h2>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Theatre") }}</th><th>{{ _("Cases") }}</th><th>{{ _("Done") }}</th><th>{{ _("Operating time (min)") }}</th></tr>
+    {% for t in r.by_theatre %}<tr><td>{{ t.name }}</td><td>{{ t.booked }}</td><td>{{ t.done }}</td><td>{{ t.operating_minutes }}</td></tr>{% endfor %}</table></div></section>{% endif %}
+{% endif %}
+{% endblock %}

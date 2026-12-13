@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Set up theatres") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Set up theatres") }}</h1>
+<p class="muted small">{{ _("A theatre name is used once in the clinic. A theatre can be taken out of use only when it has no case that is still to be done.") }} <a href="{{ url_for('theatre.day') }}">{{ _("Back to the theatre list") }}</a></p>
+<form method="post" action="{{ url_for('theatre.add') }}" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <h2>{{ _("Add a theatre") }}</h2>
+  <label for="nt-name">{{ _("Theatre name") }}</label><input id="nt-name" name="name" maxlength="60" required>
+  <p><button class="primary" type="submit">{{ _("Add the theatre") }}</button></p>
+</form>
+{% for t in rows %}
+<section class="card"><h2>{{ t.name }}{% if not t.active %} <span class="muted small">({{ _("out of use") }})</span>{% endif %}</h2>
+  <form method="post" action="{{ url_for('theatre.rename', tid=t.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input name="name" value="{{ t.name }}" maxlength="60" aria-label="{{ _('Name of theatre %(n)s', n=t.name) }}"><button type="submit">{{ _("Save") }}</button></form>
+  <form method="post" action="{{ url_for('theatre.active', tid=t.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="active" value="{{ 0 if t.active else 1 }}"><button type="submit">{{ _("Take the theatre out of use") if t.active else _("Put the theatre back in use") }}</button></form>
+</section>
+{% endfor %}
+{% endblock %}

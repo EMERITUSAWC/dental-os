@@ -3137,3 +3137,62 @@ CREATE TABLE IF NOT EXISTS ed_triage_changes (
   CHECK (from_level != to_level)
 );
 CREATE INDEX IF NOT EXISTS idx_ed_triage_changes_visit ON ed_triage_changes(visit_id, id);
+
+-- 0.87 theatre: the clinic's operating theatres, and cases booked into them
+CREATE TABLE IF NOT EXISTS theatres (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  name TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, name)
+);
+CREATE TABLE IF NOT EXISTS theatre_cases (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  theatre_id INTEGER NOT NULL REFERENCES theatres(id),
+  visit_id INTEGER REFERENCES visits(id),
+  procedure_name TEXT NOT NULL CHECK (procedure_name != ''),
+  priority TEXT NOT NULL CHECK (priority IN ('elective','urgent','emergency')),
+  surgeon_provider_id INTEGER NOT NULL REFERENCES providers(id),
+  anaesthetist_provider_id INTEGER REFERENCES providers(id),
+  planned_start TEXT NOT NULL,
+  planned_minutes INTEGER NOT NULL CHECK (planned_minutes BETWEEN 5 AND 720),
+  planned_end TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'booked' CHECK (status IN ('booked','in_theatre','operating','finished','done','cancelled')),
+  patient_in_at TEXT,
+  signed_in_at TEXT,
+  signed_in_by INTEGER REFERENCES users(id),
+  time_out_at TEXT,
+  time_out_by INTEGER REFERENCES users(id),
+  started_at TEXT,
+  ended_at TEXT,
+  signed_out_at TEXT,
+  signed_out_by INTEGER REFERENCES users(id),
+  patient_out_at TEXT,
+  cancel_reason TEXT NOT NULL DEFAULT '' CHECK (cancel_reason IN ('','unwell','did_not_come','no_bed','theatre_unavailable','surgeon_unavailable','other')),
+  cancelled_at TEXT,
+  cancelled_by INTEGER REFERENCES users(id),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (planned_end > planned_start),
+  CHECK ((status = 'cancelled' AND cancel_reason != '' AND cancelled_at IS NOT NULL) OR (status != 'cancelled' AND cancel_reason = '' AND cancelled_at IS NULL)),
+  CHECK ((status = 'booked' AND patient_in_at IS NULL)
+      OR (status = 'in_theatre' AND patient_in_at IS NOT NULL AND started_at IS NULL)
+      OR (status = 'operating' AND started_at IS NOT NULL AND ended_at IS NULL)
+      OR (status = 'finished' AND ended_at IS NOT NULL AND patient_out_at IS NULL)
+      OR (status = 'done' AND patient_out_at IS NOT NULL)
+      OR (status = 'cancelled' AND started_at IS NULL)),
+  CHECK (signed_in_at IS NULL OR patient_in_at IS NOT NULL),
+  CHECK (time_out_at IS NULL OR signed_in_at IS NOT NULL),
+  CHECK (started_at IS NULL OR time_out_at IS NOT NULL),
+  CHECK (ended_at IS NULL OR started_at IS NOT NULL),
+  CHECK (signed_out_at IS NULL OR ended_at IS NOT NULL),
+  CHECK (patient_out_at IS NULL OR signed_out_at IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_case_in_a_theatre_at_once ON theatre_cases(theatre_id) WHERE status IN ('in_theatre','operating','finished');
+CREATE UNIQUE INDEX IF NOT EXISTS one_theatre_for_a_person_at_once ON theatre_cases(patient_id) WHERE status IN ('in_theatre','operating','finished');
+CREATE INDEX IF NOT EXISTS idx_theatre_cases_day ON theatre_cases(clinic_id, planned_start);
+CREATE INDEX IF NOT EXISTS idx_theatre_cases_patient ON theatre_cases(clinic_id, patient_id);

@@ -128,6 +128,10 @@ def merge(db, clinic, user_id, keep_id, dup_id, confirm):
         raise MergeError("Both records must be active to merge them.")
     if not confirm:
         raise MergeError("Tick that you have checked these are the same person. A merge cannot be undone.")
+    if db.execute("""SELECT 1 FROM theatre_cases a JOIN theatre_cases b ON b.clinic_id = a.clinic_id
+                     WHERE a.clinic_id = ? AND a.patient_id = ? AND b.patient_id = ?
+                       AND a.status IN ('in_theatre','operating','finished') AND b.status IN ('in_theatre','operating','finished')""", (cid, keep_id, dup_id)).fetchone():
+        raise MergeError("Both records have a case in theatre now. Wait until the cases are done, then merge.")      # a person is in one theatre at a time
     moved, left = {}, []
     for t in TABLES:
         where = "patient_id = ? AND clinic_id = ?" if _has_clinic(t) else "patient_id = ?"

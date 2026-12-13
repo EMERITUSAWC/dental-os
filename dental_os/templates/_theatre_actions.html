@@ -1,0 +1,21 @@
+{# What can be done to one theatre case, as small forms. c is a case row, back is where to return to afterwards. #}
+{% macro actions(c, back, theatres, step_words, cancel_reasons, next_step) %}
+{% set ns = next_step(c) %}
+{% if ns %}
+<form method="post" action="{{ url_for('theatre.step', cid=c.id, slug=ns|replace('_', '-') if ns != 'patient_out' else 'out') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <label class="small">{{ _("Time (blank for now)") }} <input type="datetime-local" name="at" aria-label="{{ _('Time of the step for case %(n)s', n=c.id) }}"></label>
+  <button class="primary" type="submit">{{ _(step_words[ns]) }}</button></form>
+{% endif %}
+{% if c.status == 'booked' %}
+<form method="post" action="{{ url_for('theatre.move', cid=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <select name="theatre_id" aria-label="{{ _('Theatre for case %(n)s', n=c.id) }}">{% for t in theatres %}<option value="{{ t.id }}"{% if t.id == c.theatre_id %} selected{% endif %}>{{ t.name }}</option>{% endfor %}</select>
+  <input type="datetime-local" name="start" value="{{ c.planned_start|replace(' ', 'T') }}" required aria-label="{{ _('New start for case %(n)s', n=c.id) }}">
+  <input name="minutes" value="{{ c.planned_minutes }}" inputmode="numeric" size="4" aria-label="{{ _('New length in minutes for case %(n)s', n=c.id) }}">
+  <button type="submit">{{ _("Move the case") }}</button></form>
+{% endif %}
+{% if c.status in ('booked', 'in_theatre') %}
+<form method="post" action="{{ url_for('theatre.cancel', cid=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <select name="reason" aria-label="{{ _('Why case %(n)s is cancelled', n=c.id) }}" required><option value="">{{ _("Why") }}</option>{% for k, label in cancel_reasons.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+  <button type="submit">{{ _("Cancel the case") }}</button></form>
+{% endif %}
+{% endmacro %}

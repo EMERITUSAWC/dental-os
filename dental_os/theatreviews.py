@@ -1,0 +1,169 @@
+"""Theatre screens (version 0.87): the day list of operating theatres and their cases, one person's theatre page where a case is booked, the report,
+and the set-up of theatres (managers). Clinical staff only (not front desk). Each case moves through its seven steps with one button at a time."""
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+
+from .auth import clinical_required, manager_required
+from .db import get_db
+from .safeurl import local_path
+from .services import patients as P, theatre as T
+from .services.timeutil import now_local
+
+bp = Blueprint("theatre", __name__)
+
+SLUGS = {"bring-in": "bring_in", "sign-in": "sign_in", "time-out": "time_out", "start": "start", "end": "end", "sign-out": "sign_out", "out": "patient_out"}
+STEP_DONE = {"bring_in": "The person is in the theatre.", "sign_in": "The sign in check is recorded.", "time_out": "The time out check is recorded.",
+             "start": "The operation is started.", "end": "The operation is ended.", "sign_out": "The sign out check is recorded.",
+             "patient_out": "The person has left the theatre."}
+
+
+def _do(work, done, back):
+    """Run one change. A refused change shows its reason and stores nothing."""
+    db = get_db()
+    try:
+        work()
+        db.commit()
+        flash(done, "ok")
+    except T.TheatreError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(back)
+
+
+def _whole(text, blank=None):
+    """The number typed, -1 when it is not a plain whole number (so the service refuses it), or `blank` when nothing was typed."""
+    text = (text or "").strip()
+    if not text:
+        return blank
+    return int(text) if text.isascii() and text.isdigit() and len(text) < 10 else -1
+
+
+def _patient(pid):
+    p = P.get(get_db(), g.clinic["id"], pid)
+    if not p:
+        abort(404)
+    return p
+
+
+def _case(cid):
+    row = T.get(get_db(), g.clinic["id"], cid)
+    if not row:
+        abort(404)
+    return row
+
+
+def _theatre(tid):
+    row = T.get_theatre(get_db(), g.clinic["id"], tid)
+    if not row:
+        abort(404)
+    return row
+
+
+def _providers():
+    return get_db().execute("SELECT id, name FROM providers WHERE clinic_id = ? AND active = 1 ORDER BY name", (g.clinic["id"],)).fetchall()
+
+
+def _back(default):
+    return local_path(request.form.get("back")) or default
+
+
+def _words():
+    return {"priorities": T.PRIORITIES, "cancel_reasons": T.CANCEL_REASONS, "status_words": T.STATUS_WORDS, "step_words": T.STEP_WORDS, "next_step": T.next_step}
+
+
+@bp.get("/theatre")
+@clinical_required
+def day():
+    db = get_db()
+    try:
+        d = T.day(db, g.clinic, request.args.get("date") or None)
+    except T.TheatreError as exc:
+        flash(str(exc), "error")
+        d = T.day(db, g.clinic, None)
+    return render_template("theatre_day.html", d=d, theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], **_words())
+
+
+@bp.get("/theatre/report")
+@clinical_required
+def report():
+    today = now_local(g.clinic["timezone"]).strftime("%Y-%m-%d")
+    start, end = request.args.get("start") or today, request.args.get("end") or today
+    data = None
+    try:
+        data = T.report(get_db(), g.clinic, start, end)
+    except T.TheatreError as exc:
+        flash(str(exc), "error")
+    return render_template("theatre_report.html", r=data, start=start, end=end, priorities=T.PRIORITIES, cancel_reasons=T.CANCEL_REASONS)
+
+
+@bp.get("/theatre/patient/<int:pid>")
+@clinical_required
+def patient(pid):
+    p = _patient(pid)
+    db = get_db()
+    return render_template("theatre_patient.html", p=p, rows=T.for_patient(db, g.clinic["id"], pid), providers=_providers(),
+                           theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], **_words())
+
+
+@bp.post("/theatre/patient/<int:pid>/book")
+@clinical_required
+def book(pid):
+    _patient(pid)
+    f = request.form
+    return _do(lambda: T.book(get_db(), g.clinic, g.user, pid, _whole(f.get("theatre_id"), -1), f.get("procedure"), f.get("priority"), _whole(f.get("surgeon_id"), -1),
+                              f.get("start"), _whole(f.get("minutes"), -1), anaesthetist_id=_whole(f.get("anaesthetist_id"))),
+               "The case is booked.", url_for("theatre.patient", pid=pid))
+
+
+@bp.post("/theatre/case/<int:cid>/move")
+@clinical_required
+def move(cid):
+    _case(cid)
+    f = request.form
+    return _do(lambda: T.reschedule(get_db(), g.clinic, g.user, cid, _whole(f.get("theatre_id"), -1), f.get("start"), _whole(f.get("minutes"), -1)),
+               "The case is moved.", _back(url_for("theatre.day")))
+
+
+@bp.post("/theatre/case/<int:cid>/cancel")
+@clinical_required
+def cancel(cid):
+    _case(cid)
+    return _do(lambda: T.cancel(get_db(), g.clinic, g.user, cid, request.form.get("reason")), "The case is cancelled.", _back(url_for("theatre.day")))
+
+
+@bp.post("/theatre/case/<int:cid>/<slug>")
+@clinical_required
+def step(cid, slug):
+    if slug not in SLUGS:
+        abort(404)
+    _case(cid)
+    name = SLUGS[slug]
+    return _do(lambda: getattr(T, name)(get_db(), g.clinic, g.user, cid, at=(request.form.get("at") or "").strip() or None), STEP_DONE[name],
+               _back(url_for("theatre.day")))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- set-up
+@bp.get("/theatre/setup")
+@manager_required
+def setup():
+    return render_template("theatre_setup.html", rows=T.theatres(get_db(), g.clinic["id"]))
+
+
+@bp.post("/theatre/setup/add")
+@manager_required
+def add():
+    return _do(lambda: T.add_theatre(get_db(), g.clinic, g.user, request.form.get("name")), "The theatre is added.", url_for("theatre.setup"))
+
+
+@bp.post("/theatre/setup/<int:tid>/rename")
+@manager_required
+def rename(tid):
+    _theatre(tid)
+    return _do(lambda: T.rename_theatre(get_db(), g.clinic, g.user, tid, request.form.get("name")), "The theatre is renamed.", url_for("theatre.setup"))
+
+
+@bp.post("/theatre/setup/<int:tid>/active")
+@manager_required
+def active(tid):
+    _theatre(tid)
+    on = request.form.get("active") == "1"
+    return _do(lambda: T.set_active(get_db(), g.clinic, g.user, tid, on), "The theatre is back in use." if on else "The theatre is out of use.", url_for("theatre.setup"))
