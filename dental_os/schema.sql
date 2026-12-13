@@ -3361,3 +3361,46 @@ CREATE TABLE IF NOT EXISTS lab_alerts (                -- a critical result, ope
 );
 CREATE INDEX IF NOT EXISTS idx_lab_alerts_open ON lab_alerts(clinic_id, acknowledged_at);
 CREATE INDEX IF NOT EXISTS idx_lab_alerts_patient ON lab_alerts(clinic_id, patient_id);
+
+-- 0.94: specialty clinics, the referrals sent to them and their waiting lists (services/specialty.py)
+CREATE TABLE IF NOT EXISTS specialty_clinics (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  specialty TEXT NOT NULL,
+  routine_days INTEGER NOT NULL CHECK (routine_days BETWEEN 1 AND 365),       -- target from referral to being seen
+  urgent_days INTEGER NOT NULL CHECK (urgent_days BETWEEN 1 AND 365),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, code),
+  CHECK (urgent_days <= routine_days)
+);
+CREATE TABLE IF NOT EXISTS clinic_referrals (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  specialty_clinic_id INTEGER NOT NULL REFERENCES specialty_clinics(id),
+  priority TEXT NOT NULL CHECK (priority IN ('routine','urgent')),
+  reason TEXT NOT NULL,                                  -- as typed by the referrer; never in the activity log
+  status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','accepted','booked','closed','declined','cancelled')),
+  referred_by INTEGER REFERENCES users(id),
+  referred_at TEXT NOT NULL,                             -- clinic time
+  decided_by INTEGER REFERENCES users(id),
+  decided_at TEXT,
+  visit_id INTEGER REFERENCES visits(id),                -- the planned outpatient visit, once booked
+  booked_at TEXT,
+  bookings INTEGER NOT NULL DEFAULT 0,
+  outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','follow_up','discharged','admitted','referred_on')),
+  end_reason TEXT NOT NULL DEFAULT '',                   -- a code from the decline or cancel list
+  seen_at TEXT,
+  closed_by INTEGER REFERENCES users(id),
+  closed_at TEXT,
+  CHECK (status != 'booked' OR visit_id IS NOT NULL),
+  CHECK ((status = 'closed') = (outcome != '')),
+  CHECK (status != 'closed' OR seen_at IS NOT NULL),
+  CHECK ((status IN ('declined','cancelled')) = (end_reason != ''))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_clinic_ref_open ON clinic_referrals(clinic_id, patient_id, specialty_clinic_id)
+  WHERE status IN ('waiting','accepted','booked');
+CREATE INDEX IF NOT EXISTS idx_clinic_ref_list ON clinic_referrals(clinic_id, specialty_clinic_id, status);

@@ -1,0 +1,29 @@
+{# Buttons for one referral, used on the waiting lists and on the person's page. back: where to return after a change. #}
+{% macro actions(r, back) %}
+{% set hidden %}<input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">{% endset %}
+{% if r.status == 'waiting' and user.role in ('dentist', 'manager') %}
+  <form method="post" action="{{ url_for('specialty.accept', rid=r.id) }}" class="row inline-form">{{ hidden }}
+    <select name="priority" aria-label="{{ _('Priority') }}">{% for k, v in priorities.items() %}<option value="{{ k }}" {{ 'selected' if k == r.priority }}>{{ _(v) }}</option>{% endfor %}</select>
+    <button class="primary" type="submit">{{ _("Accept") }}</button></form>
+  <form method="post" action="{{ url_for('specialty.decline', rid=r.id) }}" class="row inline-form">{{ hidden }}
+    <select name="why" aria-label="{{ _('Why it is declined') }}" required><option value="">{{ _("Why decline?") }}</option>{% for k, v in decline_reasons.items() %}<option value="{{ k }}">{{ _(v) }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Decline") }}</button></form>
+{% elif r.status == 'waiting' %}<span class="muted small">{{ _("A dentist or manager looks at it next.") }}</span>
+{% endif %}
+{% if r.can_book %}
+  <form method="post" action="{{ url_for('specialty.book', rid=r.id) }}" class="row inline-form">{{ hidden }}
+    <input type="datetime-local" name="planned_for" aria-label="{{ _('Day and time of the clinic visit') }}" required>
+    <select name="provider_id" aria-label="{{ _('Clinician') }}"><option value="">{{ _("Any clinician") }}</option>{% for pr in providers %}<option value="{{ pr.id }}">{{ pr.name }}</option>{% endfor %}</select>
+    <button class="primary" type="submit">{{ _("Book again") if r.status == 'booked' else _("Book") }}</button></form>
+{% endif %}
+{% if r.can_close %}
+  <form method="post" action="{{ url_for('specialty.outcome', rid=r.id) }}" class="row inline-form">{{ hidden }}
+    <select name="outcome" aria-label="{{ _('Outcome') }}" required><option value="">{{ _("Outcome") }}</option>{% for k, v in outcomes.items() %}<option value="{{ k }}">{{ _(v) }}</option>{% endfor %}</select>
+    <button class="primary" type="submit">{{ _("Save the outcome") }}</button></form>
+{% endif %}
+{% if r.status in ('waiting', 'accepted', 'booked') and r.visit_status not in ('in', 'finished') %}
+  <form method="post" action="{{ url_for('specialty.cancel', rid=r.id) }}" class="row inline-form">{{ hidden }}
+    <select name="why" aria-label="{{ _('Why it is cancelled') }}" required><option value="">{{ _("Why cancel?") }}</option>{% for k, v in cancel_reasons.items() %}<option value="{{ k }}">{{ _(v) }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Cancel the referral") }}</button></form>
+{% endif %}
+{% endmacro %}

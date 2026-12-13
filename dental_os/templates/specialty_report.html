@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Specialty clinic waiting times") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Specialty clinic waiting times") }}</h1>
+<p class="muted small">{{ _("Referrals made from the first day to the last day, both included. Days are counted from the day of the referral to the day the person came. Waiting now and past target now are as the lists stand today.") }}</p>
+<form method="get" action="{{ url_for('specialty.report') }}" class="row inline-form">
+  <label>{{ _("From") }} <input type="date" name="start" value="{{ start }}"></label>
+  <label>{{ _("To") }} <input type="date" name="end" value="{{ end }}"></label>
+  <button class="primary" type="submit">{{ _("Show") }}</button> <a href="{{ url_for('specialty.lists') }}">{{ _("Back to the waiting lists") }}</a></form>
+{% macro num(v, unit='') %}{% if v is none %}<span class="muted">-</span>{% else %}{{ '%g' % v }}{{ unit }}{% endif %}{% endmacro %}
+{% if r %}{% if r.clinics %}
+<div class="tbl-wrap"><table><tr><th>{{ _("Clinic") }}</th><th>{{ _("Referred") }}</th><th>{{ _("Urgent") }}</th><th>{{ _("Seen") }}</th><th>{{ _("Median days") }}</th><th>{{ _("Nine in ten seen within (days)") }}</th><th>{{ _("Seen within target") }}</th><th>{{ _("Declined") }}</th><th>{{ _("Cancelled") }}</th><th>{{ _("Waiting now") }}</th><th>{{ _("Past target now") }}</th></tr>
+{% for c in r.clinics %}<tr><td>{{ c.clinic.name }}</td><td>{{ c.referred }}</td><td>{{ c.urgent }}</td><td>{{ c.seen }}</td><td>{{ num(c.median_days) }}</td><td>{{ num(c.p90_days) }}</td><td>{{ num(c.in_target_pct, '%') }}</td><td>{{ c.declined_total }}</td><td>{{ c.cancelled }}</td><td>{{ c.waiting_now }}</td><td>{{ c.over_target_now }}</td></tr>{% endfor %}
+</table></div>
+<section class="card"><h2>{{ _("Why referrals were declined") }}</h2>
+<div class="tbl-wrap"><table><tr><th>{{ _("Clinic") }}</th>{% for k, v in decline_reasons.items() %}<th>{{ _(v) }}</th>{% endfor %}</tr>
+{% for c in r.clinics %}<tr><td>{{ c.clinic.name }}</td>{% for k in decline_reasons %}<td>{{ c.declined[k] }}</td>{% endfor %}</tr>{% endfor %}</table></div></section>
+{% else %}<p class="muted">{{ _("No clinics are set up yet.") }}</p>{% endif %}{% endif %}
+{% endblock %}
