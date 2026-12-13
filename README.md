@@ -1,4 +1,4 @@
-# Dental OS, version 0.88
+# Dental OS, version 0.89
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.88: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.89: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -165,6 +165,8 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.87: theatre lists, cases and sessions.
 - 0.88: safety checks at dispensing. Each medicine is checked again against the person's allergies and medicines when it is handed over. A
   stop needs a dentist or a manager to write why it is right to go ahead.
+- 0.89: ready for clinics outside Ghana: 43 countries and 33 currencies, a view line for every page that shows a patient's record, and
+  the data region on the privacy page. See `docs/GLOBAL.md`.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

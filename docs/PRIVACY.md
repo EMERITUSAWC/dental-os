@@ -33,7 +33,7 @@ Every row belongs to one clinic, and a person from another clinic cannot see it 
 | Anonymise | Removes the name, contacts, address, date of birth (keeps the year) and free-text notes. Keeps treatment and money records. A reason and a typed word are needed. It cannot be undone. It is refused while the account is unsettled, a visit is booked, an insurance claim is open, or someone else has this person as their family head. | none | Is anonymising enough to answer a deletion request when the law also requires keeping health and tax records? For how long? |
 | Incident register | Records what happened, what data, who is affected, risk, and whether the regulator and the patients were told, with a clock. | 72 hours from when the clinic found out | In which markets must the regulator be told, in what time, and when must patients be told? |
 | Retention | Lists people whose last visit, charge, payment, note or message is older than a period the clinic chooses, and shows whether their account is settled. A manager reviews them. Nothing is removed automatically. | 10 years | What is the minimum and maximum keeping period for adult and child dental records in each market? When does a child's period start? |
-| Access log | Who opened a patient's record, and when. | none | Is this log enough for the audit duty in each market, and how long must it be kept? |
+| Access log | Who opened a patient's record, when, and on which page. Since 0.89 every page that shows the record writes a line. | none | Is this log enough for the audit duty in each market, and how long must it be kept? |
 
 ## Security measures in the software
 
@@ -71,6 +71,9 @@ connection to it must use TLS (`?sslmode=require` in the address). Encrypt the d
 
 What the software does not do, and the host or clinic must: encrypt the disk and backups, use HTTPS, keep the server patched,
 control who has the server, and train staff.
+
+The host sets `DATA_REGION` to say where the server keeps its data, and the Privacy page shows it (0.89). For what is built and what is
+left to the business, the host and a lawyer in each market, see `docs/GLOBAL.md`.
 
 ## Questions only a lawyer can answer, per market
 

@@ -3,6 +3,7 @@
 {% block body %}
 <h1>{{ _("Privacy and data rights") }}</h1>
 <p class="muted">{{ _("Patients have rights over their own records in most countries: to see them, to have mistakes fixed, and sometimes to have them erased. Clinics must also report some data breaches quickly. These tools help you handle each of those and keep a record that you did. They are not legal advice. The deadlines shown here are common starting points. Ask your lawyer what applies in your country.") }}</p>
+<p class="card">{% if data_region %}<strong>{{ _("Where this server keeps its data:") }}</strong> {{ data_region }}{% else %}{{ _("Nobody has said where this server keeps its data. Ask your host to set DATA_REGION, for example to the cloud region or the country of the server. Some countries require health records to stay inside the country.") }}{% endif %}</p>
 <div class="grid two">
   <section class="card"><h2>{{ _("Requests from people") }}</h2>
     <p class="muted">{{ _("Someone asks for a copy of their record, a correction, or erasure. Log it, check who is asking, and close it with what you did before the deadline.") }}</p>
