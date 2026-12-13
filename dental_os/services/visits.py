@@ -173,6 +173,8 @@ def finish(db, clinic, user_id, vid, disposition, at=None, note="", now=None):
     if row["status"] != "in":
         raise VisitError("Only a visit that is going on can be finished.")
     kind = row["visit_type"]
+    if db.execute("SELECT 1 FROM theatre_cases WHERE clinic_id = ? AND visit_id = ? AND status IN ('in_theatre','operating','finished')", (cid, vid)).fetchone():
+        raise VisitError("This person is in theatre. Finish or cancel the theatre case first.")      # 0.87
     if disposition == "admitted":
         raise VisitError("To admit someone from the emergency department, use Admit, which starts the stay at the same time.")
     if disposition not in ALLOWED[kind]:

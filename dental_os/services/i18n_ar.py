@@ -207,6 +207,7 @@ WORDS = {
     "Lab tests": "فحوصات المختبر",
     "Imaging orders": "طلبات التصوير",
     "Emergency": "الطوارئ",
+    "Theatre": "غرفة العمليات",
     "Emergency department": "قسم الطوارئ",
     "Pharmacy and network": "الصيدلية والشبكة",
     "Pharmacy check": "تحقق الصيدلية",

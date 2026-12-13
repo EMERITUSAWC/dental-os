@@ -207,6 +207,7 @@ WORDS = {
     "Lab tests": "Pruebas de laboratorio",
     "Imaging orders": "Estudios de imagen",
     "Emergency": "Urgencias",
+    "Theatre": "Quirófano",
     "Emergency department": "Departamento de urgencias",
     "Pharmacy and network": "Farmacia y red",
     "Pharmacy check": "Verificación en farmacia",
