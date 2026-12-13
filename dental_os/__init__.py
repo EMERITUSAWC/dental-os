@@ -703,7 +703,7 @@ def create_app(test_config=None):
     @app.cli.command("move-in")
     @click.option("--clinic", "clinic_id", required=True, type=int, help="The clinic's number.")
     @click.option("--user", "username", required=True, help="The manager the import is recorded under.")
-    @click.option("--file", "path", required=True, type=click.Path(exists=True, dir_okay=False), help="A ZIP of CSV files, or one CSV.")
+    @click.option("--file", "path", required=True, type=click.Path(exists=True, dir_okay=False), help="A ZIP of CSV files, one CSV, an Excel workbook or an Open Dental database copy (.sql or .sql.gz).")
     @click.option("--teeth", "notation", default="universal", help="How the old system numbers teeth: universal, fdi or palmer.")
     @click.option("--import", "keep", is_flag=True, help="Really import. Without it, only a preview is shown and nothing is kept.")
     def move_in(clinic_id, username, path, notation, keep):
@@ -726,6 +726,13 @@ def create_app(test_config=None):
                 click.echo(f"{label}: {result['counts'][k]} new, {result['already'][k]} already here")
         for why, n in result["skipped"].items():
             click.echo(f"Left out: {why}: {n}")
+        if result["matched"]:
+            click.echo(f"{result['matched']} patients matched to records already here (same name and date of birth).")
+        if result["possible"]:
+            click.echo(f"{len(result['possible'])} new patients look like someone already here: check them in the merge tool.")
+        for c in result["count"]:
+            click.echo(f"Count, {MI.KINDS[c['kind']]}: {c['read']} rows read, {c['new']} new, {c['already']} already here, "
+                       f"{c['matched']} matched, {c['left_out']} left out, {c['problems']} could not be read, {c['unaccounted']} not accounted for")
         if result["no_phone"]:
             click.echo(f"{result['no_phone']} patients have no phone number that could be read.")
         for p in result["problems"][:50]:

@@ -19,13 +19,29 @@ ones, the night before going live) can be brought in again: what is already here
 
 What is never brought across: consent to messages and offers (it must come from the patient, here); card details; deleted records.
 Payments are matched to the patient on the payment, not split across a family. Imported money is history: it is entered as it
-was, with its own dates, and the books-closed date does not apply to it. No web framework here."""
+was, with its own dates, and the books-closed date does not apply to it. No web framework here.
+
+0.91 adds:
+  Excel         .xlsx workbooks, each sheet read as one file (named for the sheet). Read with the standard library: the workbook
+                is a ZIP of XML parts. Cells formatted as dates become dates. Files that declare a DOCTYPE or entities are refused.
+  Open Dental   a copy of Open Dental's own MySQL database (a mysqldump .sql file, or .sql.gz), so nobody has to export table by
+  database      table. Only the tables listed above are read; every other table in the copy is passed over.
+  Duplicates    a patient who is already here (same first name, last name and date of birth, and no different phone) is linked,
+                not added again; later rows (treatment, payments) go on that record. Anything less certain is brought in as a
+                new record and listed as a possible duplicate for the merge tool.
+  The count     every row read is accounted for: new, already here, matched to an existing record, left out (with the reason)
+                or could not be read. "Not accounted for" should always be 0.
+  The file      its SHA-256 and size are kept and written to the activity log when it is uploaded, and checked again before
+                each preview and import, so a changed file is refused. It is never changed, and it is deleted when the run ends."""
 import csv
 import datetime
+import gzip
+import hashlib
 import io
 import json
 import re
 import zipfile
+import xml.etree.ElementTree as ET
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -109,6 +125,9 @@ METHOD_WORDS = [("mobile_money", ("momo", "mobile", "mtn", "vodafone", "telecel"
                 ("card", ("card", "visa", "master", "credit", "debit", "pos")),
                 ("bank_transfer", ("bank", "transfer", "cheque", "check", "eft", "ach", "wire")),
                 ("insurance", ("insur", "claim", "nhis")), ("cash", ("cash",))]
+PROBLEM_CAP = 2000          # lines kept in the error report; the count of all of them is always kept
+OD_TABLES = {"patient", "provider", "procedurecode", "procedurelog", "appointment", "operatory", "payment", "adjustment", "recall", "commlog"}
+DATE_FORMATS = set(range(14, 23)) | set(range(27, 37)) | set(range(45, 48)) | set(range(50, 59))   # Excel's built-in date formats
 SURFACE = {"B": "B", "F": "B", "V": "B", "M": "M", "O": "O", "I": "I", "D": "D", "L": "L"}
 
 
@@ -140,30 +159,259 @@ def _decode(raw):
     raise MigrateError("A file could not be read as text.")
 
 
+def _unzip_limit(z, info, budget):
+    """Read one member of a ZIP, counting it against what may be unpacked in all."""
+    budget[0] += info.file_size
+    if budget[0] > MAX_BYTES * 3:
+        raise MigrateError("The files in that ZIP are too large once unpacked.")
+    return z.read(info)
+
+
 def files_in(name, data):
-    """[(file name, header, rows)] from a ZIP or a single CSV."""
+    """[(file name, header, rows)] from a ZIP, a single CSV, an Excel workbook or an Open Dental database copy."""
     if len(data) > MAX_BYTES:
         raise MigrateError("That file is bigger than 100 MB. Split it, or use the command line import.")
     out = []
-    if name.lower().endswith(".zip") or data[:2] == b"PK":
+    low = name.lower()
+    if low.endswith((".sql", ".sql.gz")) or data[:2] == b"\x1f\x8b":
+        out.extend(_sql_dump(_gunzip(data) if data[:2] == b"\x1f\x8b" else data, Path(name).name))
+    elif low.endswith((".zip", ".xlsx")) or data[:2] == b"PK":
         try:
             z = zipfile.ZipFile(io.BytesIO(data))
         except zipfile.BadZipFile:
             raise MigrateError("That ZIP file is damaged.")
-        total = 0
-        for info in z.infolist():
-            if info.is_dir() or not info.filename.lower().endswith((".csv", ".txt", ".tsv")) or "__macosx" in info.filename.lower():
-                continue
-            total += info.file_size
-            if total > MAX_BYTES * 3:
-                raise MigrateError("The files in that ZIP are too large once unpacked.")
-            header, rows = _read_csv(_decode(z.read(info)))
-            out.append((Path(info.filename).name, header, rows))
+        if "xl/workbook.xml" in z.namelist():
+            out.extend(_xlsx(z, Path(name).name))
+        else:
+            budget = [0]
+            for info in z.infolist():
+                member = info.filename.lower()
+                if info.is_dir() or "__macosx" in member:
+                    continue
+                if member.endswith((".csv", ".txt", ".tsv")):
+                    header, rows = _read_csv(_decode(_unzip_limit(z, info, budget)))
+                    out.append((Path(info.filename).name, header, rows))
+                elif member.endswith(".xlsx"):
+                    try:
+                        inner = zipfile.ZipFile(io.BytesIO(_unzip_limit(z, info, budget)))
+                    except zipfile.BadZipFile:
+                        raise MigrateError("An Excel file in that ZIP is damaged.")
+                    out.extend(_xlsx(inner, Path(info.filename).name))
+                elif member.endswith(".sql"):
+                    out.extend(_sql_dump(_unzip_limit(z, info, budget), Path(info.filename).name))
     else:
         header, rows = _read_csv(_decode(data))
         out.append((Path(name).name, header, rows))
     if not out:
         raise MigrateError("No CSV files were found.")
+    return out
+
+
+# ------------------------------------------------------------------------------------------------------ Excel workbooks
+_X = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_XR = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+_PR = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+
+
+def _xml(z, part, budget):
+    try:
+        info = z.getinfo(part)
+    except KeyError:
+        return None
+    raw = _unzip_limit(z, info, budget)
+    if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:            # no entity tricks: a real workbook never needs them
+        raise MigrateError("That Excel file could not be read.")
+    try:
+        return ET.fromstring(raw)
+    except ET.ParseError:
+        raise MigrateError("That Excel file could not be read.")
+
+
+def _col(ref):
+    n = 0
+    for ch in re.match(r"[A-Z]*", ref or "").group(0):
+        n = n * 26 + ord(ch) - 64
+    return n - 1
+
+
+def _date_style(code):
+    """'date', 'time' or None for a custom number format."""
+    code = re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', "", (code or "").lower())
+    if "y" in code or "d" in code:
+        return "date"
+    return "time" if "h" in code else None
+
+
+def _serial(value, kind, base):
+    try:
+        f = float(value)
+    except ValueError:
+        return value
+    days, part = int(f), f - int(f)
+    minutes = int(round(part * 1440))
+    hhmm = f"{minutes // 60 % 24:02d}:{minutes % 60:02d}"
+    if kind == "time" or days == 0:
+        return hhmm
+    day = (base + datetime.timedelta(days=days)).isoformat()
+    return f"{day} {hhmm}" if minutes else day
+
+
+def _number(v):
+    try:
+        f = float(v)
+    except ValueError:
+        return v
+    return str(int(f)) if f.is_integer() and abs(f) < 1e15 else v
+
+
+def _xlsx(z, book):
+    """One (name, header, rows) for each sheet that has anything in it."""
+    budget = [0]
+    wb = _xml(z, "xl/workbook.xml", budget)
+    if wb is None:
+        raise MigrateError("That Excel file could not be read.")
+    pr = wb.find(_X + "workbookPr")
+    base = datetime.date(1904, 1, 1) if pr is not None and pr.get("date1904") in ("1", "true") else datetime.date(1899, 12, 30)
+    rels = _xml(z, "xl/_rels/workbook.xml.rels", budget)
+    targets = {r.get("Id"): r.get("Target") for r in (rels if rels is not None else [])}
+    shared = []
+    sst = _xml(z, "xl/sharedStrings.xml", budget)
+    for si in (sst if sst is not None else []):
+        parts = [t.text or "" for t in si.findall(_X + "t")] + [t.text or "" for r in si.findall(_X + "r") for t in r.findall(_X + "t")]
+        shared.append("".join(parts))
+    styles, custom = [], {}
+    st = _xml(z, "xl/styles.xml", budget)
+    if st is not None:
+        for nf in st.iter(_X + "numFmt"):
+            custom[int(nf.get("numFmtId", "0"))] = _date_style(nf.get("formatCode"))
+        xfs = st.find(_X + "cellXfs")
+        for xf in (xfs if xfs is not None else []):
+            fid = int(xf.get("numFmtId", "0"))
+            styles.append("date" if fid in DATE_FORMATS else custom.get(fid))
+    stem = Path(book).stem
+    sheets = wb.find(_X + "sheets")
+    out = []
+    for sh in (sheets if sheets is not None else []):
+        target = targets.get(sh.get(_XR + "id")) or ""
+        part = target.lstrip("/") if target.startswith("/") else "xl/" + target
+        data = _xml(z, part, budget)
+        if data is None:
+            continue
+        rows, first = [], None
+        for row in data.iter(_X + "row"):
+            r = int(row.get("r") or (len(rows) + (first or 1)))
+            if first is None:
+                first = r
+            while len(rows) < r - first:
+                rows.append([])
+            cells = []
+            for c in row.findall(_X + "c"):
+                i = _col(c.get("r")) if c.get("r") else len(cells)
+                while len(cells) < i:
+                    cells.append("")
+                t, v = c.get("t"), c.find(_X + "v")
+                v = v.text if v is not None and v.text is not None else ""
+                if t == "s":
+                    v = shared[int(v)] if v.isdigit() and int(v) < len(shared) else ""
+                elif t == "inlineStr":
+                    v = "".join(x.text or "" for x in c.iter(_X + "t"))
+                elif t == "b":
+                    v = "TRUE" if v == "1" else "FALSE"
+                elif t == "e":
+                    v = ""
+                elif t in (None, "n") and v:
+                    s = int(c.get("s", "0"))
+                    kind = styles[s] if s < len(styles) else None
+                    v = _serial(v, kind, base) if kind else _number(v)
+                cells.append(v)
+            rows.append(cells)
+        if rows and any(x.strip() for x in rows[0]):
+            out.append((f"{sh.get('name')} ({stem})", rows[0], rows[1:]))
+    return out
+
+
+# ---------------------------------------------------------------------------------------- an Open Dental database copy
+_SQL_TOKEN = re.compile(r"""'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.)*"|[(),;]|[^\s(),;'"]+|\s+""", re.S)
+_SQL_ESC = {"0": "\0", "n": "\n", "r": "\r", "t": "\t", "Z": "\x1a", "b": "\b"}
+_INSERT = re.compile(r"INSERT\s+(?:IGNORE\s+)?INTO\s+`?(\w+)`?\s*(?:\(([^)]*)\))?\s*VALUES\s*", re.I)
+
+
+def _gunzip(data):
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as g:
+            out = g.read(MAX_BYTES * 3 + 1)
+    except (OSError, EOFError):
+        raise MigrateError("That compressed file is damaged.")
+    if len(out) > MAX_BYTES * 3:
+        raise MigrateError("The files in that ZIP are too large once unpacked.")
+    return out
+
+
+def _sql_value(tok):
+    if tok[0] in "'\"":
+        return re.sub(r"\\(.)|''", lambda m: _SQL_ESC.get(m.group(1), m.group(1)) if m.group(1) is not None else "'", tok[1:-1], flags=re.S)
+    return "" if tok.upper() == "NULL" else tok
+
+
+def _sql_rows(text, pos):
+    """The rows of one INSERT, from just after VALUES to its semicolon. Returns (rows, where the statement ended)."""
+    rows, row, depth, want = [], None, 0, pos
+    for m in _SQL_TOKEN.finditer(text, pos):
+        if m.start() != want:
+            raise MigrateError("The database copy could not be read.")
+        want = m.end()
+        tok = m.group(0)
+        if tok.isspace():
+            continue
+        if tok == "(":
+            if depth:
+                raise MigrateError("The database copy could not be read.")
+            depth, row = 1, []
+        elif tok == ")":
+            if not depth:
+                raise MigrateError("The database copy could not be read.")
+            depth = 0
+            rows.append(row)
+        elif tok == ",":
+            continue
+        elif tok == ";":
+            if depth:
+                raise MigrateError("The database copy could not be read.")
+            return rows, m.end()
+        elif depth:
+            if tok.lower().startswith("_binary") or tok.lower().startswith("_utf8"):
+                continue
+            row.append(_sql_value(tok))
+        else:
+            raise MigrateError("The database copy could not be read.")
+    raise MigrateError("The database copy stops part way through.")
+
+
+def _sql_dump(raw, label):
+    """Open Dental's own tables from a mysqldump copy of its database. Other tables are passed over."""
+    text = _decode(raw)
+    columns = {}
+    for m in re.finditer(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)`?\s*\((.*?)\n\)", text, re.S | re.I):
+        if m.group(1).lower() in OD_TABLES:
+            columns[m.group(1).lower()] = re.findall(r"^\s*`(\w+)`", m.group(2), re.M)
+    found, pos = {}, 0
+    while True:
+        m = _INSERT.search(text, pos)
+        if not m:
+            break
+        rows, pos = _sql_rows(text, m.end())
+        table = m.group(1).lower()
+        if table not in OD_TABLES:
+            continue
+        if m.group(2):
+            columns.setdefault(table, [c.strip().strip("`") for c in m.group(2).split(",")])
+        found.setdefault(table, []).extend(rows)
+    out = []
+    for table in sorted(set(found) | set(columns)):
+        if columns.get(table):
+            out.append((f"{table} ({label})", columns[table], found.get(table, [])))
+    if not out:
+        raise MigrateError("No Open Dental tables were found in that database copy.")
     return out
 
 
@@ -326,13 +574,20 @@ class _Run:
         self.problems = []
         self.no_phone = 0
         self.cache = {}
+        self.kind = None
+        self.tally = {k: {"read": 0, "matched": 0, "left_out": {}, "problems": 0} for k in KINDS}
+        self.possible = []                     # (new record, record already here) pairs for the merge tool
+        self.first_new = db.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM patients").fetchone()[0]
 
     def skip(self, why, n=1):
         self.skipped[why] = self.skipped.get(why, 0) + n
+        left = self.tally[self.kind]["left_out"]
+        left[why] = left.get(why, 0) + n
 
     def problem(self, file_name, line, text):
-        if len(self.problems) < 300:
-            self.problems.append({"file": file_name, "line": line, "text": text})
+        self.tally[self.kind]["problems"] += 1
+        if len(self.problems) < PROBLEM_CAP:
+            self.problems.append({"file": file_name, "line": line, "kind": self.kind, "text": text})
 
     def link(self, kind, source_id):
         if not source_id:
@@ -356,6 +611,7 @@ class _Run:
             for line, cells in enumerate(self.files[f["index"]][2], start=2):
                 if not any((c or "").strip() for c in cells):
                     continue
+                self.tally[kind]["read"] += 1
                 yield f, line, {field: (cells[i] if i < len(cells) else "").strip() for i, field in f["mapping"].items()}
 
     # ----- each kind
@@ -430,13 +686,20 @@ class _Run:
             dob = _date(r.get("dob"), self.order)
             if dob and (dob > datetime.date.today().isoformat() or dob < "1900-01-01"):
                 dob = None
+            same, maybe = self._match(first, last, dob, tel)
+            if same:
+                self._alert(same, r.get("medical_alert"))
+                self.remember("patients", sid, same)
+                self.tally["patients"]["matched"] += 1
+                continue
             pid = self.db.execute("""INSERT INTO patients(clinic_id, first_name, last_name, dob, gender, phone, email, address, notes, status)
                                      VALUES (?,?,?,?,?,?,?,?,?,?)""",
                                   (self.cid, first, last, dob, _gender(r.get("gender")), tel, email or None, address,
                                    (r.get("notes") or "").strip()[:4000] or None, status)).lastrowid
-            if (r.get("medical_alert") or "").strip():
-                self.db.execute("INSERT INTO patient_alerts(clinic_id, patient_id, kind, severity, text, created_by) VALUES (?,?, 'medical', 'warning', ?, ?)",
-                                (self.cid, pid, r["medical_alert"].strip()[:500], self.user_id))
+            self._alert(pid, r.get("medical_alert"))
+            for other in maybe:
+                if len(self.possible) < PROBLEM_CAP:
+                    self.possible.append({"new": pid, "here": other, "file": f["name"], "line": line})
             self.remember("patients", sid, pid)
             self.counts["patients"] += 1
             if r.get("family_head") and r["family_head"] != sid:
@@ -445,6 +708,35 @@ class _Run:
             head = self.link("patients", head_sid)
             if head and head != pid:
                 self.db.execute("UPDATE patients SET guarantor_id = ? WHERE id = ?", (head, pid))
+
+    def _match(self, first, last, dob, tel):
+        """(record to link to, [possible duplicates]). Linked only when one record already here has the same first name,
+        last name and date of birth, and no different phone. Anything less certain is a possible duplicate."""
+        rows = self.db.execute("""SELECT id, first_name, last_name, dob, phone FROM patients
+                                  WHERE clinic_id = ? AND status = 'active' AND (dob = ? OR phone = ?) ORDER BY id LIMIT 50""",
+                               (self.cid, dob, tel or None)).fetchall()
+        name = (first.casefold(), last.casefold())
+        sure, maybe = [], []
+        for x in rows:
+            same_name = ((x["first_name"] or "").casefold(), (x["last_name"] or "").casefold()) == name
+            same_phone = bool(tel) and x["phone"] == tel
+            if same_name and dob and x["dob"] == dob:
+                if x["id"] < self.first_new and (not tel or not x["phone"] or same_phone):
+                    sure.append(x["id"])
+                else:
+                    maybe.append(x["id"])
+            elif same_phone and (x["first_name"] or "").casefold() == name[0]:
+                maybe.append(x["id"])
+        if len(sure) == 1:
+            return sure[0], []
+        return None, sorted(set(maybe + sure))
+
+    def _alert(self, pid, text):
+        text = (text or "").strip()[:500]
+        if text and not self.db.execute("SELECT 1 FROM patient_alerts WHERE clinic_id = ? AND patient_id = ? AND text = ?",
+                                        (self.cid, pid, text)).fetchone():
+            self.db.execute("INSERT INTO patient_alerts(clinic_id, patient_id, kind, severity, text, created_by) VALUES (?,?, 'medical', 'warning', ?, ?)",
+                            (self.cid, pid, text, self.user_id))
 
     def _patient(self, f, line, r):
         pid = self.link("patients", r.get("patient_id"))
@@ -642,7 +934,10 @@ class _Run:
                 continue
             pid = self._patient(f, line, r)
             text = (r.get("note") or "").strip()
-            if not pid or not text:
+            if not pid:
+                continue
+            if not text:
+                self.skip("Notes with no words in them")
                 continue
             day = _date(r.get("date"), self.order)
             cl = self.db.execute("INSERT INTO contact_log(clinic_id, patient_id, kind, summary, outcome, created_by, created_at) VALUES (?,?, 'other', ?, ?, ?, ?)",
@@ -653,12 +948,38 @@ class _Run:
 
     def go(self):
         for kind in ORDER:
+            self.kind = kind
             getattr(self, kind)()
         return {"counts": self.counts, "already": self.already, "skipped": self.skipped, "problems": self.problems, "no_phone": self.no_phone,
+                "problem_total": sum(t["problems"] for t in self.tally.values()), "matched": self.tally["patients"]["matched"],
+                "possible": self.possible, "count": self.reconcile(), "left_files": self.left_files(),
                 "files": [{k: v for k, v in f.items() if k != "header"} | {"header": f["header"][:60]} for f in self.info]}
 
+    def reconcile(self):
+        """One line per kind: every row read is new, already here, matched, left out or could not be read."""
+        out = []
+        for kind in ORDER:
+            t = self.tally[kind]
+            if not t["read"]:
+                continue
+            left = sum(t["left_out"].values())
+            seen = self.counts[kind] + self.already[kind] + t["matched"] + left + t["problems"]
+            out.append({"kind": kind, "read": t["read"], "new": self.counts[kind], "already": self.already[kind], "matched": t["matched"],
+                        "left_out": left, "reasons": dict(t["left_out"]), "problems": t["problems"], "unaccounted": t["read"] - seen})
+        return out
 
-def run(db, clinic, user_id, files, overrides=None, notation="universal", keep=False):
+    def left_files(self):
+        """Files that were not read at all, and how many rows each held."""
+        out = []
+        for f in self.info:
+            if f["kind"] and not f["missing"]:
+                continue
+            rows = sum(1 for cells in self.files[f["index"]][2] if any((c or "").strip() for c in cells))
+            out.append({"name": f["name"], "rows": rows, "why": "missing" if f["kind"] else "unknown", "missing": f["missing"]})
+        return out
+
+
+def run(db, clinic, user_id, files, overrides=None, notation="universal", keep=False, rid=None):
     """Bring the files in. With keep=False everything is undone at the end, so the result is a true preview."""
     if notation not in teeth.NOTATIONS:
         raise MigrateError("Pick how the old system numbers teeth.")
@@ -670,7 +991,9 @@ def run(db, clinic, user_id, files, overrides=None, notation="universal", keep=F
         db.rollback()
         raise
     if keep:
-        audit.log(db, clinic["id"], user_id, "migrate.import", None, None, json.dumps(result["counts"]))
+        audit.log(db, clinic["id"], user_id, "migrate.import", "migration_run" if rid else None, rid,
+                  json.dumps(result["counts"] | {"matched to records already here": result["matched"],
+                                                 "lines that could not be read": result["problem_total"]}))
         db.commit()
     else:
         db.rollback()
@@ -684,12 +1007,17 @@ def folder(instance_path):
     return p
 
 
+def fingerprint(data):
+    return hashlib.sha256(data).hexdigest()
+
+
 def stage(db, clinic, user_id, instance_path, name, data):
     files_in(name, data)                                   # checks it can be read before anything is kept
-    rid = db.execute("INSERT INTO migration_runs(clinic_id, file_name, status, overrides, created_by) VALUES (?,?, 'preview', '{}', ?)",
-                     (clinic["id"], Path(name).name[:200], user_id)).lastrowid
+    digest = fingerprint(data)
+    rid = db.execute("""INSERT INTO migration_runs(clinic_id, file_name, status, overrides, created_by, file_sha256, file_bytes)
+                        VALUES (?,?, 'preview', '{}', ?, ?, ?)""", (clinic["id"], Path(name).name[:200], user_id, digest, len(data))).lastrowid
     (folder(instance_path) / f"{clinic['id']}-{rid}.bin").write_bytes(data)
-    audit.log(db, clinic["id"], user_id, "migrate.upload", None, None, Path(name).name[:200])
+    audit.log(db, clinic["id"], user_id, "migrate.upload", "migration_run", rid, f"{Path(name).name[:200]}, sha256 {digest}, {len(data)} bytes")
     return rid
 
 
@@ -701,16 +1029,40 @@ def load(instance_path, cid, run_row):
     p = folder(instance_path) / f"{cid}-{run_row['id']}.bin"
     if not p.exists():
         raise MigrateError("The uploaded file is no longer here. Upload it again.")
-    return files_in(run_row["file_name"], p.read_bytes())
+    data = p.read_bytes()
+    if run_row["file_sha256"] and fingerprint(data) != run_row["file_sha256"]:
+        raise MigrateError("The uploaded file has changed since it was checked. Upload it again.")
+    return files_in(run_row["file_name"], data)
 
 
-def finish(db, instance_path, cid, rid, status, summary=None):
+def finish(db, instance_path, cid, rid, status, summary=None, user_id=None):
     db.execute("UPDATE migration_runs SET status = ?, summary = ?, finished_at = datetime('now') WHERE id = ?",
                (status, json.dumps(summary) if summary else None, rid))
+    if status == "cancelled" and user_id:
+        audit.log(db, cid, user_id, "migrate.cancel", "migration_run", rid)
     p = folder(instance_path) / f"{cid}-{rid}.bin"
     if p.exists():
         p.unlink()                                         # the uploaded records are not kept once the import is done or cancelled
 
 
 def runs(db, cid):
-    return db.execute("SELECT * FROM migration_runs WHERE clinic_id = ? ORDER BY id DESC LIMIT 30", (cid,)).fetchall()
+    return db.execute("""SELECT m.*, u.display_name AS by_name FROM migration_runs m LEFT JOIN users u ON u.id = m.created_by
+                         WHERE m.clinic_id = ? ORDER BY m.id DESC LIMIT 30""", (cid,)).fetchall()
+
+
+def problems_csv(result):
+    """The error report: one line per row that could not be read. Line numbers only, no patient details."""
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["file", "line", "what", "problem"])
+    for p in result.get("problems") or []:
+        w.writerow([_cell(p.get("file")), p.get("line"), KINDS.get(p.get("kind"), ""), p.get("text")])
+    more = (result.get("problem_total") or 0) - len(result.get("problems") or [])
+    if more > 0:
+        w.writerow(["", "", "", f"{more} more lines are not listed"])
+    return buf.getvalue()
+
+
+def _cell(v):
+    v = v or ""
+    return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v

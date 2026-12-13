@@ -10,9 +10,11 @@
   {% for k, v in kinds.items() %}{% if result.counts[k] or result.already[k] %}<tr><td>{{ _(v) }}</td><td>{{ result.counts[k] }}</td><td>{{ result.already[k] }}</td></tr>{% endif %}{% endfor %}</tbody></table>
   {% if result.no_phone %}<p class="flash error">{{ result.no_phone }} {{ _("patients have no phone number that could be read. They are brought in with the phone empty; add it when they next call or visit.") }}</p>{% endif %}
   {% if result.skipped %}<h3>{{ _("Left out on purpose") }}</h3>{% for why, n in result.skipped.items() %}<p class="small">{{ _(why) }}: {{ n }}</p>{% endfor %}{% endif %}
-  {% if result.problems %}<h3>{{ _("Lines that could not be read") }} ({{ result.problems|length }}{% if result.problems|length >= 300 %}+{% endif %})</h3>
+  {% with res = result, rid = r.id %}{% include "_migrate_report.html" %}{% endwith %}
+  {% if result.problems %}<h3>{{ _("Lines that could not be read") }} ({{ result.problem_total }})</h3>
     {% for p in result.problems[:100] %}<p class="small">{{ p.file }}, {{ _("line") }} {{ p.line }}: {{ _(p.text) }}</p>{% endfor %}{% endif %}
 </section>{% endif %}
+<section class="card small muted">{{ _("The file as uploaded") }}: {{ r.file_bytes }} {{ _("bytes") }}, SHA-256 <code>{{ r.file_sha256 }}</code>. {{ _("It is checked again before every preview and import, and never changed.") }}</section>
 <section class="card"><h2>{{ _("Settings") }}</h2>
   <label for="notation">{{ _("Tooth numbers in the old system") }}</label><select id="notation" name="notation">{% for k, v in notations.items() %}<option value="{{ k }}" {{ 'selected' if k == notation }}>{{ _(v) }}</option>{% endfor %}</select>
   <p class="muted small">{{ _("Open Dental and most US systems use Universal numbers (1 to 32). Systems from Europe and Africa often use FDI (11 to 48).") }}</p></section>
