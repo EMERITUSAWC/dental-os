@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
-from .services import patients as P, theatre as T
+from .services import patients as P, surgerylist as SL, theatre as T
 from .services.timeutil import now_local
 
 bp = Blueprint("theatre", __name__)
@@ -101,7 +101,7 @@ def patient(pid):
     p = _patient(pid)
     db = get_db()
     return render_template("theatre_patient.html", p=p, rows=T.for_patient(db, g.clinic["id"], pid), providers=_providers(),
-                           theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], **_words())
+                           theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], waiting=SL.for_patient(db, g.clinic, pid), **_words(), **_wwords())
 
 
 @bp.post("/theatre/patient/<int:pid>/book")
@@ -167,3 +167,73 @@ def active(tid):
     _theatre(tid)
     on = request.form.get("active") == "1"
     return _do(lambda: T.set_active(get_db(), g.clinic, g.user, tid, on), "The theatre is back in use." if on else "The theatre is out of use.", url_for("theatre.setup"))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- the waiting list (0.114)
+def _wdo(work, done, back):
+    """Run one waiting list change. A refused change shows its reason and stores nothing."""
+    db = get_db()
+    try:
+        work()
+        db.commit()
+        flash(done, "ok")
+    except SL.WaitingError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(back)
+
+
+def _entry(eid):
+    row = SL.get(get_db(), g.clinic["id"], eid)
+    if not row:
+        abort(404)
+    return row
+
+
+def _wwords():
+    return {"wait_priorities": SL.PRIORITIES, "remove_reasons": SL.REMOVE_REASONS}
+
+
+@bp.get("/theatre/waiting-list")
+@clinical_required
+def waiting_list():
+    prio = request.args.get("priority") or None
+    prio = prio if prio in SL.PRIORITIES else None
+    db = get_db()
+    return render_template("theatre_waiting.html", w=SL.waiting_list(db, g.clinic, prio), prio=prio, providers=_providers(),
+                           theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], **_wwords())
+
+
+@bp.post("/theatre/patient/<int:pid>/waiting")
+@clinical_required
+def waiting_add(pid):
+    _patient(pid)
+    f = request.form
+    return _wdo(lambda: SL.add(get_db(), g.clinic, g.user, pid, f.get("procedure"), f.get("priority"), surgeon_id=_whole(f.get("surgeon_id")), note=f.get("note")),
+                "The person is on the waiting list.", url_for("theatre.patient", pid=pid))
+
+
+@bp.post("/theatre/waiting/<int:eid>/priority")
+@clinical_required
+def waiting_priority(eid):
+    row = _entry(eid)
+    return _wdo(lambda: SL.reprioritise(get_db(), g.clinic, g.user, eid, request.form.get("priority")), "The priority is changed.",
+                _back(url_for("theatre.patient", pid=row["patient_id"])))
+
+
+@bp.post("/theatre/waiting/<int:eid>/book")
+@clinical_required
+def waiting_book(eid):
+    row = _entry(eid)
+    f = request.form
+    return _wdo(lambda: SL.book(get_db(), g.clinic, g.user, eid, _whole(f.get("theatre_id"), -1), f.get("start"), _whole(f.get("minutes"), -1),
+                                surgeon_id=_whole(f.get("surgeon_id")), anaesthetist_id=_whole(f.get("anaesthetist_id"))),
+                "The case is booked.", _back(url_for("theatre.patient", pid=row["patient_id"])))
+
+
+@bp.post("/theatre/waiting/<int:eid>/remove")
+@clinical_required
+def waiting_remove(eid):
+    row = _entry(eid)
+    return _wdo(lambda: SL.remove(get_db(), g.clinic, g.user, eid, request.form.get("reason")), "The person is taken off the waiting list.",
+                _back(url_for("theatre.patient", pid=row["patient_id"])))
