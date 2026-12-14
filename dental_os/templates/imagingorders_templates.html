@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Report templates") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Report templates") }}</h1>
+<p class="muted small">{{ _("Wording for an exam that a report can start from. The person writing the report still changes it to fit what was seen, and it is checked by someone else as usual.") }}</p>
+{% if exams %}<section class="card"><h2>{{ _("Add a template") }}</h2>
+<form method="post" action="{{ url_for('imagingorders.save_template') }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label for="it-exam">{{ _("Exam") }}</label>
+  <select id="it-exam" name="exam_id" required>{% for e in exams %}<option value="{{ e.id }}">{{ e.name }} ({{ e.code }})</option>{% endfor %}</select>
+  <label for="it-name">{{ _("Name of the template") }}</label><input id="it-name" name="name" maxlength="80" required>
+  <label for="it-find">{{ _("Findings") }}</label><textarea id="it-find" name="findings" rows="5" maxlength="2000" required></textarea>
+  <label for="it-imp">{{ _("Impression") }}</label><textarea id="it-imp" name="impression" rows="2" maxlength="500" required></textarea>
+  <p><button class="primary" type="submit">{{ _("Add") }}</button></p></form></section>
+{% else %}<p class="muted">{{ _("There are no exams on the clinic's list yet.") }}</p>{% endif %}
+<section class="card"><h2>{{ _("Templates") }}</h2>
+{% if templates %}{% for t in templates %}
+  <form method="post" action="{{ url_for('imagingorders.save_template') }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="template_id" value="{{ t.id }}">
+    <p><strong>{{ t.exam_name }}</strong> ({{ t.exam_code }})</p>
+    <label for="it-name-{{ t.id }}">{{ _("Name of the template") }}</label><input id="it-name-{{ t.id }}" name="name" value="{{ t.name }}" maxlength="80" required>
+    <label for="it-find-{{ t.id }}">{{ _("Findings") }}</label><textarea id="it-find-{{ t.id }}" name="findings" rows="4" maxlength="2000" required>{{ t.findings }}</textarea>
+    <label for="it-imp-{{ t.id }}">{{ _("Impression") }}</label><textarea id="it-imp-{{ t.id }}" name="impression" rows="2" maxlength="500" required>{{ t.impression }}</textarea>
+    <label><input type="checkbox" name="active" value="1"{{ ' checked' if t.active }}> {{ _("In use") }}</label>
+    <p><button type="submit">{{ _("Save") }}</button></p></form>{% endfor %}
+{% else %}<p class="muted">{{ _("There are no report templates yet.") }}</p>{% endif %}
+</section>
+<p><a href="{{ url_for('imagingorders.setup') }}">{{ _("Imaging exam set-up") }}</a> <a href="{{ url_for('imagingorders.worklist') }}">{{ _("Back to the imaging orders") }}</a></p>
+{% endblock %}

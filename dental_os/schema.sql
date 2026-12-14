@@ -3119,6 +3119,18 @@ CREATE TABLE IF NOT EXISTS imaging_report_changes (     -- every correction of a
   changed_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_imaging_report_changes_order ON imaging_report_changes(order_id);
+-- 0.113: report templates. A manager keeps wording per exam that a reporter starts from; the report itself is still typed and saved as before.
+CREATE TABLE IF NOT EXISTS imaging_report_templates (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  exam_id INTEGER NOT NULL REFERENCES imaging_exams(id),
+  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+  findings TEXT NOT NULL CHECK (length(findings) BETWEEN 1 AND 2000),
+  impression TEXT NOT NULL CHECK (length(impression) BETWEEN 1 AND 500),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, exam_id, name)
+);
 
 -- 0.86: emergency department depth. One episode row sits beside each emergency visit and holds what the visit row does not: how the person
 -- arrived, when a clinician first saw them (and who), and the decision made (home, admit, refer, transfer) and when. It holds no typed

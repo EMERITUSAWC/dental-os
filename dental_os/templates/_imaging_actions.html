@@ -11,6 +11,7 @@
   <textarea name="findings" rows="3" maxlength="2000" required placeholder="{{ _('Findings') }}" aria-label="{{ _('Findings') }}" style="width:100%"></textarea>
   <textarea name="impression" rows="2" maxlength="500" required placeholder="{{ _('Impression') }}" aria-label="{{ _('Impression') }}" style="width:100%"></textarea>
   <button class="primary" type="submit">{{ _("Save the report") }}</button></form>
+<a class="small" href="{{ url_for('imagingorders.write', oid=o.id, **{'from': back}) }}">{{ _("Write from a template") }}</a>
 {% if user.role == 'manager' %}<form method="post" action="{{ url_for('imagingorders.cancel', oid=o.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="{{ back }}">
   <input name="reason" maxlength="200" placeholder="{{ _('Why is it being cancelled?') }}" aria-label="{{ _('Reason for cancelling this exam') }}" required> <button type="submit">{{ _("Cancel the exam") }}</button></form>{% endif %}
 {% elif o.status == 'reported' %}
