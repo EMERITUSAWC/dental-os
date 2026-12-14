@@ -81,6 +81,12 @@ class Templates(Svc):
         self.tpl("Normal", exam=self.pa)
         self.tpl("Normal", tid=t, findings="Saved again under its own name.")
 
+    def test_a_changed_template_keeps_its_own_exam_for_the_name_check(self):
+        mine = self.tpl("Normal")
+        self.tpl("Normal", exam=self.pa)
+        self.tpl("Normal", tid=mine, exam=self.pa, findings="Saved again.")           # the exam passed is ignored: the template stays on its own
+        self.assertEqual(self.conn.execute("SELECT exam_id FROM imaging_report_templates WHERE id = ?", (mine,)).fetchone()[0], self.opg)
+
     def test_another_clinics_exam_or_template_is_not_found(self):
         t = self.tpl()
         mgr2 = self.user("mgr2")
