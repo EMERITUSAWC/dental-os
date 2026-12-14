@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Discharge summary") }}{% endblock %}
+{% block body %}
+{% set p = d.patient %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("discharge summary") }}</h1>
+{{ tabs(p, 'discharge') }}
+<p class="muted small">{{ _("The draft is filled from the record of the stay. Check it, then write the clinical summary, the medicines to continue and the follow-up. A dentist or a manager signs it off; it is then kept with the person's letters.") }}</p>
+<section class="card">
+  <form method="post" action="{{ url_for('discharge.write', vid=d.visit.id) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="ds-to">{{ _("To (for example the family doctor)") }}</label><input id="ds-to" name="addressee" maxlength="300" value="{{ addressee }}">
+    <label for="ds-body">{{ _("Summary") }}</label><textarea id="ds-body" name="body" rows="30" maxlength="8000" required>{{ body }}</textarea>
+    {% if user.role in ('dentist', 'manager') %}<p><button class="primary" type="submit">{{ _("Sign off and save") }}</button></p>
+    {% else %}<p class="muted">{{ _("A dentist or a manager signs off the summary.") }}</p>{% endif %}
+  </form>
+</section>
+{% endblock %}

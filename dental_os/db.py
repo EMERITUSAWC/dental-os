@@ -69,6 +69,7 @@ def ensure_column(conn, table, column, ddl):
 
 # New columns on tables that already existed in an earlier version: (table, column, definition).
 COLUMN_UPGRADES = [
+    ("visits", "discharge_letter_id", "INTEGER"),                          # 0.109: the discharge summary of a bed stay
     ("stock_moves", "batch_no", "TEXT"),                                  # 0.107: batch numbers, moves from one batch, recalls
     ("stock_moves", "from_move_id", "INTEGER"),
     ("stock_moves", "recalled_on", "TEXT"),
