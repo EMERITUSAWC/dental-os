@@ -192,6 +192,8 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
   problem list, with possible members listed on each register.
 - 0.103: tighter tests for 0.97 to 0.100 (no new screens): the session, letter, problem list and register code of those releases was
   broken on purpose in 151 places and the gaps that showed are closed with new tests. Re-checked on top of 0.102 (see the change note).
+- 0.104: three tests that failed only at certain times of day are fixed (no change to the program): `test_v19` on Monday mornings, `test_v16` and
+  `test_v86` just after midnight. Each failure was reproduced with a stopped clock first (see the change note).
 - 0.105: tariff group suggestions (for example the NHIS G-DRG) when charging a visit or theatre case, from the clinic's own diagnosis
   rules and the groups it charged before with the same diagnoses.
 

@@ -286,7 +286,8 @@ class BoardTests(Diary):
         self.conn.execute("""INSERT INTO appointments(clinic_id, patient_id, provider_id, chair_id, start_at, duration_min, status)
                              VALUES (1, 1, 1, 1, ?, 30, 'scheduled')""", (start.strftime("%Y-%m-%d %H:%M"),))
         aid = self.conn.execute("SELECT MAX(id) FROM appointments").fetchone()[0]
-        lanes = S.board(self.conn, self.clinic, now.date())
+        day = start.date()                                  # just after midnight the appointment is on yesterday's board
+        lanes = S.board(self.conn, self.clinic, day)
         self.assertEqual(len(lanes["expected"]), 1)
         self.assertGreaterEqual(lanes["expected"][0]["late"], 19)
         with self.assertRaises(S.SchedulingError):
@@ -301,7 +302,7 @@ class BoardTests(Diary):
         a = S.get_appointment(self.conn, 1, aid)
         self.assertEqual(a["status"], "complete")
         self.assertTrue(a["arrived_at"] and a["seated_at"] and a["dismissed_at"])
-        self.assertEqual(len(S.board(self.conn, self.clinic, now.date())["left"]), 1)
+        self.assertEqual(len(S.board(self.conn, self.clinic, day)["left"]), 1)
         actions = [r[0] for r in self.conn.execute("SELECT action FROM audit_log WHERE object_id = ? AND action LIKE 'appointment.stage.%'", (aid,))]
         self.assertEqual(len(actions), 5)
 
