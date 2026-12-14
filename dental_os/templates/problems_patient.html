@@ -12,6 +12,13 @@
   <label for="pb-title">{{ _("Title (only if the code is not on the list)") }}</label><input id="pb-title" name="title" maxlength="200">
   <label for="pb-onset">{{ _("Began on (if known)") }}</label><input id="pb-onset" type="date" name="onset">
   <p><button class="primary" type="submit">{{ _("Add the problem") }}</button></p></form>
+{% if suggested %}<section class="card"><h2>{{ _("Suggested from diagnoses on treatments") }}</h2>
+<p class="muted small">{{ _("These diagnoses were recorded on this person's treatments and belong to a disease register, but are not on the problem list. Add one only if it is right for this person.") }}</p>
+<div class="tbl-wrap"><table><tr><th>{{ _("Code") }}</th><th>{{ _("Problem") }}</th><th>{{ _("Register") }}</th><th>{{ _("First recorded") }}</th><th></th></tr>
+{% for s in suggested %}<tr><td class="nw">{{ s.code }}</td><td>{{ s.title }}</td><td>{{ _(registers[s.register]) }}</td><td class="nw">{{ s.first_seen }}</td>
+  <td><form method="post" action="{{ url_for('problems.add', pid=p.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="code" value="{{ s.code }}">
+    <button type="submit">{{ _("Add to the problem list") }}</button></form></td></tr>{% endfor %}
+</table></div></section>{% endif %}
 <section class="card"><h2>{{ _("Problem list") }}</h2>
 {% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Code") }}</th><th>{{ _("Problem") }}</th><th>{{ _("Began") }}</th><th>{{ _("State") }}</th><th>{{ _("Register") }}</th><th></th></tr>
 {% for r in rows %}<tr><td class="nw">{{ r.code }}</td><td>{{ r.title }}</td><td class="nw">{{ r.onset or '' }}</td>
@@ -21,6 +28,7 @@
     <input type="date" name="on" aria-label="{{ _('Resolved on') }}"> <button type="submit">{{ _("Mark resolved") }}</button></form>{% endif %}</td></tr>{% endfor %}
 </table></div>{% else %}<p class="muted">{{ _("No problems recorded.") }}</p>{% endif %}</section>
 {% if on %}<section class="card"><h2>{{ _("Register reviews") }}</h2>
+{% if readings.bp %}<p class="small">{{ _("Newest blood pressure") }}: {{ readings.bp[0] }}/{{ readings.bp[1] }} <span class="muted">{{ readings.bp_on }}, {{ _("from the Vitals page") if readings.bp_from == 'vitals' else _("from a review") }}</span></p>{% endif %}
 {% for reg in on %}<form method="post" action="{{ url_for('problems.review', pid=p.id, register=reg) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
   <strong>{{ _(registers[reg]) }}</strong> <input type="date" name="on" aria-label="{{ _('Date of the review') }}">
   <label>{{ _("Blood pressure") }} <input name="systolic" inputmode="numeric" maxlength="3" size="3" aria-label="{{ _('Top number') }}"> / <input name="diastolic" inputmode="numeric" maxlength="3" size="3" aria-label="{{ _('Bottom number') }}"></label>

@@ -43,6 +43,7 @@ def patient(pid):
     rows = PR.for_patient(db, g.clinic["id"], pid)
     on = sorted({r["register"] for r in rows if r["register"] and r["status"] == "active"})
     return render_template("problems_patient.html", p=p, rows=rows, on=on, reviews=PR.reviews_for_patient(db, g.clinic["id"], pid),
+                           suggested=PR.suggestions(db, g.clinic["id"], pid), readings=PR.latest_readings(db, g.clinic["id"], pid),
                            dx=diagnoses(db, g.clinic["id"]), **_words())
 
 
@@ -83,7 +84,8 @@ def registers():
     if register is not None and register not in PR.REGISTERS:
         abort(404)
     rows = PR.members(db, g.clinic, register) if register else None
-    return render_template("registers.html", summary=PR.summary(db, g.clinic), register=register, rows=rows,
+    possible = PR.possible_members(db, g.clinic, register) if register else None
+    return render_template("registers.html", summary=PR.summary(db, g.clinic), register=register, rows=rows, possible=possible,
                            settings=PR.settings(db, g.clinic["id"]), intervals=PR.intervals(db, g.clinic["id"]), **_words())
 
 
