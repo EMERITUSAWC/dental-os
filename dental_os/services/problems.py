@@ -20,7 +20,7 @@ Version 0.100 adds readings to a review (blood pressure, HbA1c in mmol/mol, peak
 clinic sets per register (none are built in: a target is the highest reading the clinic counts as on target), and a reminder message to
 everyone due a review who agreed to messages. The message never names the condition.
 
-Version 0.101 links the registers to the rest of the record. A blood pressure taken on the Vitals page counts as the person's newest
+Version 0.102 links the registers to the rest of the record. A blood pressure taken on the Vitals page counts as the person's newest
 reading when it is newer than the last one taken at a review (a review wins on the same day). An ICD-10 diagnosis recorded on a
 treatment (0.52) that belongs to a register, but is not open on the problem list, is suggested for the problem list on the person's page,
 and the register page lists such people as possible members. Nothing is added to the problem list without a clinician."""

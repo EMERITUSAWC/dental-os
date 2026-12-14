@@ -1,4 +1,4 @@
-# Changes in 0.101: the disease registers linked to the rest of the record
+# Changes in 0.102: the disease registers linked to the rest of the record
 
 Versions 0.99 and 0.100 built a coded problem list and four disease registers with review readings. But a blood pressure taken on the
 Vitals page did not show on the registers, and a diagnosis already recorded on a treatment (0.52) did not put anyone on a register. This

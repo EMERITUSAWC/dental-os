@@ -1,4 +1,4 @@
-"""v0.101: the registers linked to the rest of the record. Blood pressure from the Vitals page counts as the newest reading, and
+"""v0.102: the registers linked to the rest of the record. Blood pressure from the Vitals page counts as the newest reading, and
 register diagnoses on treatments are suggested for the problem list. Names are made up."""
 import datetime
 

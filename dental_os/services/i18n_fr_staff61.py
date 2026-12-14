@@ -1,4 +1,4 @@
-"""French for version 0.101: the registers linked to Vitals and to diagnoses recorded on treatments."""
+"""French for version 0.102: the registers linked to Vitals and to diagnoses recorded on treatments."""
 
 STAFF61 = {
     'Add to the problem list': 'Ajouter à la liste des problèmes',
