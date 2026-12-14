@@ -5,6 +5,7 @@
   a response     when a set is not low risk, who was told or what was called, recorded once with its time
   nursing notes  words, by kind (general, handover, wound, medicines, family)
   a care plan    what the person needs and how it is to be done, stopped when done or when the visit ends
+  fluid balance  each amount in or out in millilitres, by route, with totals per day, for the last 24 hours and since arrival (0.111)
 
 A wrong set or note is struck out with a coded reason and stays in the record. The ward board lists everyone in a bed with their latest score, when
 the next set is due (from the NEWS2 monitoring frequency), whether it is overdue, whether a response is still needed, their care items and the latest
@@ -24,6 +25,9 @@ RESPONSES = {"nurse_in_charge": "Nurse in charge told", "doctor": "Doctor told",
 NOTE_KINDS = {"general": "General", "handover": "Handover", "wound": "Wound", "medicines": "Medicines", "family": "Family"}
 NEEDS = {"hygiene": "Hygiene", "mobility": "Moving about", "pressure_care": "Pressure care", "falls_risk": "Falls risk", "nutrition": "Food and drink",
          "wound_care": "Wound care", "pain": "Pain", "infection_control": "Infection control", "other": "Other"}
+FLUID_IN = {"oral": "By mouth", "iv": "Into a vein (drip)", "tube": "Feeding tube", "blood": "Blood or blood products", "other_in": "Other in"}
+FLUID_OUT = {"urine": "Urine", "vomit": "Vomit", "drain": "Drain", "stool": "Stool", "gastric": "Stomach tube", "other_out": "Other out"}
+MAX_ML = 5000
 STRIKE_REASONS = {"wrong_person": "Wrong person", "wrong_value": "Wrong value", "duplicate": "Duplicate", "other": "Other"}
 BED_TYPES = ("inpatient", "day_case", "emergency")
 MAX_NOTE, MAX_INSTRUCTION, MAX_DAYS, MIN_AGE, FIRST_SET_MINUTES, LIST_LIMIT = 1000, 300, 366, 16, 60, 200
@@ -298,6 +302,62 @@ def stop_care_item(db, clinic, user, iid, now=None):
     audit.log(db, cid, user["id"], "nursing.care_stop", "nursing_care_item", iid, row["need"])
 
 
+# ----------------------------------------------------------------------------------------------------------------------------- fluid balance (0.111)
+def record_fluid(db, clinic, user, pid, direction, route, ml, at=None, now=None):
+    """Record one amount in or out, in whole millilitres, for a person who is here. Returns its id."""
+    cid, now = clinic["id"], _now(clinic, now)
+    _person(db, clinic, pid)
+    visit = _here(db, cid, pid)
+    if direction not in ("in", "out"):
+        raise NursingError("Say whether the fluid went in or came out.")
+    route = _code(route, FLUID_IN if direction == "in" else FLUID_OUT, "Pick the route, from the list.")
+    if not _whole(ml, 1, MAX_ML):
+        raise NursingError("Give the amount as a whole number of millilitres, from 1 to 5000.")
+    when = now if at in (None, "") else _time(at)
+    if when < parse_dt(visit["arrived_at"]):
+        raise NursingError("The time cannot be before the person arrived.")
+    if when > now:
+        raise NursingError("The time cannot be in the future.")
+    fid = db.execute("""INSERT INTO nursing_fluids(clinic_id, patient_id, visit_id, direction, route, ml, measured_at, recorded_by)
+                        VALUES (?,?,?,?,?,?,?,?)""", (cid, pid, visit["id"], direction, route, ml, to_str(when), user["id"])).lastrowid
+    audit.log(db, cid, user["id"], "nursing.fluid", "nursing_fluid", fid, f"{direction}:{route}")
+    return fid
+
+
+def strike_fluid(db, clinic, user, fid, reason, now=None):
+    _strike(db, clinic, user, "nursing_fluids", fid, reason, now, "That fluid entry was not found.", "That fluid entry is already struck out.",
+            "nursing.strike_fluid", "nursing_fluid")
+
+
+def _totals(rows):
+    """Millilitres in, out and the balance (in minus out), with a total per route."""
+    t = {"in": 0, "out": 0, "routes": {}}
+    for r in rows:
+        t[r["direction"]] += r["ml"]
+        t["routes"][r["route"]] = t["routes"].get(r["route"], 0) + r["ml"]
+    t["balance"] = t["in"] - t["out"]
+    t["entries"] = len(rows)
+    return t
+
+
+def fluid_balance(db, cid, visit_id, now):
+    """A visit's fluid balance: each day (midnight to midnight, clinic time) with its totals, newest first; the last 24 hours; the running balance
+    since the person arrived; and when urine was last recorded. Struck-out entries do not count."""
+    rows = [dict(r) for r in db.execute("""SELECT direction, route, ml, measured_at FROM nursing_fluids WHERE clinic_id = ? AND visit_id = ? AND void_reason = ''
+                                           ORDER BY measured_at, id""", (cid, visit_id)).fetchall()]
+    by_day = {}
+    for r in rows:
+        by_day.setdefault(r["measured_at"][:10], []).append(r)
+    days = [dict(_totals(v), day=k) for k, v in sorted(by_day.items(), reverse=True)]
+    since = to_str(now - timedelta(hours=24))
+    last_24 = _totals([r for r in rows if since < r["measured_at"] <= to_str(now)])
+    urine = [r["measured_at"] for r in rows if r["route"] == "urine"]
+    last_urine = urine[-1] if urine else None
+    hours = int((now - parse_dt(last_urine)).total_seconds() // 3600) if last_urine else None
+    return {"days": days, "last_24": last_24, "since_arrival": _totals(rows), "last_urine": last_urine, "hours_since_urine": hours,
+            "today": next((d for d in days if d["day"] == now.date().isoformat()), _totals([]))}
+
+
 def end_visit(db, cid, visit_id, ended_at):
     """A visit has ended: its care items end with it, at the time the person left (never before the item started)."""
     db.execute("""UPDATE nursing_care_items SET status = 'stopped', stopped_at = CASE WHEN started_at > ? THEN started_at ELSE ? END
@@ -355,8 +415,12 @@ def for_patient(db, clinic, pid, now=None):
         """SELECT c.*, ru.display_name AS recorded_name FROM nursing_care_items c LEFT JOIN users ru ON ru.id = c.started_by
            WHERE c.clinic_id = ? AND c.patient_id = ?
            ORDER BY CASE c.status WHEN 'active' THEN 0 ELSE 1 END, c.started_at, c.id LIMIT ?""", (cid, pid, LIST_LIMIT)).fetchall()]
+    fluids = [dict(r, struck=bool(r["void_reason"])) for r in db.execute(
+        """SELECT f.*, ru.display_name AS recorded_name FROM nursing_fluids f LEFT JOIN users ru ON ru.id = f.recorded_by
+           WHERE f.clinic_id = ? AND f.patient_id = ? ORDER BY f.measured_at DESC, f.id DESC LIMIT ?""", (cid, pid, LIST_LIMIT)).fetchall()]
+    balance = fluid_balance(db, cid, visit["id"], now) if visit else None
     return {"here": dict(visit) if visit else None, "latest": latest, "due": due, "needs_response": _needs_response(latest), "observations": observations,
-            "notes": notes, "care_items": items}
+            "notes": notes, "care_items": items, "fluids": fluids, "balance": balance}
 
 
 def board(db, clinic, ward_id=None, now=None):
@@ -388,7 +452,8 @@ def board(db, clinic, ward_id=None, now=None):
                              ORDER BY noted_at DESC, id DESC LIMIT 1""", (cid, r["visit_id"])).fetchone()
         rows.append({"stay_id": r["stay_id"], "ward_id": r["ward_id"], "ward": r["ward"], "bed_id": r["bed_id"], "bed": r["bed"], "patient_id": r["patient_id"],
                      "name": f"{r['first_name']} {r['last_name']}", "visit_id": r["visit_id"], "visit_type": r["visit_type"], "reason": r["reason"],
-                     "latest": latest, "needs_response": needs, "care_items": care, "handover": dict(hand) if hand else None, **due})
+                     "latest": latest, "needs_response": needs, "care_items": care, "handover": dict(hand) if hand else None,
+                     "fluids": fluid_balance(db, cid, r["visit_id"], now), **due})
         counts["beds"] += 1
         counts["overdue"] += due["state"] == "overdue"
         counts["needs_response"] += needs

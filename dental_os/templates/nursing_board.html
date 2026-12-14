@@ -10,7 +10,7 @@
   <button type="submit">{{ _("Show") }}</button></form>
 <p>{{ _("%(n)s in a bed: %(o)s overdue, %(r)s waiting for a response, %(h)s high.", n=b.counts.beds, o=b.counts.overdue, r=b.counts.needs_response, h=b.counts.high) }}</p>
 {% if b.rows %}
-<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Ward") }}</th><th>{{ _("Bed") }}</th><th>{{ _("Patient") }}</th><th>{{ _("Latest set") }}</th><th>{{ _("Next set") }}</th><th>{{ _("Care") }}</th><th>{{ _("Handover") }}</th></tr>
+<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Ward") }}</th><th>{{ _("Bed") }}</th><th>{{ _("Patient") }}</th><th>{{ _("Latest set") }}</th><th>{{ _("Next set") }}</th><th>{{ _("Fluids today") }}</th><th>{{ _("Care") }}</th><th>{{ _("Handover") }}</th></tr>
   {% for r in b.rows %}<tr><td>{{ r.ward }}</td><td>{{ r.bed }}</td>
     <td><a href="{{ url_for('nursing.patient', pid=r.patient_id) }}">{{ r.name }}</a><br><span class="muted small">{{ _(visit_types[r.visit_type]) }}{% if r.reason %}: {{ r.reason }}{% endif %}</span></td>
     <td>{% if r.latest %}<span class="pill {{ 'bad' if r.latest.news_level == 'high' else ('warn' if r.latest.news_level in ('medium', 'low_medium') else '') }}">{{ r.latest.news_score }} {{ _(levels[r.latest.news_level]) }}</span>
@@ -21,6 +21,8 @@
       {% elif r.state == 'overdue' %}<span class="badge">{{ _("Overdue") }}</span> {{ _("%(n)s min", n=r.minutes_over) }}<br><span class="muted small">{{ _("Due") }} {{ r.due_at }}</span>
       {% else %}{{ _("On time") }}<br><span class="muted small">{{ _("Due") }} {{ r.due_at }}</span>{% endif %}
       {% if r.first %}<br><span class="muted small">{{ _("First set after arrival") }}</span>{% endif %}</td>
+    <td class="small nw">{% if r.fluids.today.entries %}{{ _("in %(i)s, out %(o)s", i=r.fluids.today["in"], o=r.fluids.today.out) }}<br>{{ _("balance %(b)s ml", b=r.fluids.today.balance) }}{% else %}<span class="muted">-</span>{% endif %}
+      {% if r.fluids.last_urine %}<br><span class="muted">{{ _("Urine %(n)s h ago", n=r.fluids.hours_since_urine) }}</span>{% endif %}</td>
     <td class="small">{% for c in r.care_items %}<div>{{ _(needs[c.need]) }}: {{ c.instruction }}</div>{% else %}<span class="muted">-</span>{% endfor %}</td>
     <td class="small">{% if r.handover %}{{ r.handover.body }}<br><span class="muted">{{ r.handover.noted_at }}</span>{% else %}<span class="muted">-</span>{% endif %}</td></tr>{% endfor %}
 </table></div></section>

@@ -75,6 +75,38 @@
 {% else %}<p class="muted">{{ _("No notes have been written for this person.") }}</p>{% endif %}
 </section>
 
+<section class="card"><h2>{{ _("Fluid balance") }}</h2>
+{% if d.balance %}{% set fb = d.balance %}
+  <p>{{ _("Today") }}: {{ _("in %(i)s ml, out %(o)s ml, balance %(b)s ml.", i=fb.today["in"], o=fb.today["out"], b=fb.today.balance) }}
+    {{ _("Last 24 hours") }}: {{ _("in %(i)s ml, out %(o)s ml, balance %(b)s ml.", i=fb.last_24["in"], o=fb.last_24["out"], b=fb.last_24.balance) }}
+    {{ _("Since arrival") }}: {{ _("balance %(b)s ml.", b=fb.since_arrival.balance) }}</p>
+  <p>{% if fb.last_urine %}{{ _("Urine last recorded at %(t)s, %(n)s hours ago.", t=fb.last_urine, n=fb.hours_since_urine) }}{% else %}{{ _("No urine recorded in this visit.") }}{% endif %}</p>
+  <form method="post" action="{{ url_for('nursing.fluid', pid=p.id) }}" class="card">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="nf-at">{{ _("Time (leave empty for now)") }}</label><input id="nf-at" type="datetime-local" name="at">
+    <label for="nf-dir">{{ _("In or out") }}</label>
+    <select id="nf-dir" name="direction"><option value="in">{{ _("In") }}</option><option value="out">{{ _("Out") }}</option></select>
+    <label for="nf-in">{{ _("Route in") }}</label>
+    <select id="nf-in" name="route_in">{% for k, label in fluid_in.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <label for="nf-out">{{ _("Route out") }}</label>
+    <select id="nf-out" name="route_out">{% for k, label in fluid_out.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <label for="nf-ml">{{ _("Amount (ml)") }}</label><input id="nf-ml" name="ml" inputmode="numeric" required>
+    <p><button class="primary" type="submit">{{ _("Record the fluid") }}</button></p></form>
+  {% if fb.days %}<div class="tbl-wrap"><table><tr><th>{{ _("Day") }}</th><th>{{ _("In (ml)") }}</th><th>{{ _("Out (ml)") }}</th><th>{{ _("Balance (ml)") }}</th><th>{{ _("Urine (ml)") }}</th></tr>
+    {% for day in fb.days %}<tr><td class="nw">{{ day.day }}</td><td>{{ day["in"] }}</td><td>{{ day.out }}</td><td>{{ day.balance }}</td><td>{{ day.routes.get('urine', 0) }}</td></tr>{% endfor %}
+  </table></div>{% endif %}
+{% endif %}
+{% if d.fluids %}<div class="tbl-wrap"><table><tr><th>{{ _("Time") }}</th><th>{{ _("In or out") }}</th><th>{{ _("Route") }}</th><th>{{ _("Amount (ml)") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for f in d.fluids %}<tr {% if f.struck %}class="muted"{% endif %}><td class="nw">{{ f.measured_at }}<br><span class="muted small">{{ f.recorded_name }}</span></td>
+    <td>{{ _("In") if f.direction == 'in' else _("Out") }}</td><td>{{ _((fluid_in if f.direction == 'in' else fluid_out)[f.route]) }}</td><td>{{ f.ml }}</td>
+    <td class="small">{% if f.struck %}{{ _("Struck out") }}: {{ _(strike_reasons[f.void_reason]) }}
+      {% else %}<form method="post" action="{{ url_for('nursing.strike_fluid', fid=f.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+        <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for k, label in strike_reasons.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+        <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% elif not d.balance %}<p class="muted">{{ _("No fluids have been recorded for this person.") }}</p>{% endif %}
+</section>
+
 <section class="card"><h2>{{ _("Care plan") }}</h2>
 {% if d.here %}<form method="post" action="{{ url_for('nursing.care', pid=p.id) }}" class="card">
   <input type="hidden" name="_csrf" value="{{ csrf_token }}">
