@@ -1,4 +1,4 @@
-"""French for version 0.103: tariff group suggestions from diagnoses (for example the NHIS G-DRG)."""
+"""French for version 0.104: tariff group suggestions from diagnoses (for example the NHIS G-DRG)."""
 
 STAFF62 = {
     'A CSV or Excel file with two columns: diagnosis and group code. Each group code must already be on the tariff list. The file is read and then deleted; it is not kept.': 'Un fichier CSV ou Excel à deux colonnes : diagnostic et code du groupe. Chaque code de groupe doit déjà figurer dans la liste des tarifs. Le fichier est lu puis supprimé ; il n’est pas conservé.',
