@@ -166,6 +166,18 @@ class Balance(Fluids):
         b = self.bal(now=70)
         self.assertEqual((b["last_urine"], b["hours_since_urine"]), ("2026-12-08 08:10", 3))
 
+    def test_the_latest_of_several_urines_is_the_last(self):
+        self.here()
+        self.fl("out", "urine", 100, at=-110)
+        self.fl("out", "urine", 100, at=-50)
+        self.assertEqual(self.bal()["last_urine"], "2026-12-08 09:10")
+
+    def test_today_is_empty_when_only_yesterday_has_entries(self):
+        self.here(at=-60 * 20)
+        self.fl("in", "oral", 400, at=-60 * 12)                                      # 2026-12-07 22:00
+        b = self.bal()
+        self.assertEqual(([d["day"] for d in b["days"]], b["today"]["in"], b["today"]["entries"]), (["2026-12-07"], 0, 0))
+
     def test_struck_urine_does_not_count_as_the_last(self):
         self.here()
         self.fl("out", "urine", 100, at=-110)
