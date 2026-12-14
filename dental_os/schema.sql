@@ -3434,3 +3434,48 @@ CREATE TABLE IF NOT EXISTS specialty_sessions (
   UNIQUE (specialty_clinic_id, day, start_time)
 );
 CREATE INDEX IF NOT EXISTS idx_specialty_sessions_day ON specialty_sessions(clinic_id, specialty_clinic_id, day);
+
+-- 0.99: problem list and disease registers (services/problems.py)
+CREATE TABLE IF NOT EXISTS patient_problems (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  code TEXT NOT NULL,                                    -- ICD-10, for example E11.9
+  title TEXT NOT NULL,
+  onset TEXT,                                            -- YYYY-MM-DD, when it began, if known
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','resolved')),
+  resolved_on TEXT,
+  recorded_by INTEGER REFERENCES users(id),
+  recorded_at TEXT NOT NULL,                             -- clinic time
+  CHECK ((status = 'resolved') = (resolved_on IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_patient_problems_patient ON patient_problems(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_patient_problems_code ON patient_problems(clinic_id, code, status);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_problem_per_code ON patient_problems(clinic_id, patient_id, code) WHERE status = 'active';
+CREATE TABLE IF NOT EXISTS register_settings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  register TEXT NOT NULL CHECK (register IN ('diabetes','hypertension','asthma','copd')),
+  months INTEGER NOT NULL CHECK (months BETWEEN 1 AND 60),
+  bp_sys_target INTEGER CHECK (bp_sys_target BETWEEN 80 AND 220),      -- 0.100: the clinic's own targets; none are built in
+  bp_dia_target INTEGER CHECK (bp_dia_target BETWEEN 40 AND 140),
+  hba1c_target INTEGER CHECK (hba1c_target BETWEEN 20 AND 200),        -- mmol/mol (IFCC)
+  UNIQUE (clinic_id, register)
+);
+CREATE TABLE IF NOT EXISTS register_reviews (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  register TEXT NOT NULL CHECK (register IN ('diabetes','hypertension','asthma','copd')),
+  reviewed_on TEXT NOT NULL,
+  reviewed_by INTEGER REFERENCES users(id),
+  systolic INTEGER CHECK (systolic BETWEEN 50 AND 300),                -- 0.100: readings taken at the review, all optional
+  diastolic INTEGER CHECK (diastolic BETWEEN 20 AND 200),
+  hba1c INTEGER CHECK (hba1c BETWEEN 15 AND 250),                      -- mmol/mol (IFCC)
+  peak_flow INTEGER CHECK (peak_flow BETWEEN 30 AND 1000),             -- litres a minute
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((systolic IS NULL) = (diastolic IS NULL)),
+  CHECK (systolic IS NULL OR systolic > diastolic),
+  UNIQUE (clinic_id, patient_id, register, reviewed_on)
+);
+CREATE INDEX IF NOT EXISTS idx_register_reviews_patient ON register_reviews(clinic_id, patient_id);

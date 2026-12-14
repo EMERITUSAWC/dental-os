@@ -32,6 +32,9 @@ KINDS = {
     "reactivation": ("Not seen for a while",
                      "Hello {first_name}, this is {clinic}. It has been a while since we last saw you. "
                      "If you would like a check-up, reply to this message and we will find a time that suits you.", ()),
+    "register_review": ("Health review due",
+                        "Hello {first_name}, this is {clinic}. It is time for your regular health review. "
+                        "Reply to this message and we will find a time that suits you.", ()),
     "birthday": ("Birthday greeting",
                  "Happy birthday {first_name}, from all of us at {clinic}.", ()),
     "portal_link": ("Patient link",

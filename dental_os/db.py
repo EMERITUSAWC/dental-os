@@ -80,6 +80,13 @@ COLUMN_UPGRADES = [
     ("clinic_referrals", "slot_time", "TEXT"),
     ("clinic_referrals", "referral_letter_id", "INTEGER"),               # 0.98: the referral letter and the letter back, once written
     ("clinic_referrals", "outcome_letter_id", "INTEGER"),
+    ("register_settings", "bp_sys_target", "INTEGER"),                   # 0.100: targets the clinic sets, and readings at a review
+    ("register_settings", "bp_dia_target", "INTEGER"),
+    ("register_settings", "hba1c_target", "INTEGER"),
+    ("register_reviews", "systolic", "INTEGER"),
+    ("register_reviews", "diastolic", "INTEGER"),
+    ("register_reviews", "hba1c", "INTEGER"),
+    ("register_reviews", "peak_flow", "INTEGER"),
     ("visits", "payer_ref", "TEXT NOT NULL DEFAULT ''"),                 # 0.94: the payer's attendance code
     ("migration_runs", "file_sha256", "TEXT"),                           # 0.91: the uploaded file's fingerprint
     ("migration_runs", "file_bytes", "INTEGER"),

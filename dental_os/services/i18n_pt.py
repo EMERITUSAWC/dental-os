@@ -212,6 +212,7 @@ WORDS = {
     "Emergency department": "Serviço de urgência",
     "Pharmacy and network": "Farmácia e rede",
     "Hospital billing": "Faturação hospitalar",
+    "Disease registers": "Registos de doenças",
     "Specialty clinics": "Consultas de especialidade",
     "Pharmacy check": "Verificação na farmácia",
     "Pharmacy: scan to check this prescription is genuine and to record that it was dispensed.": "Farmácia: digitalize para confirmar que esta receita é autêntica e para registar que foi dispensada.",
@@ -392,6 +393,7 @@ STARTERS = {
     "review_request": "Olá {first_name}, obrigado por visitar a {clinic}. Se ficou satisfeito com a visita, deixa-nos uma breve opinião? {review_link}",
     "birthday": "Feliz aniversário, {first_name}, de toda a equipa da {clinic}.",
     "reactivation": "Olá {first_name}, fala a {clinic}. Há algum tempo que não o vemos. Se quiser uma consulta de controlo, responda a esta mensagem e encontramos uma hora que lhe convenha.",
+    "register_review": "Olá {first_name}, fala a {clinic}. Chegou a altura da sua consulta de saúde regular. Responda a esta mensagem e encontramos uma hora que lhe convenha.",
     "portal_link": "Olá {first_name}, aqui está a sua ligação privada da {clinic}: {link} Mostra as suas consultas e permite preencher o seu questionário de saúde. Por favor, não a partilhe."
 }
 

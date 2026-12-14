@@ -40,7 +40,7 @@ DIRECT = ["erx_sends", "xray_ai_reads", "aftercare_given", "refunds", "reactivat
           "tooth_conditions", "perio_charts", "clinical_notes", "consents", "patient_files", "treatment_plans", "memberships",
           "payment_plans", "patient_cover", "claims", "invoices", "outbox", "booking_requests", "intake_submissions", "lab_cases",
           "data_requests", "prescriptions", "referrals_out", "vitals", "letters", "contact_log", "image_mounts", "tasks", "pay_links",
-          "calls", "steri_packs", "nhs_courses", "imaging_requests", "ortho_cases", "statement_items", "staff_messages", "saved_cards", "card_charges", "form_responses", "external_results", "external_orders", "visits", "dispenses", "lab_orders", "imaging_orders", "ed_episodes", "theatre_cases", "nursing_observations", "nursing_notes", "nursing_care_items", "lab_alerts", "clinic_referrals"]
+          "calls", "steri_packs", "nhs_courses", "imaging_requests", "ortho_cases", "statement_items", "staff_messages", "saved_cards", "card_charges", "form_responses", "external_results", "external_orders", "visits", "dispenses", "lab_orders", "imaging_orders", "ed_episodes", "theatre_cases", "nursing_observations", "nursing_notes", "nursing_care_items", "lab_alerts", "clinic_referrals", "patient_problems", "register_reviews"]
 # child table -> (column that points at the parent, parent table). Rows are found through the parent.
 CHILD = {"rx_links": ("prescription_id", "prescriptions"), "xray_checks": ("file_id", "patient_files"), "xray_ai_findings": ("read_id", "xray_ai_reads"), "kit_uses": ("procedure_id", "procedures"), "complaint_steps": ("complaint_id", "complaints"), "perio_readings": ("chart_id", "perio_charts"), "plan_items": ("plan_id", "treatment_plans"),
          "plan_events": ("plan_id", "treatment_plans"), "membership_charges": ("membership_id", "memberships"),
@@ -56,6 +56,7 @@ NOT_RECORDS = {"theatres": "the clinic's list of operating theatres; nothing abo
                "lab_panels": "the clinic's list of lab panels; nothing about any patient",
                "specialty_clinics": "the clinic's list of specialty clinics and their targets; nothing about any patient",
                "specialty_sessions": "the days and times the specialty clinics sit; nothing about any patient",
+               "register_settings": "how often each disease register is reviewed; nothing about any patient",
                "lab_panel_tests": "which of the clinic's lab tests are in each panel; nothing about any patient",
                "tariff_groups": "the clinic's list of tariff groups (for example G-DRG) and what each applies to; nothing about any patient",
                "imaging_exams": "the clinic's list of imaging exams with their prices; nothing about any patient",
@@ -252,6 +253,7 @@ def anonymise(db, clinic, user_id, pid, reason, confirm, request_id=None):
     db.execute("UPDATE visits SET reason = '', location = '', note = '', payer_ref = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE lab_alerts SET told = '(removed)' WHERE clinic_id = ? AND patient_id = ? AND told != ''", (cid, pid))
     db.execute("UPDATE clinic_referrals SET reason = '(removed)' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))      # 0.96
+    db.execute("UPDATE patient_problems SET title = '(removed)' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))      # 0.99: the code stays
     db.execute("UPDATE lab_result_changes SET reason = '' WHERE clinic_id = ? AND order_id IN (SELECT id FROM lab_orders WHERE clinic_id = ? AND patient_id = ?)",
                (cid, cid, pid))
     db.execute("UPDATE imaging_orders SET indication = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))

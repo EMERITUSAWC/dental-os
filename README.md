@@ -1,4 +1,4 @@
-# Dental OS, version 0.98
+# Dental OS, version 0.100
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.98: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.100: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -182,6 +182,10 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
   nobody else can take, and a cancelled session that marks its people to book again.
 - 0.98: a referral letter to the specialty clinic and a letter back to the referrer once the person was seen, each drafted from the
   record, edited by the clinician and kept with the person's letters.
+- 0.99: a problem list coded in ICD-10 for each person, and registers for diabetes, high blood pressure, asthma and COPD that show
+  who is due a review, with review intervals the clinic sets.
+- 0.100: readings at a register review (blood pressure, HbA1c, peak flow), targets the clinic sets with who is above them, and
+  review reminders on the send list that never name the condition.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

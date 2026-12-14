@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Disease registers") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Disease registers") }}</h1>
+<p class="muted small">{{ _("A register is everyone with an open problem in its ICD-10 codes. A person is due a review when the interval since their last review has passed, or from the day the problem was recorded if they have never been reviewed. The intervals are the clinic's own choice.") }}</p>
+<div class="tbl-wrap"><table><tr><th>{{ _("Register") }}</th><th>{{ _("People") }}</th><th>{{ _("Due a review") }}</th><th>{{ _("Above target") }}</th><th>{{ _("Review every (months)") }}</th></tr>
+{% for s in summary %}<tr><td><a href="{{ url_for('problems.registers', register=s.register) }}">{{ _(registers[s.register]) }}</a></td><td>{{ s.people }}</td><td>{% if s.due %}<span class="pill warn">{{ s.due }}</span>{% else %}0{% endif %}</td>
+  <td>{% if s.above %}<span class="pill warn">{{ s.above }}</span>{% else %}0{% endif %}</td>
+  <td>{% if user.role == 'manager' %}<form method="post" action="{{ url_for('problems.set_interval') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="register" value="{{ s.register }}">
+    <input name="months" value="{{ intervals[s.register] }}" inputmode="numeric" maxlength="2" aria-label="{{ _('Months between reviews') }}"> <button type="submit">{{ _("Save") }}</button></form>{% else %}{{ intervals[s.register] }}{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% if register %}{% set conf = settings[register] %}<section class="card"><h2>{{ _(registers[register]) }}</h2>
+<p class="small">{{ _("Targets") }}:
+  {% if conf.bp_sys_target %}{{ _("blood pressure %(s)s/%(d)s or under", s=conf.bp_sys_target, d=conf.bp_dia_target) }}{% else %}{{ _("no blood pressure target") }}{% endif %}{% if register == 'diabetes' %};
+  {% if conf.hba1c_target %}{{ _("HbA1c %(n)s mmol/mol or under", n=conf.hba1c_target) }}{% else %}{{ _("no HbA1c target") }}{% endif %}{% endif %}.
+  <span class="muted">{{ _("Targets are the clinic's own choice. None are built in.") }}</span></p>
+{% if user.role == 'manager' %}<form method="post" action="{{ url_for('problems.set_targets') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="register" value="{{ register }}">
+  <label>{{ _("Blood pressure target") }} <input name="bp_sys" value="{{ conf.bp_sys_target or '' }}" inputmode="numeric" maxlength="3" size="3" aria-label="{{ _('Top number') }}"> / <input name="bp_dia" value="{{ conf.bp_dia_target or '' }}" inputmode="numeric" maxlength="3" size="3" aria-label="{{ _('Bottom number') }}"></label>
+  {% if register == 'diabetes' %}<label>{{ _("HbA1c target (mmol/mol)") }} <input name="hba1c" value="{{ conf.hba1c_target or '' }}" inputmode="numeric" maxlength="3" size="3"></label>{% endif %}
+  <button type="submit">{{ _("Save targets") }}</button></form>{% endif %}
+{% if rows %}<form method="post" action="{{ url_for('problems.remind', register=register) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <button type="submit">{{ _("Add review reminders to the send list") }}</button> <span class="muted small">{{ _("Only people who are due and agreed to messages. The message does not name the condition.") }}</span></form>
+<div class="tbl-wrap"><table><tr><th>{{ _("Person") }}</th><th>{{ _("Codes") }}</th><th>{{ _("Last blood pressure") }}</th>{% if register == 'diabetes' %}<th>{{ _("Last HbA1c") }}</th>{% endif %}{% if register in ('asthma', 'copd') %}<th>{{ _("Last peak flow") }}</th>{% endif %}<th>{{ _("Last review") }}</th><th>{{ _("Next review due") }}</th><th></th></tr>
+{% for m in rows %}{% set r = m.readings %}<tr><td><a href="{{ url_for('problems.patient', pid=m.patient_id) }}">{{ m.first_name }} {{ m.last_name }}</a></td><td class="nw">{{ m.codes }}</td>
+  <td class="nw">{% if r.bp %}{{ r.bp[0] }}/{{ r.bp[1] }} <span class="muted small">{{ r.bp_on }}</span>{% if m.bp_above %} <span class="pill warn">{{ _("Above target") }}</span>{% endif %}{% else %}<span class="muted">{{ _("None") }}</span>{% endif %}</td>
+  {% if register == 'diabetes' %}<td class="nw">{% if r.hba1c %}{{ r.hba1c }} <span class="muted small">{{ r.hba1c_on }}</span>{% if m.hba1c_above %} <span class="pill warn">{{ _("Above target") }}</span>{% endif %}{% else %}<span class="muted">{{ _("None") }}</span>{% endif %}</td>{% endif %}
+  {% if register in ('asthma', 'copd') %}<td class="nw">{% if r.peak_flow %}{{ r.peak_flow }} <span class="muted small">{{ r.peak_flow_on }}</span>{% else %}<span class="muted">{{ _("None") }}</span>{% endif %}</td>{% endif %}
+  <td class="nw">{{ m.last_review or _("Never") }}</td>
+  <td class="nw">{{ m.due_on }}{% if m.due %} <span class="pill warn">{{ _("Due") }}</span>{% endif %}</td>
+  <td><form method="post" action="{{ url_for('problems.review', pid=m.patient_id, register=register) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ request.full_path }}">
+    <button type="submit">{{ _("Record a review today") }}</button></form></td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("Nobody is on this register.") }}</p>{% endif %}</section>{% endif %}
+{% endblock %}

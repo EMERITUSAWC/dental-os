@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Problems") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("Problem list") }}</h1>
+{{ tabs(p, 'problems') }}
+<form method="post" action="{{ url_for('problems.add', pid=p.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <h2>{{ _("Add a problem") }}</h2>
+  <p class="muted small">{{ _("Use the ICD-10 code. A code on the clinic's diagnosis list takes its title from there; for any other code, type the title.") }}</p>
+  <label for="pb-code">{{ _("ICD-10 code") }}</label><input id="pb-code" name="code" list="pb-dx" maxlength="7" required>
+  <datalist id="pb-dx">{% for code, title in dx.items() %}<option value="{{ code }}">{{ title }}</option>{% endfor %}</datalist>
+  <label for="pb-title">{{ _("Title (only if the code is not on the list)") }}</label><input id="pb-title" name="title" maxlength="200">
+  <label for="pb-onset">{{ _("Began on (if known)") }}</label><input id="pb-onset" type="date" name="onset">
+  <p><button class="primary" type="submit">{{ _("Add the problem") }}</button></p></form>
+<section class="card"><h2>{{ _("Problem list") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Code") }}</th><th>{{ _("Problem") }}</th><th>{{ _("Began") }}</th><th>{{ _("State") }}</th><th>{{ _("Register") }}</th><th></th></tr>
+{% for r in rows %}<tr><td class="nw">{{ r.code }}</td><td>{{ r.title }}</td><td class="nw">{{ r.onset or '' }}</td>
+  <td>{{ _(status_words[r.status]) }}{% if r.resolved_on %} <span class="small nw">{{ r.resolved_on }}</span>{% endif %}</td>
+  <td>{% if r.register %}{{ _(registers[r.register]) }}{% endif %}</td>
+  <td>{% if r.status == 'active' %}<form method="post" action="{{ url_for('problems.resolve', prid=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="date" name="on" aria-label="{{ _('Resolved on') }}"> <button type="submit">{{ _("Mark resolved") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No problems recorded.") }}</p>{% endif %}</section>
+{% if on %}<section class="card"><h2>{{ _("Register reviews") }}</h2>
+{% for reg in on %}<form method="post" action="{{ url_for('problems.review', pid=p.id, register=reg) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <strong>{{ _(registers[reg]) }}</strong> <input type="date" name="on" aria-label="{{ _('Date of the review') }}">
+  <label>{{ _("Blood pressure") }} <input name="systolic" inputmode="numeric" maxlength="3" size="3" aria-label="{{ _('Top number') }}"> / <input name="diastolic" inputmode="numeric" maxlength="3" size="3" aria-label="{{ _('Bottom number') }}"></label>
+  {% if reg == 'diabetes' %}<label>{{ _("HbA1c (mmol/mol)") }} <input name="hba1c" inputmode="numeric" maxlength="3" size="3"></label>{% endif %}
+  {% if reg in ('asthma', 'copd') %}<label>{{ _("Peak flow (litres a minute)") }} <input name="peak_flow" inputmode="numeric" maxlength="4" size="4"></label>{% endif %}
+  <button type="submit">{{ _("Record a review") }}</button></form>{% endfor %}
+<p class="muted small">{{ _("Readings are optional. Leave a box empty if it was not measured.") }}</p>
+{% if reviews %}<div class="tbl-wrap"><table><tr><th>{{ _("Register") }}</th><th>{{ _("Reviewed") }}</th><th>{{ _("Blood pressure") }}</th><th>{{ _("HbA1c (mmol/mol)") }}</th><th>{{ _("Peak flow (litres a minute)") }}</th><th>{{ _("By") }}</th></tr>
+{% for v in reviews %}<tr><td>{{ _(registers[v.register]) }}</td><td class="nw">{{ v.reviewed_on }}</td><td class="nw">{% if v.systolic %}{{ v.systolic }}/{{ v.diastolic }}{% endif %}</td>
+  <td>{{ v.hba1c if v.hba1c is not none else '' }}</td><td>{{ v.peak_flow if v.peak_flow is not none else '' }}</td><td>{{ v.by_name or '' }}</td></tr>{% endfor %}</table></div>{% endif %}
+</section>{% endif %}
+{% endblock %}

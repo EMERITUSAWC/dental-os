@@ -212,6 +212,7 @@ WORDS = {
     "Emergency department": "قسم الطوارئ",
     "Pharmacy and network": "الصيدلية والشبكة",
     "Hospital billing": "فوترة المستشفى",
+    "Disease registers": "سجلات الأمراض",
     "Specialty clinics": "العيادات التخصصية",
     "Pharmacy check": "تحقق الصيدلية",
     "Pharmacy: scan to check this prescription is genuine and to record that it was dispensed.": "الصيدلية: امسح الرمز للتحقق من أن هذه الوصفة أصلية ولتسجيل صرفها.",
@@ -392,6 +393,7 @@ STARTERS = {
     "review_request": "مرحباً {first_name}، شكراً لزيارتك {clinic}. إذا كنت راضياً عن زيارتك، هل تترك لنا تقييماً قصيراً؟ {review_link}",
     "birthday": "عيد ميلاد سعيد يا {first_name}، من كل فريق {clinic}.",
     "reactivation": "مرحباً {first_name}، معك {clinic}. مضى وقت منذ زيارتك الأخيرة. إذا أردت فحصاً، رد على هذه الرسالة وسنجد وقتاً يناسبك.",
+    "register_review": "مرحباً {first_name}، معك {clinic}. حان موعد مراجعتك الصحية الدورية. رد على هذه الرسالة وسنجد وقتاً يناسبك.",
     "portal_link": "مرحباً {first_name}، هذا رابطك الخاص في {clinic}: {link} يعرض مواعيدك ويتيح لك تعبئة استمارتك الصحية. يرجى عدم مشاركته."
 }
 
