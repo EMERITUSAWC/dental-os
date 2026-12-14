@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ _("Tariff groups") }}{% endblock %}
 {% block body %}
-<div class="row spread"><h1>{{ _("Tariff groups") }}</h1><a class="btn" href="{{ url_for('hospitalbill.unbilled') }}">{{ _("Not yet charged") }}</a></div>
+<div class="row spread"><h1>{{ _("Tariff groups") }}</h1><span><a class="btn" href="{{ url_for('hospitalbill.drg_rules') }}">{{ _("Diagnosis rules") }}</a> <a class="btn" href="{{ url_for('hospitalbill.unbilled') }}">{{ _("Not yet charged") }}</a></span></div>
 <p class="muted small">{{ _("A tariff group is one price for a whole visit or a whole operation, as payers that pay by diagnosis-related groups set it (for example the NHIS G-DRG list). No list comes with Dental OS: import the one your payer has given you, because payers change their prices.") }}</p>
 <form method="get" class="card row"><label for="payer_id">{{ _("Show the prices of") }}</label>
   <select id="payer_id" name="payer_id"><option value="">{{ _("The clinic's own prices") }}</option>{% for py in payers %}<option value="{{ py.id }}" {{ 'selected' if py.id == payer_id }}>{{ py.name }}</option>{% endfor %}</select>
