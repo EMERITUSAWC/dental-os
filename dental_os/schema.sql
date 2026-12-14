@@ -3480,7 +3480,7 @@ CREATE TABLE IF NOT EXISTS register_reviews (
 );
 CREATE INDEX IF NOT EXISTS idx_register_reviews_patient ON register_reviews(clinic_id, patient_id);
 
-CREATE TABLE IF NOT EXISTS drg_rules (                   -- 0.103: the clinic's own rules, a diagnosis (ICD-10 code or category) to a tariff group
+CREATE TABLE IF NOT EXISTS drg_rules (                   -- 0.104: the clinic's own rules, a diagnosis (ICD-10 code or category) to a tariff group
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),
   dx TEXT NOT NULL,

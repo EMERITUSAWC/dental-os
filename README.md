@@ -190,6 +190,8 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
   237 places and the gaps that showed are closed with new tests. One wrong file name in the 0.94 change note is fixed.
 - 0.102: blood pressure from the Vitals page counts on the registers, and register diagnoses on treatments are suggested for the
   problem list, with possible members listed on each register.
+- 0.103: tighter tests for 0.97 to 0.100 (no new screens): the session, letter, problem list and register code of those releases was
+  broken on purpose in 151 places and the gaps that showed are closed with new tests. Re-checked on top of 0.102 (see the change note).
 - 0.104: tariff group suggestions (for example the NHIS G-DRG) when charging a visit or theatre case, from the clinic's own diagnosis
   rules and the groups it charged before with the same diagnoses.
 

@@ -166,3 +166,57 @@ class Pages(Svc):
         self.assertIn("Book again", self.page(dent, "/specialty/patient/1"))
         self.page(dent, "/specialty/sessions?start=nonsense")
         self.assertEqual(self.login("desk").get("/specialty/sessions").status_code, 403)
+
+
+class Tightened97(Svc):
+    """0.102: the edges of sessions and slots, and who may reach the session routes."""
+
+    def test_a_session_may_start_today(self):
+        ids = self.add(first="2026-12-08", last="2026-12-08", weekdays=("1",))          # NOW is Tuesday 8 December
+        self.assertEqual(len(ids), 1)
+        self.refused("specialty_sessions", self.add, first="2026-12-07", last="2026-12-07", weekdays=("0",))
+
+    def test_slot_and_session_lengths_at_their_edges(self):
+        five = self.add(first=MON, last=MON, weekdays=("0",), start="09:00", end="09:05", step="5")
+        self.assertEqual(len(five), 1)
+        longest = self.add(first="2026-12-15", last="2026-12-15", weekdays=("1",), start="08:00", end="12:00", step="240", sc=self.ent)
+        self.assertEqual(len(longest), 1)
+        one = self.add(first="2026-12-16", last="2026-12-16", weekdays=("2",), start="09:00", end="09:20", step="20")
+        self.assertEqual(len(one), 1)
+        row = self.conn.execute("SELECT * FROM specialty_sessions WHERE id = ?", (one[0],)).fetchone()
+        self.assertEqual(S.slot_times(row), ["09:00"])                                    # exactly one slot long is enough
+        self.refused("specialty_sessions", self.add, first="2026-12-17", last="2026-12-17", weekdays=("3",), start="09:00", end="09:19", step="20")
+
+    def test_a_slot_that_starts_this_minute_is_not_free_and_cannot_be_booked(self):
+        sid = self.add()[0]                                                                # Monday 14th: 09:00, 09:20, 09:40
+        rid = self.accepted_ref()
+        at = datetime.datetime(2026, 12, 14, 9, 20)
+        free = [(x["day"], x["time"]) for x in S.free_slots(self.conn, self.clinic, self.eye, now=at)]
+        self.assertEqual(free[:2], [(MON, "09:40"), ("2026-12-16", "09:00")])
+        self.assertNotIn((MON, "09:20"), free)
+        self.assertEqual(self.refused("visits", S.book_slot, self.conn, self.clinic, self.user(), rid, sid, "09:20", now=at),
+                         "That slot has already gone. Pick a later one.")
+        S.book_slot(self.conn, self.clinic, self.user(), rid, sid, "09:40", now=at)
+        self.assertEqual(self.row(rid)["slot_time"], "09:40")
+
+    def test_free_slots_stop_at_the_limit(self):
+        self.add()                                                                         # four sessions of three slots
+        for limit in (1, 2, 3, 5, 11):
+            self.assertEqual(len(S.free_slots(self.conn, self.clinic, self.eye, now=NOW, limit=limit)), limit)
+        self.assertEqual(len(S.free_slots(self.conn, self.clinic, self.eye, now=NOW, limit=12)), 12)
+        self.assertEqual(len(S.free_slots(self.conn, self.clinic, self.eye, now=NOW, limit=50)), 12)
+
+    def test_front_desk_cannot_book_a_slot_and_a_dentist_cannot_add_sessions(self):
+        first = datetime.date.today() + datetime.timedelta(days=3)
+        wd = str(first.weekday())
+        sid = self.add(first=first.isoformat(), last=first.isoformat(), weekdays=(wd,))[0]
+        rid = self.accepted_ref()
+        self.conn.commit()
+        desk, dent = self.login("desk"), self.login("dent")
+        self.assertEqual(self.post(desk, f"/specialty/{rid}/book-slot", {"slot": f"{sid}|09:00"}).status_code, 403)
+        self.assertIsNone(self.db().execute("SELECT slot_time FROM clinic_referrals WHERE id = ?", (rid,)).fetchone()[0])
+        later = first + datetime.timedelta(days=7)
+        self.assertEqual(self.post(dent, "/specialty/sessions", {"clinic_id": str(self.eye), "first_day": later.isoformat(), "last_day": later.isoformat(),
+                                                                  "weekday": [str(later.weekday())], "start_time": "09:00", "end_time": "10:00",
+                                                                  "slot_minutes": "30"}).status_code, 403)
+        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM specialty_sessions").fetchone()[0], 1)
