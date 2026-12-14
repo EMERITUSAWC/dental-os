@@ -67,7 +67,10 @@ class Adding(Svc):
         eid = self.add()
         self.assertEqual(self.wrefused(SL.add, self.conn, self.clinic, self.user(), 1, "HERNIA REPAIR ", "p2", now=day(0)),
                          "This person is already on the list for that procedure.")
-        self.add(procedure="Cataract")
+        booked = self.add(procedure="Cataract", surgeon=self.surgeon)
+        self.wbook(booked)
+        self.assertEqual(self.wrefused(SL.add, self.conn, self.clinic, self.user(), 1, "Cataract", "p2", now=day(0)),
+                         "This person is already on the list for that procedure.")
         self.add(pid=2)
         SL.remove(self.conn, self.clinic, self.user(), eid, "declined", now=day(1))
         self.add(at=2)
@@ -134,7 +137,8 @@ class Booking(Svc):
         self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'theatre.waiting.book'").fetchone()[0], str(cid))
 
     def test_the_theatre_priority_follows_the_list_priority(self):
-        for n, (prio, want) in enumerate(SL.THEATRE_PRIORITY.items()):
+        wants = {"p1a": "emergency", "p1b": "urgent", "p2": "urgent", "p3": "elective", "p4": "elective"}
+        for n, (prio, want) in enumerate(wants.items()):
             eid = self.add(procedure=f"Op {n}", priority=prio, surgeon=self.surgeon)
             cid = self.wbook(eid, start=60 + n * 120)
             self.assertEqual(T.get(self.conn, 1, cid)["priority"], want, prio)
