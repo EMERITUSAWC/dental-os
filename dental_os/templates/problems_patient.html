@@ -29,6 +29,7 @@
 </table></div>{% else %}<p class="muted">{{ _("No problems recorded.") }}</p>{% endif %}</section>
 {% if on %}<section class="card"><h2>{{ _("Register reviews") }}</h2>
 {% if readings.bp %}<p class="small">{{ _("Newest blood pressure") }}: {{ readings.bp[0] }}/{{ readings.bp[1] }} <span class="muted">{{ readings.bp_on }}, {{ _("from the Vitals page") if readings.bp_from == 'vitals' else _("from a review") }}</span></p>{% endif %}
+{% if readings.hba1c %}<p class="small">{{ _("Newest HbA1c") }}: {{ readings.hba1c }} mmol/mol <span class="muted">{{ readings.hba1c_on }}, {{ _("from a lab result") if readings.hba1c_from == 'lab' else _("from a review") }}</span></p>{% endif %}
 {% for reg in on %}<form method="post" action="{{ url_for('problems.review', pid=p.id, register=reg) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
   <strong>{{ _(registers[reg]) }}</strong> <input type="date" name="on" aria-label="{{ _('Date of the review') }}">
   <label>{{ _("Blood pressure") }} <input name="systolic" inputmode="numeric" maxlength="3" size="3" aria-label="{{ _('Top number') }}"> / <input name="diastolic" inputmode="numeric" maxlength="3" size="3" aria-label="{{ _('Bottom number') }}"></label>
