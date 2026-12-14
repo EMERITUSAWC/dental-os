@@ -18,7 +18,12 @@ Audit entries say what happened and never carry the words typed.
 
 Version 0.100 adds readings to a review (blood pressure, HbA1c in mmol/mol, peak flow in litres a minute, all optional), targets the
 clinic sets per register (none are built in: a target is the highest reading the clinic counts as on target), and a reminder message to
-everyone due a review who agreed to messages. The message never names the condition."""
+everyone due a review who agreed to messages. The message never names the condition.
+
+Version 0.101 links the registers to the rest of the record. A blood pressure taken on the Vitals page counts as the person's newest
+reading when it is newer than the last one taken at a review (a review wins on the same day). An ICD-10 diagnosis recorded on a
+treatment (0.52) that belongs to a register, but is not open on the problem list, is suggested for the problem list on the person's page,
+and the register page lists such people as possible members. Nothing is added to the problem list without a clinician."""
 import re
 from datetime import date, timedelta
 
@@ -231,11 +236,15 @@ def members(db, clinic, register, now=None):
 
 def latest_readings(db, cid, pid):
     """The newest blood pressure, HbA1c and peak flow from any of the person's reviews, each with its date."""
-    out = {"bp": None, "bp_on": None, "hba1c": None, "hba1c_on": None, "peak_flow": None, "peak_flow_on": None}
+    out = {"bp": None, "bp_on": None, "bp_from": None, "hba1c": None, "hba1c_on": None, "peak_flow": None, "peak_flow_on": None}
     r = db.execute("""SELECT systolic, diastolic, reviewed_on FROM register_reviews WHERE clinic_id = ? AND patient_id = ? AND systolic IS NOT NULL
                       ORDER BY reviewed_on DESC, id DESC LIMIT 1""", (cid, pid)).fetchone()
     if r:
-        out["bp"], out["bp_on"] = (r["systolic"], r["diastolic"]), r["reviewed_on"]
+        out["bp"], out["bp_on"], out["bp_from"] = (r["systolic"], r["diastolic"]), r["reviewed_on"], "review"
+    v = db.execute("""SELECT bp_systolic, bp_diastolic, taken_at FROM vitals WHERE clinic_id = ? AND patient_id = ?
+                      AND bp_systolic IS NOT NULL AND bp_diastolic IS NOT NULL ORDER BY taken_at DESC, id DESC LIMIT 1""", (cid, pid)).fetchone()
+    if v and (out["bp_on"] is None or v["taken_at"][:10] > out["bp_on"]):
+        out["bp"], out["bp_on"], out["bp_from"] = (v["bp_systolic"], v["bp_diastolic"]), v["taken_at"][:10], "vitals"
     for col in ("hba1c", "peak_flow"):
         r = db.execute(f"""SELECT {col}, reviewed_on FROM register_reviews WHERE clinic_id = ? AND patient_id = ? AND {col} IS NOT NULL
                            ORDER BY reviewed_on DESC, id DESC LIMIT 1""", (cid, pid)).fetchone()
@@ -245,12 +254,13 @@ def latest_readings(db, cid, pid):
 
 
 def summary(db, clinic, now=None):
-    """Per register: how many people are on it, how many are due a review today and how many are above a target the clinic set."""
+    """Per register: how many people are on it, how many are due a review today, how many are above a target the clinic set, and how
+    many have one of its diagnoses on a treatment but not on their problem list."""
     out = []
     for key, label in REGISTERS.items():
         m = members(db, clinic, key, now)
         out.append({"register": key, "label": label, "people": len(m), "due": sum(1 for x in m if x["due"]),
-                    "above": sum(1 for x in m if x["above"])})
+                    "above": sum(1 for x in m if x["above"]), "possible": len(possible_members(db, clinic, key))})
     return out
 
 
@@ -325,3 +335,47 @@ def still_due(db, clinic, pid, key, now=None):
     if len(parts) != 4 or parts[1] not in REGISTERS:
         return False
     return any(m["patient_id"] == pid and m["due"] and m["due_on"] == parts[3] for m in members(db, clinic, parts[1], now))
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ suggestions
+def _coded(db, cid, pid=None):
+    """Diagnoses recorded on treatments that are not cancelled or voided, one row per person and code, with the first day seen."""
+    sql = """SELECT pr.patient_id, pr.dx_code AS code, MIN(substr(COALESCE(pr.done_on, pr.planned_on), 1, 10)) AS first_seen
+             FROM procedures pr JOIN patients p ON p.id = pr.patient_id
+             WHERE pr.clinic_id = ? AND pr.dx_code IS NOT NULL AND pr.dx_code != '' AND pr.status IN ('planned', 'done')
+               AND p.status != 'archived'"""
+    args = [cid]
+    if pid is not None:
+        sql += " AND pr.patient_id = ?"
+        args.append(pid)
+    return db.execute(sql + " GROUP BY pr.patient_id, pr.dx_code ORDER BY pr.patient_id, pr.dx_code", args).fetchall()
+
+
+def _open_codes(db, cid, pid):
+    return {r["code"] for r in db.execute("SELECT code FROM patient_problems WHERE clinic_id = ? AND patient_id = ? AND status = 'active'", (cid, pid))}
+
+
+def suggestions(db, cid, pid):
+    """Register diagnoses on this person's treatments that are not open on their problem list."""
+    names = diagnoses(db, cid)
+    have = _open_codes(db, cid, pid)
+    return [{"code": r["code"], "title": names.get(r["code"], ""), "register": register_of(r["code"]), "first_seen": r["first_seen"]}
+            for r in _coded(db, cid, pid) if register_of(r["code"]) and r["code"] not in have]
+
+
+def possible_members(db, clinic, register):
+    """People with a diagnosis from this register on a treatment who are not on the register."""
+    cid = clinic["id"]
+    on = {m["patient_id"] for m in members(db, clinic, register)}          # members() refuses an unknown register
+    found = {}
+    for r in _coded(db, cid):
+        if register_of(r["code"]) != register or r["patient_id"] in on:
+            continue
+        m = found.setdefault(r["patient_id"], {"patient_id": r["patient_id"], "codes": [], "first_seen": r["first_seen"]})
+        m["codes"].append(r["code"])
+        m["first_seen"] = min(m["first_seen"], r["first_seen"])
+    out = []
+    for pid, m in found.items():
+        p = db.execute("SELECT first_name, last_name FROM patients WHERE id = ?", (pid,)).fetchone()
+        out.append(dict(m, codes=", ".join(m["codes"]), first_name=p["first_name"], last_name=p["last_name"]))
+    return sorted(out, key=lambda x: (x["last_name"], x["first_name"], x["patient_id"]))
