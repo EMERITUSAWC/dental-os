@@ -87,3 +87,13 @@ class Pages(Svc):
         self.assertEqual(self.login("mgr2").get(f"/specialty/{rid}/letter/referral").status_code, 404)
         self.post(dent, f"/specialty/{rid}/letter/outcome", {"body": "Not seen yet, so this must be refused by the page."})
         self.assertIsNone(self.db().execute("SELECT outcome_letter_id FROM clinic_referrals").fetchone()[0])
+
+
+class Tightened98(Svc):
+    """0.102: the shortest letter that is kept."""
+
+    def test_a_letter_of_exactly_twenty_characters_is_kept(self):
+        rid = self.refer()
+        self.refused("letters", self.write, rid, "referral", "x" * 19)
+        lid = self.write(rid, "referral", "x" * 20)
+        self.assertEqual(self.letter(lid)["body"], "x" * 20)
