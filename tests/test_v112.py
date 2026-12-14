@@ -103,6 +103,7 @@ class Report(Svc):
         for start, end, msg in (("2026-12-31", "2026-12-01", "The first date comes after the last."),
                                 ("2026-1-1", "2026-12-01", "Give both dates as 2026-12-31."),
                                 ("2026-12-01", "tomorrow", "Give both dates as 2026-12-31."),
+                                ("20261201", "2026-12-31", "Give both dates as 2026-12-31."),
                                 ("2025-11-30", "2026-12-01", "A report can cover up to 366 days.")):
             with self.assertRaises(LT.LabError) as cm:
                 self.rep(start, end)
