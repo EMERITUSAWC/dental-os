@@ -11,7 +11,11 @@ A dose can be given up to an hour before it is due, and is overdue an hour after
 can then be recorded again. The round ends when it is stopped, when the prescription is cancelled, or when the visit ends.
 
 The round list shows every dose due on the wards from a day ago to the end of today, with what is due now and what is overdue. This is a record and a
-prompt: whether to give a medicine is the clinician's decision. Nothing typed is stored, and audit entries say what happened, never the medicine."""
+prompt: whether to give a medicine is the clinician's decision. Nothing typed is stored, and audit entries say what happened, never the medicine.
+
+From version 0.108 a medicine can also be given as needed (PRN): it has no set times, but the most doses in any 24 hours and the least time between
+two doses. Each dose given records why (pain, feeling sick and so on). A dose too soon after another, or one more than the 24-hour limit, is refused.
+Set times can be typed or made from "every 4, 6, 8, 12 or 24 hours from" a first time."""
 import re
 from datetime import datetime, timedelta
 
@@ -28,6 +32,11 @@ AUTO_STOPS = {"visit_ended": "The visit ended", "rx_cancelled": "The prescriptio
 ALL_STOPS = {**STOP_REASONS, **AUTO_STOPS}
 STRIKE_REASONS = {"wrong_person": "Wrong person", "wrong_value": "Wrong value", "duplicate": "Duplicate", "other": "Other"}
 STATES = {"due": "Due now", "overdue": "Overdue", "later": "Later", **OUTCOMES}
+SCHEDULES = {"times": "At set times", "prn": "As needed"}                                                  # 0.108
+PRN_REASONS = {"pain": "Pain", "nausea": "Feeling sick", "fever": "Fever", "agitation": "Agitation", "breathlessness": "Breathlessness",
+               "sleep": "To help sleep", "other": "Other"}
+EVERY_HOURS = (4, 6, 8, 12, 24)             # "every so many hours" is turned into times of day
+MAX_PER_DAY, MIN_GAP = (1, 24), (15, 1440)
 BED_TYPES = ("inpatient", "day_case", "emergency")
 MAX_TIMES = 6
 EARLY_MINUTES = 60          # a dose can be given this long before it is due
@@ -114,8 +123,26 @@ def _order(db, cid, oid):
 
 
 # ----------------------------------------------------------------------------------------------------------------------------- starting and stopping
-def start(db, clinic, user, pid, item_id, times, at=None, now=None):
-    """Put a prescribed medicine on the round. Returns the round's id."""
+def times_every(first, hours):
+    """Times of day for a dose every `hours` hours from `first` (08:00 every 6 hours is 02:00 08:00 14:00 20:00)."""
+    if not _int(hours) or hours not in EVERY_HOURS:
+        raise RoundError("Pick every 4, 6, 8, 12 or 24 hours.")
+    start_at = parse_times(first)
+    if len(start_at) != 1:
+        raise RoundError(TIMES_HELP)
+    h, m = (int(x) for x in start_at[0].split(":"))
+    return sorted(f"{(h + k * hours) % 24:02d}:{m:02d}" for k in range(24 // hours))
+
+
+def _whole(value, low, high, message):
+    if not _int(value) or not low <= value <= high:
+        raise RoundError(message)
+    return value
+
+
+def start(db, clinic, user, pid, item_id, times, at=None, now=None, schedule="times", max_per_day=None, min_gap_minutes=None):
+    """Put a prescribed medicine on the round. Returns the round's id. A medicine given as needed (schedule 'prn') has no times, but the most doses
+    in any 24 hours and the least time between two doses."""
     cid, now = clinic["id"], _now(clinic, now)
     if not permissions.can_sign(user):
         raise RoundError("Only a dentist or a manager can put a medicine on the ward round.")
@@ -131,15 +158,27 @@ def start(db, clinic, user, pid, item_id, times, at=None, now=None):
         raise RoundError("That prescription was cancelled.")
     if db.execute("SELECT 1 FROM ward_med_orders WHERE clinic_id = ? AND prescription_item_id = ? AND status = 'active'", (cid, item_id)).fetchone():
         raise RoundError("That medicine is already on the round.")
-    times = parse_times(times)
+    if schedule == "prn":
+        if times not in (None, "", []):
+            raise RoundError("A medicine given as needed has no set times.")
+        times = []
+        max_per_day = _whole(max_per_day, *MAX_PER_DAY, "Give the most doses in 24 hours as a whole number from 1 to 24.")
+        min_gap_minutes = _whole(min_gap_minutes, *MIN_GAP, "Give the least time between doses, from 15 minutes to 24 hours.")
+    elif schedule == "times":
+        if max_per_day is not None or min_gap_minutes is not None:
+            raise RoundError("A limit per day and a gap belong to a medicine given as needed.")
+        times = parse_times(times)
+    else:
+        raise RoundError("Pick set times or as needed.")
     when = now if at in (None, "") else _time(at)
     if when < parse_dt(visit["arrived_at"]):
         raise RoundError("The round cannot start before the person arrived.")
     if when > now + timedelta(hours=MAX_AHEAD_HOURS):
         raise RoundError("The round can start at most a day ahead.")
-    oid = db.execute("""INSERT INTO ward_med_orders(clinic_id, patient_id, visit_id, prescription_item_id, times, starts_at, started_by)
-                        VALUES (?,?,?,?,?,?,?)""", (cid, pid, visit["id"], item_id, " ".join(times), to_str(when), user["id"])).lastrowid
-    audit.log(db, cid, user["id"], "wardmed.start", "ward_med_order", oid, f"{len(times)} a day")
+    oid = db.execute("""INSERT INTO ward_med_orders(clinic_id, patient_id, visit_id, prescription_item_id, schedule, times, max_per_day, min_gap_minutes,
+                        starts_at, started_by) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                     (cid, pid, visit["id"], item_id, schedule, " ".join(times), max_per_day, min_gap_minutes, to_str(when), user["id"])).lastrowid
+    audit.log(db, cid, user["id"], "wardmed.start", "ward_med_order", oid, "as needed" if schedule == "prn" else f"{len(times)} a day")
     return oid
 
 
@@ -190,6 +229,8 @@ def record(db, clinic, user, oid, due_at, outcome, reason=None, at=None, witness
         raise RoundError("Only clinical staff can record a dose.")
     if order["status"] != "active":
         raise RoundError(OFF)
+    if order["schedule"] == "prn":
+        raise RoundError("This medicine is given as needed. Record it with Give a dose.")
     try:
         due = parse_dt(due_at) if isinstance(due_at, str) else None
     except ValueError:
@@ -211,16 +252,7 @@ def record(db, clinic, user, oid, due_at, outcome, reason=None, at=None, witness
         raise RoundError("The time cannot be in the future.")
     if when < due - timedelta(minutes=EARLY_MINUTES):
         raise RoundError("The time cannot be more than an hour before the dose was due.")
-    witness = None
-    if witness_id not in (None, ""):
-        if outcome != "given":
-            raise RoundError("A witness is only recorded for a dose that was given.")
-        row = db.execute("SELECT * FROM users WHERE id = ? AND clinic_id = ? AND active = 1", (witness_id, cid)).fetchone() if _int(witness_id) else None
-        if not row or row["id"] == user["id"] or not permissions.can_clinical(row):
-            raise RoundError("The witness must be someone else on the clinical staff.")
-        witness = row["id"]
-    elif outcome == "given" and order["controlled"]:
-        raise RoundError("A controlled medicine needs a second member of the clinical staff to witness it.")
+    witness = _witness(db, cid, user, order, outcome, witness_id)
     if db.execute("SELECT 1 FROM ward_med_doses WHERE clinic_id = ? AND order_id = ? AND due_at = ? AND void_reason = ''",
                   (cid, oid, to_str(due))).fetchone():
         raise RoundError("That dose is already recorded. Strike it out first if it is wrong.")
@@ -229,6 +261,75 @@ def record(db, clinic, user, oid, due_at, outcome, reason=None, at=None, witness
                                                          user["id"], witness)).lastrowid
     audit.log(db, cid, user["id"], "wardmed.dose", "ward_med_dose", did, outcome)
     return did
+
+
+def _witness(db, cid, user, order, outcome, witness_id):
+    """The witness's id, or None. A controlled medicine given needs one; a witness goes only with a dose given."""
+    if witness_id not in (None, ""):
+        if outcome != "given":
+            raise RoundError("A witness is only recorded for a dose that was given.")
+        row = db.execute("SELECT * FROM users WHERE id = ? AND clinic_id = ? AND active = 1", (witness_id, cid)).fetchone() if _int(witness_id) else None
+        if not row or row["id"] == user["id"] or not permissions.can_clinical(row):
+            raise RoundError("The witness must be someone else on the clinical staff.")
+        return row["id"]
+    if outcome == "given" and order["controlled"]:
+        raise RoundError("A controlled medicine needs a second member of the clinical staff to witness it.")
+    return None
+
+
+def _given_times(db, cid, oid):
+    return [parse_dt(r[0]) for r in db.execute("""SELECT given_at FROM ward_med_doses WHERE clinic_id = ? AND order_id = ? AND outcome = 'given'
+                                                  AND void_reason = '' ORDER BY given_at""", (cid, oid)).fetchall()]
+
+
+def give_prn(db, clinic, user, oid, prn_reason, at=None, witness_id=None, now=None):
+    """Record a dose of a medicine given as needed, with why it was given. Refused when it is too soon after another dose (either side of it)
+    or when it would make more doses than allowed in any 24 hours. Returns its id."""
+    cid, now = clinic["id"], _now(clinic, now)
+    order = _order(db, cid, oid)
+    if not permissions.can_clinical(user):
+        raise RoundError("Only clinical staff can record a dose.")
+    if order["status"] != "active":
+        raise RoundError(OFF)
+    if order["schedule"] != "prn":
+        raise RoundError("This medicine has set times. Record the dose against its time.")
+    if not isinstance(prn_reason, str) or prn_reason not in PRN_REASONS:
+        raise RoundError("Pick why the dose is given, from the list.")
+    when = now if at in (None, "") else _time(at)
+    if when > now:
+        raise RoundError("The time cannot be in the future.")
+    if when < parse_dt(order["starts_at"]):
+        raise RoundError("The time cannot be before the medicine was put on the round.")
+    given = _given_times(db, cid, oid)
+    gap = timedelta(minutes=order["min_gap_minutes"])
+    if any(abs(when - t) < gap for t in given):
+        raise RoundError("That is too soon after another dose of this medicine.")
+    every = sorted(given + [when])
+    day = timedelta(hours=24)
+    if any(sum(1 for t in every if end - day < t <= end) > order["max_per_day"] for end in every):
+        raise RoundError("That would be more doses in 24 hours than allowed.")
+    witness = _witness(db, cid, user, order, "given", witness_id)
+    stamp = to_str(when)
+    if db.execute("SELECT 1 FROM ward_med_doses WHERE clinic_id = ? AND order_id = ? AND due_at = ? AND void_reason = ''", (cid, oid, stamp)).fetchone():
+        raise RoundError("That dose is already recorded. Strike it out first if it is wrong.")
+    did = db.execute("""INSERT INTO ward_med_doses(clinic_id, patient_id, order_id, visit_id, due_at, outcome, reason, given_at, prn_reason, recorded_by,
+                        witness_by) VALUES (?,?,?,?,?,'given','',?,?,?,?)""",
+                     (cid, order["patient_id"], oid, order["visit_id"], stamp, stamp, prn_reason, user["id"], witness)).lastrowid
+    audit.log(db, cid, user["id"], "wardmed.prn", "ward_med_dose", did, prn_reason)
+    return did
+
+
+def prn_state(db, cid, order, now):
+    """For a medicine given as needed: how many doses in the last 24 hours, the last one, and from when the next may be given."""
+    given = [t for t in _given_times(db, cid, order["id"]) if t <= now]
+    recent = [t for t in given if t > now - timedelta(hours=24)]
+    nxt = given[-1] + timedelta(minutes=order["min_gap_minutes"]) if given else None
+    if len(recent) >= order["max_per_day"]:
+        full = recent[len(recent) - order["max_per_day"]] + timedelta(hours=24)
+        nxt = max(nxt, full) if nxt else full
+    allowed = nxt is None or nxt <= now
+    return {"given_24h": len(recent), "max_per_day": order["max_per_day"], "last_given": to_str(given[-1]) if given else None,
+            "next_from": to_str(nxt) if nxt and not allowed else None, "allowed": allowed}
 
 
 def strike(db, clinic, user, did, reason, now=None):
@@ -298,7 +399,8 @@ def chart(db, clinic, pid, now=None):
                             ORDER BY CASE o.status WHEN 'active' THEN 0 ELSE 1 END, o.starts_at DESC, o.id DESC LIMIT ?""", (cid, pid, LIST_LIMIT)).fetchall():
         o = dict(r)
         o["times"] = o["times"].split()
-        o["slots"] = _slots(r, _live_doses(db, cid, r["id"]), now) if r["status"] == "active" else []
+        o["slots"] = _slots(r, _live_doses(db, cid, r["id"]), now) if r["status"] == "active" and r["schedule"] == "times" else []
+        o["prn"] = prn_state(db, cid, r, now) if r["schedule"] == "prn" else None
         orders.append(o)
     doses = [dict(d, struck=bool(d["void_reason"])) for d in db.execute(
         """SELECT d.*, i.name, i.strength, ru.display_name AS recorded_name, wu.display_name AS witness_name FROM ward_med_doses d
@@ -338,8 +440,13 @@ def round_list(db, clinic, ward_id=None, now=None):
     if ward:
         sql += " AND w.id = ?"
         args.append(ward["id"])
-    rows = []
+    rows, prn = [], []
     for r in db.execute(sql + " ORDER BY o.id", args).fetchall():
+        if r["schedule"] == "prn":
+            prn.append({"order_id": r["id"], "patient_id": r["patient_id"], "name": f"{r['first_name']} {r['last_name']}", "ward": r["ward"] or "",
+                        "bed": r["bed"] or "", "medicine": r["name"], "strength": r["strength"], "dose": r["dose"], "controlled": r["controlled"],
+                        **prn_state(db, cid, r, now)})
+            continue
         for s in _slots(r, _live_doses(db, cid, r["id"]), now):
             rows.append({"order_id": r["id"], "patient_id": r["patient_id"], "name": f"{r['first_name']} {r['last_name']}", "ward": r["ward"] or "",
                          "bed": r["bed"] or "", "medicine": r["name"], "strength": r["strength"], "dose": r["dose"], "controlled": r["controlled"], **s})
@@ -348,4 +455,5 @@ def round_list(db, clinic, ward_id=None, now=None):
     for x in rows:
         counts["done" if x["state"] in OUTCOMES else x["state"]] += 1
     wards = [dict(w) for w in db.execute("SELECT id, name FROM wards WHERE clinic_id = ? ORDER BY lower(name), id", (cid,)).fetchall()]
-    return {"rows": rows, "counts": counts, "wards": wards, "ward": dict(ward) if ward else None, "now": to_str(now)}
+    prn.sort(key=lambda x: ((x["ward"] or "").lower(), (x["bed"] or "").lower(), x["order_id"]))
+    return {"rows": rows, "prn": prn, "counts": counts, "wards": wards, "ward": dict(ward) if ward else None, "now": to_str(now)}
