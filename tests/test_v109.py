@@ -167,6 +167,14 @@ class Lists(Base):
         self.assertEqual(D.waiting(self.conn, self.other, now=datetime.datetime(2026, 12, 10, 9, 0)), [])
         self.assertTrue(now)
 
+    def test_an_emergency_that_carried_on_as_a_stay_is_not_waiting_or_listed(self):
+        ed = self.here(pid=4, kind="emergency")
+        stay = V.admit_from_emergency(self.conn, self.clinic, 1, ed, now=mins(10))
+        V.finish(self.conn, self.clinic, 1, stay, "home", now=mins(600))
+        self.conn.commit()
+        self.assertEqual([r["id"] for r in D.waiting(self.conn, self.clinic, now=datetime.datetime(2026, 12, 10, 9, 0))], [stay])
+        self.assertEqual([r["id"] for r in D.for_patient(self.conn, 1, 4)], [stay])
+
     def test_a_person_still_here_is_not_waiting_but_is_on_their_own_list(self):
         vid = self.here()
         self.assertEqual(D.waiting(self.conn, self.clinic, now=mins(10)), [])
