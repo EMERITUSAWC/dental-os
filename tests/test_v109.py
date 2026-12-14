@@ -68,6 +68,59 @@ class Drafting(Base):
         self.assertEqual(self.refused_d(D.draft, self.conn, self.other, out), "That visit was not found.")
 
 
+class DraftDetail(Base):
+    def case(self, name, out):
+        if not self.sql("SELECT id FROM theatres WHERE name = 'Theatre 1'"):
+            self.conn.execute("INSERT INTO theatres(clinic_id, name) VALUES (1, 'Theatre 1')")
+        tid = self.sql("SELECT id FROM theatres WHERE name = 'Theatre 1'")[0][0]
+        t = out
+        self.conn.execute("""INSERT INTO theatre_cases(clinic_id, patient_id, theatre_id, procedure_name, priority, surgeon_provider_id, planned_start,
+                             planned_minutes, planned_end, status, patient_in_at, signed_in_at, time_out_at, started_at, ended_at, signed_out_at, patient_out_at)
+                             VALUES (1, 1, ?, ?, 'elective', 1, ?, 60, ?, 'done', ?, ?, ?, ?, ?, ?, ?)""", (tid, name, t, t + "x", t, t, t, t, t, t, t))
+        self.conn.commit()
+
+    def dx(self, code, day):
+        cid = self.sql("SELECT id FROM procedure_codes WHERE clinic_id = 1 LIMIT 1")[0][0]
+        self.conn.execute("""INSERT INTO procedures(clinic_id, patient_id, code_id, status, fee_p, planned_on, done_on, dx_code)
+                             VALUES (1, 1, ?, 'done', 0, ?, ?, ?)""", (cid, day, day, code))
+        self.conn.commit()
+
+    def test_only_operations_and_diagnoses_inside_the_stay_are_listed(self):
+        vid = self.stay()
+        self.case("Appendix removal", "2026-12-08 12:00")
+        self.case("Knee scope", "2026-12-01 12:00")
+        self.case("Hip repair", "2026-12-09 12:00")
+        self.dx("K35.8", "2026-12-08")
+        self.dx("J45.9", "2026-11-01")
+        body = D.draft(self.conn, self.clinic, vid)["body"]
+        self.assertIn("- Appendix removal on 2026-12-08", body)
+        self.assertNotIn("Knee scope", body)
+        self.assertNotIn("Hip repair", body)
+        self.assertIn("K35.8", body)
+        self.assertNotIn("J45.9", body)
+
+    def test_only_given_doses_are_counted_and_the_score_is_the_latest_not_struck(self):
+        vid = self.here()
+        oid = self.start(at=-120)
+        self.give(oid, due="2026-12-08 08:00", now=0)
+        self.give(oid, due="2026-12-08 14:00", outcome="held", reason="asleep", now=240)
+        N.record_observation(self.conn, self.clinic, self.user("asst"), 1, 16, 97, 120, 72, "alert", "36.8", now=mins(10))
+        N.record_observation(self.conn, self.clinic, self.user("asst"), 1, 22, 97, 120, 72, "alert", "36.8", now=mins(60))
+        late = N.record_observation(self.conn, self.clinic, self.user("asst"), 1, 30, 90, 120, 140, "alert", "39.5", now=mins(90))
+        N.strike_observation(self.conn, self.clinic, self.user("asst"), late, "wrong_person", now=mins(91))
+        V.finish(self.conn, self.clinic, 1, vid, "home", now=mins(600))
+        self.conn.commit()
+        body = D.draft(self.conn, self.clinic, vid)["body"]
+        self.assertIn("1 dose given", body)
+        self.assertIn("NEWS2 2 (Low) at 2026-12-08 11:00", body)
+
+    def test_a_visit_not_yet_begun_has_no_summary(self):
+        self.conn.execute("INSERT INTO visits(clinic_id, patient_id, visit_type, status, planned_for) VALUES (1, 1, 'inpatient', 'planned', '2026-12-20 09:00')")
+        self.conn.commit()
+        vid = self.sql("SELECT id FROM visits WHERE status = 'planned'")[0][0]
+        self.assertEqual(self.refused_d(D.draft, self.conn, self.clinic, vid), "The person has not arrived for that visit.")
+
+
 class Saving(Base):
     def test_a_dentist_signs_off_and_it_becomes_a_letter_once(self):
         vid = self.stay()
