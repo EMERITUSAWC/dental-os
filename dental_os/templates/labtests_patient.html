@@ -25,6 +25,7 @@
     <form method="post" action="{{ url_for('labtests.told', aid=a.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="patient"><input name="told" maxlength="200" required placeholder="{{ _('Who was told, and how') }}" aria-label="{{ _('Who was told, and how') }}"> <button class="primary" type="submit">{{ _("Record and close") }}</button></form>{% endif %}{% if a.acknowledged_at %}</p>{% endif %}{% endfor %}
 </section>{% endif %}
 <section class="card"><h2>{{ _("Orders and results") }}</h2>
+<p class="small"><a href="{{ url_for('labtests.report', pid=p.id) }}">{{ _("Print a lab report") }}</a></p>
 {% if orders %}<div class="tbl-wrap"><table>
   <tr><th>{{ _("Ordered") }}</th><th>{{ _("Test") }}</th><th>{{ _("Priority") }}</th><th>{{ _("State") }}</th><th>{{ _("Result") }}</th><th>{{ _("Amount") }}</th><th></th></tr>
   {% for o in orders %}<tr><td class="nw">{{ o.ordered_at }}</td><td>{{ o.test_name }}</td><td>{{ _(priorities[o.priority]) }}</td><td>{{ _(words[o.status]) }}</td>

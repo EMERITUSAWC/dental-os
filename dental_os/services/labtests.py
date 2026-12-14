@@ -365,3 +365,45 @@ def for_patient(db, cid, patient_id):
 def changes(db, cid, order_id):
     """The corrections of one result, oldest first."""
     return db.execute("SELECT * FROM lab_result_changes WHERE clinic_id = ? AND order_id = ? ORDER BY id", (cid, order_id)).fetchall()
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- the printed report (0.112)
+REPORT_DAYS = 30                                          # the report covers this many days, ending today, unless dates are given
+REPORT_MAX_DAYS = 366
+
+
+def _report_day(text):
+    try:
+        day = date.fromisoformat(text) if isinstance(text, str) else None
+    except ValueError:
+        day = None
+    if day is None or day.isoformat() != text:
+        raise LabError("Give both dates as 2026-12-31.")
+    return day
+
+
+def report(db, clinic, patient_id, start=None, end=None):
+    """The checked results for one person whose check fell between two dates (both included), oldest first, as they go on a printed report:
+    the test, the specimen, when it was taken, the value and unit, the limits used, the flag, whether it was critical or corrected, and who checked
+    it and when. Results not checked yet are only counted: they are never printed, because they are not final."""
+    from datetime import timedelta
+    cid = clinic["id"]
+    today = _today(clinic)
+    last = today if end in (None, "") else _report_day(end)
+    first = last - timedelta(days=REPORT_DAYS - 1) if start in (None, "") else _report_day(start)
+    if first > last:
+        raise LabError("The first date comes after the last.")
+    if (last - first).days >= REPORT_MAX_DAYS:
+        raise LabError("A report can cover up to 366 days.")
+    rows = []
+    for r in db.execute("""SELECT o.*, t.specimen, u.display_name AS verified_name,
+                                  (SELECT COUNT(*) FROM lab_result_changes c WHERE c.order_id = o.id AND c.clinic_id = o.clinic_id) AS corrections
+                           FROM lab_orders o JOIN lab_tests t ON t.id = o.test_id AND t.clinic_id = o.clinic_id LEFT JOIN users u ON u.id = o.verified_by
+                           WHERE o.clinic_id = ? AND o.patient_id = ? AND o.status = 'verified' AND substr(o.verified_at, 1, 10) BETWEEN ? AND ?
+                           ORDER BY o.verified_at, o.id""", (cid, patient_id, first.isoformat(), last.isoformat())).fetchall():
+        r = dict(r)
+        r["critical"] = beyond(r["crit_low"], r["crit_high"], r["result_value"])
+        rows.append(r)
+    waiting = db.execute("""SELECT COUNT(*) FROM lab_orders WHERE clinic_id = ? AND patient_id = ? AND status IN ('ordered','collected','resulted')""",
+                         (cid, patient_id)).fetchone()[0]
+    return {"start": first.isoformat(), "end": last.isoformat(), "rows": rows, "waiting": waiting, "printed_on": today.isoformat()}

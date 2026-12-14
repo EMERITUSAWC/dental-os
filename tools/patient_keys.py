@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent / "dental_os"
 PAGES = ("aftercare_print", "cforms_done", "cforms_fill", "consent_show", "implants_card", "invoice", "letter_print", "pay_public",
          "plan_quote", "receipt", "referral", "rx_print", "statement", "statements_print", "login", "login_code", "portal",
-         "portal_health", "public_book", "public_book_done", "rx_check", "base", "error", "error_500", "_letterhead", "kiosk")
+         "portal_health", "lab_report_print", "public_book", "public_book_done", "rx_check", "base", "error", "error_500", "_letterhead", "kiosk")
 CODE = ("booking.py", "kiosk.py", "formbuilder.py", "onlinepay.py", "rxlink.py", "links.py")
 # Wording put into what patients see by the page and message code itself (public.py, outbox.py, mailer.py).
 EXTRA = ("Thank you. The clinic has your agreement and will contact you to book.", "Thank you. The clinic will check your answers.",
