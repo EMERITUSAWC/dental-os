@@ -153,7 +153,7 @@ class Taking(Svc):
         self.receive(3)
         self.assertEqual(self.refused(ST.StockError, ST.take, self.conn, self.clinic, 1, self.item, 5),
                          "There is not enough stock in date. Expired or recalled stock cannot be handed over.")
-        self.assertEqual(self.refused(ST.StockError, ST.take, self.conn, self.clinic, 1, self.item, 20), "There is not enough in stock.")
+        self.assertEqual(self.refused(ST.StockError, ST.take, self.conn, self.clinic, 1, self.item, 20), "Only 13 capsule in stock. That would take it below zero.")
         self.assertEqual(self.refused(ST.StockError, ST.take, self.conn, self.clinic, 1, self.item, 0), "Enter how many were used.")
 
     def test_stock_with_no_expiry_date_counts_as_in_date(self):

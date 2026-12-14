@@ -255,11 +255,13 @@ def take(db, clinic, user_id, item_id, qty, note=None):
     _begin(db)
     if not get_item(db, clinic["id"], item_id):
         raise LookupError("item")
+    item = get_item(db, clinic["id"], item_id)
     good = usable(db, clinic, item_id)
     if sum(b["qty"] for b in good) < qty:
-        if level(db, clinic["id"], item_id) >= qty:
+        have = level(db, clinic["id"], item_id)
+        if have >= qty:
             raise StockError("There is not enough stock in date. Expired or recalled stock cannot be handed over.")
-        raise StockError("There is not enough in stock.")
+        raise StockError(f"Only {have} {item['unit']} in stock. That would take it below zero.")
     out, left = [], qty
     for b in good:
         n = min(b["qty"], left)

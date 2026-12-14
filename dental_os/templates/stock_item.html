@@ -18,7 +18,7 @@
         <form method="post" action="{{ url_for('ops.stock_write_off', item_id=i.id, batch_id=b.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Write off") }}</button></form>
         {% if not b.recalled_on %}<form method="post" action="{{ url_for('ops.stock_recall', item_id=i.id, batch_id=b.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Recall") }}</button></form>{% endif %}
         {% endif %}</td></tr>{% endfor %}</table></div>
-  <p class="small muted">{{ _("Stock that expires first is counted as used first. Medicines are only handed over from batches that are in date and not recalled.") }}</p>{% endif %}
+  <p class="small muted">{{ _("Stock that expires first is counted as used first.") }} {{ _("Medicines are only handed over from batches that are in date and not recalled.") }}</p>{% endif %}
 </section>
 {% if i.active %}
 <section class="card"><h2>{{ _("Record a change") }}</h2>
