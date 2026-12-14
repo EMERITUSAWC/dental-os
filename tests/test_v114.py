@@ -85,6 +85,8 @@ class Priorities(Svc):
 
     def test_days_waited_and_days_past_the_target(self):
         eid = self.add(priority="p1b")
+        w = {r["id"]: r for r in SL.waiting_list(self.conn, self.clinic, now=day(1))["rows"]}[eid]
+        self.assertEqual((w["days_waited"], w["days_over"]), (1, 0))
         w = {r["id"]: r for r in SL.waiting_list(self.conn, self.clinic, now=day(3))["rows"]}[eid]
         self.assertEqual((w["days_waited"], w["days_over"]), (3, 0))
         w = {r["id"]: r for r in SL.waiting_list(self.conn, self.clinic, now=day(5))["rows"]}[eid]
@@ -148,6 +150,9 @@ class Booking(Svc):
         self.assertEqual(self.wrefused(SL.book, self.conn, self.clinic, self.user(), eid, self.t1, stamp(mins(60)), 60, now=day(0)), "Pick the surgeon.")
         cid = self.wbook(eid, surgeon=self.second)
         self.assertEqual(T.get(self.conn, 1, cid)["surgeon_provider_id"], self.second)
+        own = self.add(pid=2, surgeon=self.surgeon)
+        cid = self.wbook(own, surgeon=self.anaes, start=300)                          # the surgeon given wins over the entry's own
+        self.assertEqual(T.get(self.conn, 1, cid)["surgeon_provider_id"], self.anaes)
 
     def test_a_theatre_refusal_stores_nothing(self):
         eid = self.add(surgeon=self.surgeon)
@@ -168,6 +173,15 @@ class Booking(Svc):
         r = self.row(eid)
         self.assertEqual((r["status"], r["case_id"], r["booked_at"], r["listed_on"], r["priority"]), ("waiting", None, None, "2026-12-03", "p2"))
         self.wbook(eid, start=600)
+
+    def test_cancelling_one_booked_case_leaves_other_bookings_alone(self):
+        a = self.add(surgeon=self.surgeon)
+        b = self.add(pid=2, surgeon=self.second)
+        ca = self.wbook(a)
+        self.wbook(b, start=300)
+        T.cancel(self.conn, self.clinic, self.user(), ca, "no_bed", now=day(0))
+        self.conn.commit()
+        self.assertEqual((self.row(a)["status"], self.row(b)["status"]), ("waiting", "booked"))
 
     def test_cancelling_a_case_not_from_the_list_touches_no_entry(self):
         eid = self.add(surgeon=self.surgeon)
