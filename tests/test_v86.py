@@ -856,7 +856,8 @@ class Pages(Svc):
         vid = self.arrived(minutes_ago=40, level=4)
         self.post(self.login("dent"), f"/ed/{vid}/see", {"provider_id": "1", "at": (self.now() - datetime.timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M")})
         today = self.now().strftime("%Y-%m-%d")
-        page = self.page(self.login("dent"), f"/ed/report?start={today}&end={today}")
+        first = (self.now() - datetime.timedelta(minutes=40)).strftime("%Y-%m-%d")     # just after midnight the arrival was yesterday
+        page = self.page(self.login("dent"), f"/ed/report?start={first}&end={today}")
         self.assertIn("Arrivals", page)
         self.assertIn("30", page)                                     # door to clinician: 30 minutes
 
