@@ -234,6 +234,8 @@ def cancel(db, clinic, user, rx_id, reason):
         raise RxError("Say why it is being cancelled.")
     db.execute("UPDATE prescriptions SET status='cancelled', cancelled_by=?, cancelled_at=datetime('now'), cancel_reason=? WHERE id=?",
                (user["id"], reason, rx_id))
+    from . import medrounds
+    medrounds.end_prescription(db, clinic, rx_id)                                                          # 0.106: its medicines come off the ward round
     audit.log(db, clinic["id"], user["id"], "rx.cancel", "patient", rx["patient_id"], f"prescription {rx_id}")
     return rx["patient_id"]
 

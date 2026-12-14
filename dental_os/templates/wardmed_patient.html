@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Ward medicines") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("ward medicines") }}</h1>
+{{ tabs(p, 'wardmed') }}
+{% set back = url_for('wardmed.patient', pid=p.id) %}
+<p class="muted small">{{ _("Doses are shown from a day ago to the end of today. A dose can be given up to an hour before it is due and is overdue an hour after. A controlled medicine needs a second member of the clinical staff to witness it.") }}
+  <a href="{{ url_for('wardmed.round_list') }}">{{ _("Ward medicine round") }}</a></p>
+{% if d.here %}
+{% if d.can_start and user.role in ('dentist', 'manager') %}
+<section class="card"><h2>{{ _("Put a medicine on the round") }}</h2>
+  <form method="post" action="{{ url_for('wardmed.start', pid=p.id) }}" class="card">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="wm-item">{{ _("Prescribed medicine") }}</label>
+    <select id="wm-item" name="item" required>{% for i in d.can_start %}<option value="{{ i.id }}">{{ i.name }} {{ i.strength }} {{ i.form }}: {{ i.dose }} ({{ i.issued_on }})</option>{% endfor %}</select>
+    <label for="wm-times">{{ _("Times of day, for example 08:00 14:00 20:00") }}</label><input id="wm-times" name="times" required maxlength="40">
+    <label for="wm-at">{{ _("Start (leave empty for now)") }}</label><input id="wm-at" type="datetime-local" name="at">
+    <p><button class="primary" type="submit">{{ _("Put it on the round") }}</button></p>
+  </form>
+</section>
+{% elif not d.can_start %}<p class="muted">{{ _("There is no prescribed medicine left to put on the round. Write a prescription first.") }} <a href="{{ url_for('care.prescriptions', pid=p.id) }}">{{ _("Prescriptions") }}</a></p>{% endif %}
+{% else %}<p class="muted">{{ _("This person is not here as an inpatient, a day case or an emergency, so nothing new can be recorded.") }}</p>{% endif %}
+
+<section class="card"><h2>{{ _("On the round") }}</h2>
+{% if d.orders %}{% for o in d.orders %}
+<div class="card {% if o.status != 'active' %}muted{% endif %}">
+  <h3>{{ o.name }} {{ o.strength }} {{ o.form }}{% if o.controlled %} <span class="badge">{{ _("Controlled") }}</span>{% endif %}</h3>
+  <p class="small">{{ o.dose }}. {{ _("Times") }}: {{ o.times|join(', ') }}. {{ _("From") }} {{ o.starts_at }}{% if o.started_name %}, {{ o.started_name }}{% endif %}.
+    {% if o.status != 'active' %}{{ _("Stopped") }} {{ o.stopped_at }}: {{ _(all_stops[o.stop_reason]) }}.{% endif %}</p>
+  {% if o.slots %}<div class="tbl-wrap"><table><tr><th>{{ _("Due") }}</th><th>{{ _("State") }}</th><th>{{ _("Record") }}</th></tr>
+    {% for s in o.slots %}<tr><td class="nw">{{ s.due_at }}</td>
+      <td>{% if s.state == 'overdue' %}<span class="badge">{{ _(states[s.state]) }}</span>{% elif s.state == 'due' %}<span class="pill warn">{{ _(states[s.state]) }}</span>{% else %}{{ _(states[s.state]) }}{% endif %}
+        {% if s.dose and s.dose.reason %}: {{ _(not_given_reasons[s.dose.reason]) }}{% endif %}</td>
+      <td class="small">{% if not s.dose and s.state in ('due', 'overdue') %}
+        <form method="post" action="{{ url_for('wardmed.dose', oid=o.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+          <input type="hidden" name="due" value="{{ s.due_at }}">
+          <select name="outcome" aria-label="{{ _('What happened') }}">{% for k, label in outcomes.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+          <select name="reason" aria-label="{{ _('Why it was not given') }}"><option value="">{{ _("Reason if not given") }}</option>{% for k, label in not_given_reasons.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+          <select name="witness" aria-label="{{ _('Witness') }}"><option value="">{{ _("No witness") }}</option>{% for w in d.witnesses if w.id != user.id %}<option value="{{ w.id }}">{{ w.display_name }}</option>{% endfor %}</select>
+          <input type="datetime-local" name="at" aria-label="{{ _('Time (leave empty for now)') }}">
+          <button type="submit">{{ _("Record") }}</button></form>
+        {% else %}-{% endif %}</td></tr>{% endfor %}
+  </table></div>{% endif %}
+  {% if o.status == 'active' and user.role in ('dentist', 'manager') %}
+  <form method="post" action="{{ url_for('wardmed.stop', oid=o.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+    <select name="reason" aria-label="{{ _('Why it is stopped') }}">{% for k, label in stop_reasons.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Take it off the round") }}</button></form>{% endif %}
+</div>{% endfor %}
+{% else %}<p class="muted">{{ _("No medicine has been on the ward round for this person.") }}</p>{% endif %}
+</section>
+
+<section class="card"><h2>{{ _("Doses recorded") }}</h2>
+{% if d.doses %}<div class="tbl-wrap"><table><tr><th>{{ _("Due") }}</th><th>{{ _("Medicine") }}</th><th>{{ _("What happened") }}</th><th>{{ _("Time") }}</th><th>{{ _("Witness") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for x in d.doses %}<tr {% if x.struck %}class="muted"{% endif %}><td class="nw">{{ x.due_at }}</td><td>{{ x.name }} {{ x.strength }}</td>
+    <td>{{ _(outcomes[x.outcome]) }}{% if x.reason %}: {{ _(not_given_reasons[x.reason]) }}{% endif %}</td>
+    <td class="nw">{{ x.given_at }}<br><span class="muted small">{{ x.recorded_name }}</span></td><td>{{ x.witness_name or '-' }}</td>
+    <td class="small">{% if x.struck %}{{ _("Struck out") }}: {{ _(strike_reasons[x.void_reason]) }}
+      {% else %}<form method="post" action="{{ url_for('wardmed.strike', did=x.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+        <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for k, label in strike_reasons.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+        <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("No doses have been recorded for this person.") }}</p>{% endif %}
+</section>
+{% endblock %}
