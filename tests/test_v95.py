@@ -256,3 +256,96 @@ class Pages(Svc):
         mgr2 = self.login("mgr2")
         self.assertEqual(self.post(mgr2, f"/labtests/alerts/{aid}/told", {"told": "Someone else"}).status_code, 404)
         self.assertIsNotNone(re.search(r"Passed on", self.page(dent, "/labtests/patient/1")))
+
+
+class Tightened95(Svc):
+    """0.97: gaps found by breaking the 0.95 code on purpose (limits at their exact edge, audit lines, an all-or-nothing panel that must
+    undo itself, and who may use each new page)."""
+
+    def audit(self, action):
+        return [dict(r) for r in self.conn.execute("SELECT object_type, object_id, detail FROM audit_log WHERE action = ? ORDER BY id", (action,))]
+
+    def test_ages_of_130_and_131_are_the_highest_allowed_and_a_range_may_have_equal_limits(self):
+        tid = self.mk()
+        LP.add_range(self.conn, self.clinic, 1, tid, "male", "130", "", "5", "5")             # the lowest age may be 130; one limit equal to the other
+        LP.add_range(self.conn, self.clinic, 1, tid, "female", "0", "131", "11", "15")        # the upper age may be 131
+        self.assertEqual([(r["sex"], r["age_from"], r["age_to"], r["ref_low"], r["ref_high"]) for r in LP.ranges(self.conn, 1, tid)],
+                         [("female", 0, 131, "11", "15"), ("male", 130, None, "5", "5")])
+
+    def test_adding_and_removing_a_range_are_written_to_the_audit_trail(self):
+        tid = self.mk()
+        rid = LP.add_range(self.conn, self.clinic, 1, tid, "any", "0", "", "1", "2")
+        LP.remove_range(self.conn, self.clinic, 1, rid)
+        self.assertEqual(self.audit("lab.range.add"), [{"object_type": "lab_test", "object_id": tid, "detail": None}])
+        self.assertEqual(self.audit("lab.range.remove"), [{"object_type": "lab_test", "object_id": tid, "detail": None}])
+
+    def test_a_panel_code_of_20_and_a_name_of_80_and_40_tests_are_fine_and_one_more_is_not(self):
+        ids = [self.mk(f"T{i}", f"Test {i}") for i in range(41)]
+        pid = LP.save_panel(self.conn, self.clinic, 1, None, "C" * 20, "N" * 80, ids[:40])
+        self.assertEqual(len(LP.panels(self.conn, 1)[0]["tests"]), 40)
+        self.refused("lab_panels", LP.save_panel, self.conn, self.clinic, 1, None, "BIG", "Too many", ids)
+        self.assertEqual(self.audit("lab.panel.save"), [{"object_type": "lab_panel", "object_id": pid, "detail": None}])
+
+    def test_a_panel_whose_tests_are_all_out_of_use_cannot_be_ordered(self):
+        a, b = self.mk("A1", "One"), self.mk("A2", "Two")
+        pid = LP.save_panel(self.conn, self.clinic, 1, None, "AB", "Both", [a, b])
+        for t, code in ((a, "A1"), (b, "A2")):
+            LT.save_test(self.conn, self.clinic, 1, t, code, "Name", "blood", "", "1", "2", "0", active=False)
+        self.conn.commit()
+        self.assertIn("in use", self.refused("lab_orders", LP.order_panel, self.conn, self.clinic, self.user(), 1, pid))
+        self.assertEqual(self.audit("lab.panel.order"), [])
+
+    def test_a_panel_that_fails_part_way_undoes_itself_without_help(self):
+        a, b, c = self.mk("A1", "One"), self.mk("A2", "Two"), self.mk("A3", "Three")
+        pid = LP.save_panel(self.conn, self.clinic, 1, None, "ABC", "All", [a, b, c])
+        self.order(tid=b)
+        self.conn.commit()
+        before = self.count("lab_orders")
+        with self.assertRaises(LT.LabError):
+            LP.order_panel(self.conn, self.clinic, self.user(), 1, pid)
+        self.assertEqual(self.count("lab_orders"), before)          # the first test of the panel was placed and has been taken back
+        self.assertEqual(self.count("lab_orders", "panel_id IS NOT NULL"), 0)
+
+    def test_who_was_told_may_be_three_letters_up_to_200(self):
+        tid = self.crit()
+        oid = self.resulted("6.8", tid=tid)
+        aid = LP.alerts(self.conn, 1)[0]["id"]
+        self.assertEqual(oid, LP.alerts(self.conn, 1)[0]["order_id"])
+        LP.acknowledge(self.conn, self.clinic, self.user("asst"), aid, "x" * 200)
+        oid2 = self.resulted("6.9", tid=tid, pid=2)
+        aid2 = [a for a in LP.alerts(self.conn, 1) if a["order_id"] == oid2][0]["id"]
+        LP.acknowledge(self.conn, self.clinic, self.user("asst"), aid2, " abc ")
+        self.assertEqual(sorted(a["told"] for a in LP.alerts(self.conn, 1, open_only=False)), ["abc", "x" * 200])
+
+    def test_only_the_right_people_may_use_the_new_pages(self):
+        a, b = self.mk("A1", "One"), self.mk("A2", "Two")
+        pid = LP.save_panel(self.conn, self.clinic, 1, None, "AB", "Both", [a, b])
+        rid = LP.add_range(self.conn, self.clinic, 1, a, "any", "0", "", "1", "2")
+        tid = self.crit()
+        self.resulted("6.8", tid=tid)
+        aid = LP.alerts(self.conn, 1)[0]["id"]
+        self.conn.commit()
+        before = (self.count("lab_orders"), self.count("lab_test_ranges"))
+        desk, dent = self.login("desk"), self.login("dent")
+        self.assertEqual(self.post(desk, "/labtests/patient/1/panel", {"panel_id": str(pid)}).status_code, 403)
+        self.assertEqual(self.post(desk, f"/labtests/alerts/{aid}/told", {"told": "Told someone"}).status_code, 403)
+        self.assertEqual(self.post(dent, "/labtests/setup/ranges", {"test_id": str(a), "sex": "any", "age_from": "5", "age_to": "9", "low": "1", "high": "2"}).status_code, 403)
+        self.assertEqual(self.post(dent, f"/labtests/setup/ranges/{rid}/remove", {}).status_code, 403)
+        self.assertEqual(self.post(dent, "/labtests/patient/99999/panel", {"panel_id": str(pid)}).status_code, 404)
+        self.assertEqual(self.post(self.login("mgr2"), "/labtests/patient/1/panel", {"panel_id": str(pid)}).status_code, 404)
+        conn = self.db()
+        self.assertEqual((conn.execute("SELECT COUNT(*) FROM lab_orders").fetchone()[0], conn.execute("SELECT COUNT(*) FROM lab_test_ranges").fetchone()[0]), before)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM lab_alerts WHERE acknowledged_at IS NULL").fetchone()[0], 1)
+        conn.close()
+
+    def test_a_panel_that_cannot_be_ordered_from_the_page_leaves_no_orders_behind(self):
+        a, b = self.mk("A1", "One"), self.mk("A2", "Two")
+        pid = LP.save_panel(self.conn, self.clinic, 1, None, "AB", "Both", [a, b])
+        self.order(tid=b)
+        self.conn.commit()
+        dent = self.login("dent")
+        page = self.post(dent, "/labtests/patient/1/panel", {"panel_id": str(pid)}, follow_redirects=True).get_data(as_text=True)
+        self.assertIn("already waiting for this person, so the panel was not ordered.", page)
+        conn = self.db()
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM lab_orders WHERE panel_id IS NOT NULL").fetchone()[0], 0)
+        conn.close()

@@ -343,3 +343,128 @@ class Pages(Svc):
         dent = self.login("dent")
         page = self.post(dent, f"/visits/{vid}/charge", {"code_id": str(self.g["THR-T1"])}, follow_redirects=True).get_data(as_text=True)
         self.assertIn("That group does not apply to this kind of visit or case.", page)
+
+
+class Tightened(Svc):
+    """0.97: gaps found by breaking the 0.94 code on purpose (limits at their exact edge, audit lines, who may use each page, and a refused
+    charge that must leave nothing behind). Each test names the break it was written for."""
+
+    def csrf(self, c, url):
+        return re.search(r'name="_csrf" value="([^"]+)"', self.page(c, url)).group(1)
+
+    def upload(self, c, url, text=b"code,name,applies to,price\nUP-1,Upload group,outpatient,10\n", keep=False, tok=None):
+        data = {"_csrf": tok, "file": (io.BytesIO(text), "l.csv")}
+        if keep:
+            data["keep"] = "1"
+        return c.post(url, data=data, content_type="multipart/form-data")
+
+    def test_a_name_of_exactly_120_characters_is_fine_and_121_is_not(self):
+        cid = HB.save_group(self.conn, self.clinic, 1, "LONG1", "N" * 120, "outpatient", "1")
+        self.assertEqual(len(HB.get_group(self.conn, 1, cid)["name"]), 120)
+        self.assertIn("120", self.refused(HB.save_group, self.conn, self.clinic, 1, "LONG2", "N" * 121, "outpatient", "1",
+                                          tables=("procedure_codes", "tariff_groups")))
+
+    def test_a_list_may_hold_exactly_the_most_rows_and_not_one_more(self):
+        from unittest import mock
+        head = "code,name,applies to,price\n"
+        with mock.patch.object(HB, "MAX_ROWS", 3):
+            ok = HB.import_list(self.conn, self.clinic, 1, "x.csv", (head + "A1,N,outpatient,1\nA2,N,outpatient,1\nA3,N,outpatient,1\n").encode())
+            self.assertEqual((ok["rows"], ok["new"]), (3, 3))
+            with self.assertRaises(HB.HospitalBillError):
+                HB.import_list(self.conn, self.clinic, 1, "x.csv", (head + "A1,N,outpatient,1\nA2,N,outpatient,1\nA3,N,outpatient,1\nA4,N,outpatient,1\n").encode())
+
+    def test_a_voiding_reason_of_three_letters_is_enough(self):
+        vid = self.finished()
+        HB.charge_visit(self.conn, self.clinic, 1, vid, self.g["OPD-T1"])
+        ch = self.conn.execute("SELECT id FROM visit_charges").fetchone()[0]
+        HB.void_charge(self.conn, self.clinic, 1, "visit", ch, " abc ")
+        self.assertEqual(self.conn.execute("SELECT p.status FROM visit_charges c JOIN procedures p ON p.id = c.procedure_id").fetchone()[0], "voided")
+
+    def test_saving_a_group_and_charging_a_case_are_written_to_the_audit_trail_in_codes(self):
+        cid = HB.save_group(self.conn, self.clinic, 1, "AUD-1", "Audit group", "outpatient", "5")
+        HB.save_group(self.conn, self.clinic, 1, "AUD-1", "Audit group", "outpatient", "6")
+        rows = self.conn.execute("SELECT object_type, object_id, detail FROM audit_log WHERE action = 'tariff.save' ORDER BY id").fetchall()
+        self.assertEqual([(r["object_type"], r["object_id"], r["detail"]) for r in rows], [("procedure_code", cid, "new"), ("procedure_code", cid, "changed")])
+        case, _ = self.done_case()
+        HB.charge_case(self.conn, self.clinic, 1, case, self.g["THR-T1"])
+        row = self.conn.execute("SELECT object_type, object_id, detail FROM audit_log WHERE action = 'theatre.charge'").fetchone()
+        self.assertEqual((row["object_type"], row["object_id"], row["detail"]), ("theatre_case", case, None))
+
+    def test_an_unexpected_failure_part_way_through_an_import_keeps_nothing(self):
+        from unittest import mock
+        real = HB._price
+        calls = []
+
+        def boom(text, clinic):
+            calls.append(1)
+            if len(calls) == 2:
+                raise RuntimeError("disk")
+            return real(text, clinic)
+        before = self.count("procedure_codes")
+        with mock.patch.object(HB, "_price", boom), self.assertRaises(RuntimeError):
+            HB.import_list(self.conn, self.clinic, 1, "x.csv", b"code,name,applies to,price\nR1,One,outpatient,1\nR2,Two,outpatient,1\n", keep=True)
+        self.assertEqual(self.count("procedure_codes"), before)
+
+    def test_only_a_manager_may_change_or_download_the_tariff_list(self):
+        self.conn.commit()
+        before = self.count("procedure_codes")
+        for who in ("dent", "desk"):
+            c = self.login(who)
+            tok = self.csrf(c, "/")
+            self.assertEqual(self.post(c, "/hospital/tariffs", {"code": "NOPE", "name": "No", "applies_to": "outpatient", "price": "1"}).status_code, 403, who)
+            self.assertEqual(self.upload(c, "/hospital/tariffs/import", keep=True, tok=tok).status_code, 403, who)
+            self.assertEqual(c.get("/hospital/tariffs.csv").status_code, 403, who)
+        self.assertEqual(self.db().execute("SELECT COUNT(*) FROM procedure_codes").fetchone()[0], before)
+
+    def test_front_desk_cannot_open_or_use_the_hospital_charges(self):
+        vid = self.finished()
+        case, _ = self.done_case()
+        self.conn.commit()
+        desk = self.login("desk")
+        self.assertEqual(desk.get("/patients/1/hospital-charges").status_code, 403)
+        self.assertEqual(self.post(desk, f"/visits/{vid}/charge", {"code_id": str(self.g["OPD-T1"])}).status_code, 403)
+        self.assertEqual(self.post(desk, f"/visits/{vid}/payer-ref", {"payer_ref": "OTAC-77"}).status_code, 403)
+        self.assertEqual(self.post(desk, f"/theatre/cases/{case}/charge", {"code_id": str(self.g["THR-T1"])}).status_code, 403)
+        conn = self.db()
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM visit_charges").fetchone()[0], 0)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM theatre_case_charges").fetchone()[0], 0)
+        self.assertEqual(conn.execute("SELECT payer_ref FROM visits WHERE id = ?", (vid,)).fetchone()[0], "")
+        conn.close()
+
+    def test_a_theatre_case_is_charged_from_the_page_and_a_missing_or_foreign_case_is_not_found(self):
+        case, _ = self.done_case()
+        self.conn.commit()
+        dent = self.login("dent")
+        r = self.post(dent, f"/theatre/cases/{case}/charge", {"code_id": str(self.g["THR-T1"])})
+        self.assertEqual(r.status_code, 302)
+        self.assertTrue(r.headers["Location"].endswith("/patients/1/hospital-charges"))
+        conn = self.db()
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM theatre_case_charges WHERE case_id = ?", (case,)).fetchone()[0], 1)
+        conn.close()
+        self.assertEqual(self.post(dent, "/theatre/cases/99999/charge", {"code_id": str(self.g["THR-T1"])}).status_code, 404)
+        self.assertEqual(self.post(self.login("mgr2"), f"/theatre/cases/{case}/charge", {"code_id": str(self.g["THR-T1"])}).status_code, 404)
+
+    def test_an_import_without_a_file_says_so_and_a_preview_does_not_claim_to_have_saved(self):
+        self.conn.commit()
+        mgr = self.login("mgr")
+        tok = self.csrf(mgr, "/hospital/tariffs")
+        r = mgr.post("/hospital/tariffs/import", data={"_csrf": tok}, content_type="multipart/form-data")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("Choose a file first.", self.page(mgr, "/hospital/tariffs"))
+        preview = self.upload(mgr, "/hospital/tariffs/import", tok=tok).get_data(as_text=True)
+        self.assertNotIn("Tariff list imported.", preview)
+        kept = self.upload(mgr, "/hospital/tariffs/import", keep=True, tok=tok).get_data(as_text=True)
+        self.assertIn("Tariff list imported.", kept)
+
+    def test_a_charge_refused_after_the_work_was_made_leaves_nothing_on_the_account(self):
+        vid = self.finished()
+        self.conn.commit()
+        dent = self.login("dent")
+        conn = self.db()
+        before = (conn.execute("SELECT COUNT(*) FROM procedures").fetchone()[0], conn.execute("SELECT COUNT(*) FROM visit_charges").fetchone()[0])
+        page = self.post(dent, f"/visits/{vid}/charge", {"code_id": str(self.g["OPD-T1"]), "dx": "Z99.9"}, follow_redirects=True).get_data(as_text=True)
+        self.assertNotIn("The visit is charged to the account.", page)
+        conn2 = self.db()
+        self.assertEqual((conn2.execute("SELECT COUNT(*) FROM procedures").fetchone()[0], conn2.execute("SELECT COUNT(*) FROM visit_charges").fetchone()[0]), before)
+        conn.close()
+        conn2.close()
