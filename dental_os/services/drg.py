@@ -1,4 +1,4 @@
-"""Tariff group suggestions from diagnoses (version 0.104): help staff pick the right group, for example the NHIS G-DRG, for a visit.
+"""Tariff group suggestions from diagnoses (version 0.105): help staff pick the right group, for example the NHIS G-DRG, for a visit.
 
 The NHIA's claims manual groups every service under the Ghana Diagnosis Related Groupings (G-DRGs), and a hospital is paid by the group
 it claims. Version 0.94 lets staff pick the group by hand. This version suggests one, from two sources, and staff still choose:

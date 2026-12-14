@@ -1,4 +1,4 @@
-"""v0.104: tariff group suggestions from diagnoses (for example the NHIS G-DRG). The clinic keeps its own rules, a diagnosis to a group,
+"""v0.105: tariff group suggestions from diagnoses (for example the NHIS G-DRG). The clinic keeps its own rules, a diagnosis to a group,
 and the groups it charged before with the same diagnosis count too. Staff still choose. The codes, groups and prices here are made up."""
 import datetime
 

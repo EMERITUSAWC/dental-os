@@ -1,4 +1,4 @@
-# Changes in 0.104: tariff group suggestions from diagnoses (for NHIS G-DRG charging)
+# Changes in 0.105: tariff group suggestions from diagnoses (for NHIS G-DRG charging)
 
 Version 0.94 lets staff charge a finished visit or theatre case with one tariff group, picked by hand, and import the group list (for
 example the NHIA's G-DRG tariff list) from a file. The NHIA's new claims manual groups every service a facility provides under the Ghana
@@ -37,4 +37,4 @@ Diagnosis Related Groupings (G-DRGs). Picking the right group from memory is slo
 Source read on 14 December 2026: the NHIA news page on the new claims manual (1 December 2025),
 https://nhis.gov.gh/News/nhia-urges-service-providers-to-familiarize-themselves-with-new-claims-manual-6036
 
-Tests: `tests/test_v104.py`.
+Tests: `tests/test_v105.py`.

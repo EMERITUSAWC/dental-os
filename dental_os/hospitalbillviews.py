@@ -140,7 +140,7 @@ def unbilled():
     return render_template("hospital_unbilled.html", u=HB.unbilled(get_db(), g.clinic), types=V.TYPES)
 
 
-# ------------------------------------------------------------------------------------------------------------- diagnosis rules (0.104)
+# ------------------------------------------------------------------------------------------------------------- diagnosis rules (0.105)
 def _drg_do(work, done):
     db = get_db()
     try:
