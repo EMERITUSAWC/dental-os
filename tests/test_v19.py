@@ -69,14 +69,15 @@ class ClockTests(Practice):
         with self.assertRaises(TC.ClockError):
             TC.clock_in(self.conn, self.c, desk)
         e = TC.open_entry(self.conn, 1, desk["id"])
-        start = (now_local(self.c["timezone"]) - timedelta(hours=8, minutes=30)).strftime("%Y-%m-%d %H:%M")
+        began = now_local(self.c["timezone"]) - timedelta(hours=8, minutes=30)
+        start = began.strftime("%Y-%m-%d %H:%M")
         self.conn.execute("UPDATE time_entries SET clock_in = ? WHERE id = ?", (start, e["id"]))
         with self.assertRaises(TC.ClockError):
             TC.clock_out(self.conn, self.c, desk, 9999)
         TC.clock_out(self.conn, self.c, desk, 30)
         with self.assertRaises(TC.ClockError):
             TC.clock_out(self.conn, self.c, desk)
-        monday = R.monday_of(self.today)
+        monday = R.monday_of(began.date())                  # early on a Monday the shift began in the week before
         people = TC.week(self.conn, self.c, monday)
         self.assertEqual(people[0]["total"], 8 * 60)
         self.assertEqual(TC.hm(485), "8:05")
