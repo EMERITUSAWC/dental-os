@@ -5,7 +5,7 @@ from flask import Blueprint, Response, abort, flash, g, redirect, render_templat
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import hospitalbill as HB, insurance as INS, visits as V
+from .services import drg as DRG, hospitalbill as HB, insurance as INS, visits as V
 from .services.ghclaims import diagnoses
 from .services.theatre import STATUS_WORDS
 
@@ -84,7 +84,10 @@ def patient(pid):
     p = db.execute("SELECT * FROM patients WHERE id = ? AND clinic_id = ?", (pid, cid)).fetchone()
     if not p:
         abort(404)
-    return render_template("hospital_charges.html", p=p, d=HB.for_patient(db, g.clinic, pid), types=V.TYPES, applies=HB.APPLIES,
+    d = HB.for_patient(db, g.clinic, pid)
+    hints = {("visit", v["id"]): DRG.for_visit(db, cid, pid, v) for v in d["visits"] if not v["charge_id"]}
+    hints.update({("case", c["id"]): DRG.for_case(db, cid, pid, c) for c in d["cases"] if not c["charge_id"]})
+    return render_template("hospital_charges.html", p=p, d=d, types=V.TYPES, applies=HB.APPLIES, hints=hints,
                            groups=HB.groups(db, cid), dx=diagnoses(db, cid), case_words=STATUS_WORDS)
 
 
@@ -135,3 +138,58 @@ def void(kind, charge_id):
 @manager_required
 def unbilled():
     return render_template("hospital_unbilled.html", u=HB.unbilled(get_db(), g.clinic), types=V.TYPES)
+
+
+# ------------------------------------------------------------------------------------------------------------- diagnosis rules (0.105)
+def _drg_do(work, done):
+    db = get_db()
+    try:
+        work()
+        db.commit()
+        flash(done, "ok")
+    except DRG.DrgError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("hospitalbill.drg_rules"))
+
+
+@bp.get("/hospital/drg-rules")
+@manager_required
+def drg_rules(result=None):
+    db = get_db()
+    cid = g.clinic["id"]
+    return render_template("hospital_drg_rules.html", rules=DRG.rules(db, cid), groups=HB.groups(db, cid), applies=HB.APPLIES, result=result)
+
+
+@bp.post("/hospital/drg-rules")
+@manager_required
+def drg_add():
+    f = request.form
+    return _drg_do(lambda: DRG.add_rule(get_db(), g.clinic, g.user, f.get("dx"), f.get("code_id")), "The rule is added.")
+
+
+@bp.post("/hospital/drg-rules/<int:rule_id>/remove")
+@manager_required
+def drg_remove(rule_id):
+    return _drg_do(lambda: DRG.remove_rule(get_db(), g.clinic, g.user, rule_id), "The rule is removed.")
+
+
+@bp.post("/hospital/drg-rules/import")
+@manager_required
+def drg_import():
+    db = get_db()
+    up = request.files.get("file")
+    if not up or not up.filename:
+        flash("Choose a file first.", "error")
+        return redirect(url_for("hospitalbill.drg_rules"))
+    keep = request.form.get("keep") == "1"
+    try:
+        result = DRG.import_rules(db, g.clinic, g.user, up.filename, up.read(HB.migrate.MAX_BYTES + 1), keep=keep)
+    except DRG.DrgError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for("hospitalbill.drg_rules"))
+    result["kept"] = keep
+    if keep:
+        flash("Diagnosis rules imported.", "ok")
+    return drg_rules(result=result)

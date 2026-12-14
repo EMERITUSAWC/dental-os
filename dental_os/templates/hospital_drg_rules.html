@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Diagnosis rules for tariff groups") }}{% endblock %}
+{% block body %}
+<div class="row spread"><h1>{{ _("Diagnosis rules for tariff groups") }}</h1><a class="btn" href="{{ url_for('hospitalbill.tariffs') }}">{{ _("Tariff groups") }}</a></div>
+<p class="muted small">{{ _("A rule points a diagnosis to a tariff group, so the group is suggested when a visit or theatre case with that diagnosis is charged. A rule can name a full ICD-10 code (E11.9) or its category (E11). Staff still choose the group. No rules come with Dental OS: the official grouping is the payer's, so import or type the one your payer uses.") }}</p>
+{% if result %}<section class="card"><h2>{% if result.kept %}{{ _("Imported") }}{% else %}{{ _("Preview: nothing has been saved") }}{% endif %}</h2>
+  <p>{{ _("Rows read") }}: {{ result.rows }}. {{ _("New") }}: {{ result.new }}. {{ _("Already on the list") }}: {{ result.already }}. {{ _("Could not be read") }}: {{ result.problems|length }}.</p>
+  {% for pr in result.problems[:200] %}<p class="small">{{ pr.file }}, {{ _("line") }} {{ pr.line }}: {{ _(pr.text) }}</p>{% endfor %}
+  {% if not result.kept %}<p class="muted small">{{ _("To import, choose the same file again and tick Import for real.") }}</p>{% endif %}</section>{% endif %}
+<section class="card"><h2>{{ _("The rules") }} ({{ rules|length }})</h2>
+{% if rules %}<div class="tbl-wrap"><table><tr><th>{{ _("Diagnosis") }}</th><th>{{ _("Group") }}</th><th>{{ _("For") }}</th><th></th></tr>
+{% for r in rules %}<tr><td class="nw">{{ r.dx }}</td><td>{{ r.code }} {{ r.name }}</td><td>{{ _(applies[r.applies_to]) }}</td>
+  <td><form method="post" action="{{ url_for('hospitalbill.drg_remove', rule_id=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Remove") }}</button></form></td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No rules yet.") }}</p>{% endif %}</section>
+{% if groups %}<form method="post" action="{{ url_for('hospitalbill.drg_add') }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><h2>{{ _("Add one rule") }}</h2>
+  <div class="grid three"><div><label for="dx">{{ _("Diagnosis (ICD-10 code or category)") }}</label><input id="dx" name="dx" maxlength="7" required></div>
+  <div><label for="code_id">{{ _("Tariff group") }}</label><select id="code_id" name="code_id" required>{% for t in groups %}<option value="{{ t.code_id }}">{{ t.code }} {{ t.name }} ({{ _(applies[t.applies_to]) }})</option>{% endfor %}</select></div></div>
+  <button class="primary" type="submit">{{ _("Add the rule") }}</button></form>
+<form method="post" action="{{ url_for('hospitalbill.drg_import') }}" enctype="multipart/form-data" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><h2>{{ _("Import rules") }}</h2>
+  <p class="muted small">{{ _("A CSV or Excel file with two columns: diagnosis and group code. Each group code must already be on the tariff list. The file is read and then deleted; it is not kept.") }}</p>
+  <div class="grid three"><div><label for="file">{{ _("File") }}</label><input id="file" type="file" name="file" accept=".csv,.xlsx,.txt" required></div>
+  <div><label><input type="checkbox" name="keep" value="1"> {{ _("Import for real") }}</label></div></div>
+  <button class="primary" type="submit">{{ _("Check the file") }}</button></form>
+{% else %}<p class="muted">{{ _("Add tariff groups first, then rules can point to them.") }}</p>{% endif %}
+{% endblock %}
