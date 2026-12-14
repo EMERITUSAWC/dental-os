@@ -320,3 +320,62 @@ class Pages(Svc):
         self.assertEqual(self.post(dent, "/specialty/setup", {"code": "X", "name": "X", "specialty": "other", "routine_days": "1", "urgent_days": "1"}).status_code, 403)
         self.assertEqual(self.login("desk").get("/specialty").status_code, 403)
         self.assertIn("Specialty clinics", self.page(dent, "/patients/1"))
+
+
+class Tightened96(Svc):
+    """0.97: gaps found by breaking the 0.96 code on purpose (limits at their exact edge, audit lines for declining and cancelling, the report's
+    first and last day, and who may use each clinical page)."""
+
+    def audit(self, action):
+        return [dict(r) for r in self.conn.execute("SELECT object_type, object_id, detail FROM audit_log WHERE action = ? ORDER BY id", (action,))]
+
+    def test_targets_of_one_day_a_code_of_20_and_a_name_of_80_are_allowed(self):
+        sid = S.save_clinic(self.conn, self.clinic, 1, None, "c" * 20, "N" * 80, "ent", "1", "1")
+        row = self.conn.execute("SELECT code, name, routine_days, urgent_days FROM specialty_clinics WHERE id = ?", (sid,)).fetchone()
+        self.assertEqual((row["code"], len(row["name"]), row["routine_days"], row["urgent_days"]), ("C" * 20, 80, 1, 1))
+        S.save_clinic(self.conn, self.clinic, 1, sid, "c" * 20, "N" * 80, "ent", "365", "365")
+        for bad in ("0", "366", "", "x"):
+            self.refused("specialty_clinics", S.save_clinic, self.conn, self.clinic, 1, None, "NEWC", "New", "ent", bad, "1")
+
+    def test_a_reason_of_three_letters_and_of_500_is_allowed_and_501_is_not(self):
+        S.refer(self.conn, self.clinic, self.user("asst"), 1, self.eye, "routine", " abc ", now=day(0))
+        S.refer(self.conn, self.clinic, self.user("asst"), 1, self.ent, "routine", "r" * 500, now=day(0))
+        self.assertIn("500", self.refused("clinic_referrals", S.refer, self.conn, self.clinic, self.user("asst"), 2, self.eye, "routine", "r" * 501, now=day(0)))
+
+    def test_declining_and_cancelling_are_written_to_the_audit_trail_as_codes(self):
+        a = self.refer()
+        S.decline(self.conn, self.clinic, self.user(), a, "not_needed", now=day(0))
+        b = self.refer(pid=2)
+        S.cancel(self.conn, self.clinic, self.user("asst"), b, "duplicate", now=day(0))
+        self.assertEqual(self.audit("specialty.decline"), [{"object_type": "patient", "object_id": 1, "detail": "not_needed"}])
+        self.assertEqual(self.audit("specialty.cancel"), [{"object_type": "patient", "object_id": 2, "detail": "duplicate"}])
+
+    def test_the_report_takes_a_single_day_and_a_year_of_366_days_but_not_367(self):
+        one = S.report(self.conn, self.clinic, "2026-12-08", "2026-12-08", now=day(0))
+        self.assertEqual((one["start"], one["end"], len(one["clinics"])), ("2026-12-08", "2026-12-08", 2))
+        year = S.report(self.conn, self.clinic, "2026-01-01", "2027-01-01", now=day(0))
+        self.assertEqual(len(year["clinics"]), 2)
+        self.refused("clinic_referrals", S.report, self.conn, self.clinic, "2026-01-01", "2027-01-02", now=day(0))
+        self.refused("clinic_referrals", S.report, self.conn, self.clinic, "2026-12-09", "2026-12-08", now=day(0))
+
+    def test_front_desk_cannot_open_or_use_the_clinical_specialty_pages(self):
+        rid = self.refer()
+        self.conn.commit()
+        desk = self.login("desk")
+        for url in ("/specialty", "/specialty/patient/1"):
+            self.assertEqual(desk.get(url).status_code, 403, url)
+        for url, data in (("/specialty/patient/1/refer", {"clinic_id": str(self.eye), "priority": "routine", "reason": "Needs a look"}),
+                          (f"/specialty/{rid}/accept", {}), (f"/specialty/{rid}/decline", {"why": "not_needed"}),
+                          (f"/specialty/{rid}/book", {"planned_for": stamp(day(3))}), (f"/specialty/{rid}/outcome", {"outcome": "discharged"}),
+                          (f"/specialty/{rid}/cancel", {"why": "duplicate"})):
+            self.assertEqual(self.post(desk, url, data).status_code, 403, url)
+        conn = self.db()
+        self.assertEqual([r[0] for r in conn.execute("SELECT status FROM clinic_referrals")], ["waiting"])
+        conn.close()
+
+    def test_a_missing_person_or_referral_is_not_found(self):
+        dent = self.login("dent")
+        self.assertEqual(dent.get("/specialty/patient/99999").status_code, 404)
+        self.assertEqual(self.post(dent, "/specialty/patient/99999/refer", {"clinic_id": str(self.eye), "priority": "routine", "reason": "Needs a look"}).status_code, 404)
+        self.assertEqual(self.post(dent, "/specialty/99999/accept", {}).status_code, 404)
+        self.assertEqual(self.post(self.login("mgr2"), "/specialty/patient/1/refer", {"clinic_id": str(self.eye), "priority": "routine", "reason": "Needs a look"}).status_code, 404)
