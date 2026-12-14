@@ -226,11 +226,14 @@ class Recording(Svc):
         self.give(self.oid, due="2026-12-08 14:00", now=180)                          # 13:00, one hour early
         self.give(self.oid, due="2026-12-08 20:00", at=600, now=20 * 60)              # given at 20:00, written up at 06:00 the next day
         self.assertEqual(self.try_give(self.oid, due="2026-12-09 08:00", now=20 * 60 - 1), "That dose is not due yet. A dose can be given up to an hour early.")
+        self.assertEqual(self.try_give(self.oid, due="2026-12-09 14:00", now=28 * 60 - 61), "That dose is not due yet. A dose can be given up to an hour early.")
 
     def test_the_time_given_cannot_be_in_the_future_or_more_than_an_hour_before_it_was_due(self):
         self.assertEqual(self.try_give(self.oid, at=stamp(mins(241)), now=240), "The time cannot be in the future.")
         self.assertEqual(self.try_give(self.oid, at=stamp(mins(179)), now=240), "The time cannot be more than an hour before the dose was due.")
         self.assertEqual(self.try_give(self.oid, at="14:00", now=240), "Give the time as 2026-12-31 14:30.")
+        for loose in ("2026-12-8 14:00", "2026-12-08 14:0", "2026-12-08 4:00 "):
+            self.assertEqual(self.try_give(self.oid, at=loose, now=240), "Give the time as 2026-12-31 14:30.", loose)
 
     def test_the_due_time_must_be_one_of_the_rounds_times_after_it_started(self):
         self.assertEqual(self.try_give(self.oid, due="2026-12-08 15:00"), "That is not one of the times this medicine is due.")
