@@ -170,3 +170,50 @@ class Pages(Svc):
         desk = self.login("desk")
         self.assertEqual(desk.get("/registers").status_code, 403)
         self.assertEqual(desk.get("/patients/1/problems").status_code, 403)
+
+
+class Tightened99(Svc):
+    """0.102: limits at their exact edge, the interval's audit line and its register check."""
+
+    def test_a_title_of_200_characters_is_kept_and_201_is_refused(self):
+        self.add(code="E11.9", title="T" * 200)
+        self.assertEqual(self.count("patient_problems"), 1)
+        self.refused("patient_problems", self.add, code="I10", title="T" * 201)
+
+    def test_a_problem_can_be_resolved_on_the_day_it_began_but_not_before(self):
+        began = self.add(code="E11.9", onset="2026-12-01")
+        PR.resolve(self.conn, self.clinic, self.user(), began, "2026-12-01", now=NOW)
+        self.assertEqual(self.conn.execute("SELECT status, resolved_on FROM patient_problems WHERE id = ?", (began,)).fetchone()[:], ("resolved", "2026-12-01"))
+        other = self.add(code="I10", onset="2026-12-01")
+        self.refused("audit_log", PR.resolve, self.conn, self.clinic, self.user(), other, "2026-11-30", now=NOW)
+
+    def test_the_interval_is_audited_and_needs_a_real_register(self):
+        PR.set_interval(self.conn, self.clinic, self.user("mgr"), "hypertension", "6")
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'register.interval'").fetchone()[0], "hypertension, 6 months")
+        msg = self.refused("register_settings", PR.set_interval, self.conn, self.clinic, self.user("mgr"), "gout", "6")
+        self.assertEqual(msg, "Pick a register from the list.")
+
+    def test_a_review_for_a_register_that_does_not_exist_says_so(self):
+        self.add(code="I10", title="Hypertension")
+        msg = self.refused("register_reviews", PR.review, self.conn, self.clinic, self.user(), 1, "gout", now=NOW)
+        self.assertEqual(msg, "Pick a register from the list.")
+
+
+class Tightened99Pages(Svc):
+    def test_every_change_route_is_closed_to_front_desk_and_missing_people_are_404(self):
+        dent, desk = self.login("dent"), self.login("desk")
+        self.post(dent, "/patients/1/problems", {"code": "I10", "title": "Hypertension", "onset": ""})
+        prid = self.db().execute("SELECT id FROM patient_problems").fetchone()[0]
+        for url, data in (("/patients/1/problems", {"code": "E11.9", "title": "Diabetes", "onset": ""}), (f"/problems/{prid}/resolve", {}),
+                          ("/patients/1/registers/hypertension/review", {}), ("/registers/intervals", {"register": "hypertension", "months": "6"}),
+                          ("/registers/targets", {"register": "hypertension", "bp_sys": "140", "bp_dia": "90", "hba1c": ""}),
+                          ("/registers/hypertension/remind", {})):
+            self.assertEqual(self.post(desk, url, data).status_code, 403, url)
+        check = self.db()
+        self.assertEqual(check.execute("SELECT COUNT(*) FROM patient_problems").fetchone()[0], 1)
+        self.assertEqual(check.execute("SELECT status FROM patient_problems").fetchone()[0], "active")
+        self.assertEqual(check.execute("SELECT COUNT(*) FROM register_reviews").fetchone()[0], 0)
+        self.assertEqual(check.execute("SELECT COUNT(*) FROM register_settings").fetchone()[0], 0)
+        self.assertEqual(dent.get("/patients/99999/problems").status_code, 404)
+        self.assertEqual(self.post(dent, "/patients/99999/problems", {"code": "I10", "title": "Hypertension", "onset": ""}).status_code, 404)
+        self.assertEqual(self.post(dent, "/patients/99999/registers/hypertension/review", {}).status_code, 404)
