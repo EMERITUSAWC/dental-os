@@ -131,9 +131,10 @@ def dispense(db, clinic, user, item_id, qty, reason=None):
     if amount:
         periodlock.check(db, clinic, today, PharmacyError)
     try:
-        move_id = stock.move(db, clinic, user["id"], lk["item_id"], "use", qty, note="Dispensed")
+        taken = stock.take(db, clinic, user["id"], lk["item_id"], qty, note="Dispensed")     # 0.107: in-date, not recalled, soonest expiry first
     except (stock.StockError, LookupError) as exc:
         raise PharmacyError(str(exc) if isinstance(exc, stock.StockError) else "Pick a stock item.")
+    move_id = taken[0][0]
     proc_id = None
     if amount:
         proc_id = db.execute(
@@ -144,6 +145,9 @@ def dispense(db, clinic, user, item_id, qty, reason=None):
                                 safety_stops, safety_reason)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
         (cid, item["id"], item["patient_id"], lk["item_id"], qty, price, amount, proc_id, move_id, user["id"], stops, kept_reason)).lastrowid
+    for use_id, batch, n in taken:
+        db.execute("""INSERT INTO dispense_batches(clinic_id, dispense_id, batch_move_id, use_move_id, qty, batch_no, expires_on) VALUES (?,?,?,?,?,?,?)""",
+                   (cid, did, batch["id"], use_id, n, batch["batch_no"], batch["expires_on"]))
     audit.log(db, cid, user["id"], "pharmacy.dispense", "patient", item["patient_id"], f"{qty} units" + (", safety warning overridden" if stops else ""))
     return did
 
@@ -170,7 +174,12 @@ def return_dispense(db, clinic, user, dispense_id, reason):
             except treatment.TreatmentError as exc:
                 raise PharmacyError(str(exc))
     try:
-        stock.move(db, clinic, user["id"], row["item_id"], "adjust", row["qty"], note="Taken back from a dispense")
+        parts = db.execute("SELECT batch_move_id, qty FROM dispense_batches WHERE clinic_id = ? AND dispense_id = ? ORDER BY id", (cid, row["id"])).fetchall()
+        if parts:                                                    # 0.107: each part goes back to the batch it came from
+            for p in parts:
+                stock.move(db, clinic, user["id"], row["item_id"], "adjust", p["qty"], note="Taken back from a dispense", from_move_id=p["batch_move_id"])
+        else:                                                        # dispensed before 0.107
+            stock.move(db, clinic, user["id"], row["item_id"], "adjust", row["qty"], note="Taken back from a dispense")
     except (stock.StockError, LookupError) as exc:
         raise PharmacyError(str(exc) if isinstance(exc, stock.StockError) else "Pick a stock item.")
     db.execute("UPDATE dispenses SET status = 'returned', returned_by = ?, returned_at = datetime('now') WHERE id = ? AND clinic_id = ?",
@@ -199,6 +208,7 @@ def waiting(db, clinic):
                     "quantity": r["quantity"], "controlled": r["controlled"], "linked": linked, "unit": r["unit"],
                     "unit_price_p": r["unit_price_p"] if linked else None,
                     "in_stock": stock.level(db, cid, r["stock_item_id"]) if linked else None,
+                    "in_date": sum(b["qty"] for b in stock.usable(db, clinic, r["stock_item_id"])) if linked else None,
                     "warnings": warnings, "stop": any(w["level"] == "stop" for w in warnings)})
     return out
 

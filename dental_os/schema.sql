@@ -3538,3 +3538,18 @@ CREATE TABLE IF NOT EXISTS ward_med_doses (
 CREATE UNIQUE INDEX IF NOT EXISTS one_live_dose ON ward_med_doses(order_id, due_at) WHERE void_reason = '';
 CREATE INDEX IF NOT EXISTS idx_ward_med_doses_patient ON ward_med_doses(clinic_id, patient_id);
 CREATE INDEX IF NOT EXISTS idx_ward_med_doses_order ON ward_med_doses(clinic_id, order_id, due_at);
+
+-- 0.107 medicine batches. Which delivery (batch) each dispense was taken from, with the batch number and expiry copied, so a recall can find who
+-- received a batch. A dispense taken from two batches has two rows.
+CREATE TABLE IF NOT EXISTS dispense_batches (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  dispense_id INTEGER NOT NULL REFERENCES dispenses(id),
+  batch_move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  use_move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  batch_no TEXT,
+  expires_on TEXT,
+  UNIQUE (dispense_id, batch_move_id)
+);
+CREATE INDEX IF NOT EXISTS idx_dispense_batches_batch ON dispense_batches(clinic_id, batch_move_id);

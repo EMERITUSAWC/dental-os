@@ -69,6 +69,10 @@ def ensure_column(conn, table, column, ddl):
 
 # New columns on tables that already existed in an earlier version: (table, column, definition).
 COLUMN_UPGRADES = [
+    ("stock_moves", "batch_no", "TEXT"),                                  # 0.107: batch numbers, moves from one batch, recalls
+    ("stock_moves", "from_move_id", "INTEGER"),
+    ("stock_moves", "recalled_on", "TEXT"),
+    ("stock_moves", "recalled_by", "INTEGER"),
     ("lab_tests", "crit_low", "TEXT"),                                   # 0.95: critical limits and panels
     ("lab_tests", "crit_high", "TEXT"),
     ("lab_orders", "panel_id", "INTEGER"),

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_stock_tabs.html" import tabs with context %}
+{% block title %}{{ i.name }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('ops.stock_item', item_id=i.id) }}">{{ i.name }}</a>: {{ _("batch") }} {{ b.batch_no or '-' }}</h1>
+{{ tabs('list') }}
+<section class="card">
+  <p>{{ _("Received") }}: {{ b.start }} {{ i.unit }}. {{ _("Left") }}: {{ b.left }} {{ i.unit }}.
+    {{ _("Expires") }}: {{ b.expires_on|date if b.expires_on else _('No date') }}{% if b.expires_on and b.expires_on < today %} <span class="pill bad">{{ _("expired") }}</span>{% endif %}
+    {% if b.recalled_on %}<span class="pill bad">{{ _("recalled") }} {{ b.recalled_on|date }}</span>{% endif %}</p>
+  <p class="muted small">{{ _("Everyone who was handed medicine from this batch. Nothing is sent from this page: contact people in the usual way if the batch is recalled.") }}</p>
+</section>
+<section class="card"><h2>{{ _("Who received it") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Medicine") }}</th><th>{{ _("How many") }}</th><th>{{ _("When") }}</th><th>{{ _("Status") }}</th></tr>
+  {% for r in rows %}<tr {% if r.status == 'returned' %}class="muted"{% endif %}><td><a href="{{ url_for('views.patient_view', pid=r.patient_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td>
+    <td>{{ r.name }} {{ r.strength }}</td><td>{{ r.qty }}</td><td class="nw">{{ r.dispensed_at }}</td><td>{{ _("Taken back") if r.status == 'returned' else _("Handed over") }}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("Nobody has been handed medicine from this batch.") }}</p>{% endif %}
+</section>
+{% endblock %}

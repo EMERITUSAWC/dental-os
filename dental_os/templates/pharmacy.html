@@ -11,7 +11,7 @@
     <td>{{ w.name }} {{ w.strength }} {{ w.form }}{% if w.controlled %} <span class="badge">{{ _("Controlled") }}</span>{% endif %}<br><span class="muted small">{{ w.dose }}</span>
       {% if w.warnings %}<ul class="small">{% for x in w.warnings %}<li class="{{ 'stop' if x.level == 'stop' }}"><strong>{{ _("Stop:") if x.level == 'stop' else _("Take care:") }}</strong> {{ _(x.text) }}{% if x.source %} <span class="muted small">({{ x.source }})</span>{% endif %}</li>{% endfor %}</ul>{% endif %}</td>
     <td>{{ w.quantity }}</td>
-    {% if w.linked %}<td class="nw">{{ w.unit_price_p|money }}</td><td>{{ w.in_stock }} {{ w.unit }}</td>
+    {% if w.linked %}<td class="nw">{{ w.unit_price_p|money }}</td><td>{{ w.in_stock }} {{ w.unit }}{% if w.in_date is not none and w.in_date < w.in_stock %}<br><span class="pill warn">{{ _("%(n)s in date", n=w.in_date) }}</span>{% endif %}</td>
     <td><form method="post" action="{{ url_for('pharmacy.dispense', item_id=w.item_id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
       <input name="qty" type="number" min="1" step="1" required aria-label="{{ _('How many were handed over') }}" style="width:5em">
       {% if w.stop and user.role in ('manager', 'dentist') %}<input name="reason" maxlength="300" minlength="3" required placeholder="{{ _('Why is it right to hand this over?') }}" aria-label="{{ _('Reason for going ahead past the warning') }}">{% endif %}
