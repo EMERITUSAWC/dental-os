@@ -5,7 +5,7 @@ patient data, which control does what, and how to prove each claim yourself rath
 Nothing here says that a clinic, a host or the product meets ISO/IEC 27001, HIPAA, the GDPR or Ghana's Data Protection Act. Those
 depend on the clinic and the host as much as on the software, and only an auditor or a lawyer can say so.
 
-Version 0.96. The privacy side (what is stored, who receives it, data rights) is in `docs/PRIVACY.md`.
+Version 0.98. The privacy side (what is stored, who receives it, data rights) is in `docs/PRIVACY.md`.
 
 ## 1. How it is built
 
@@ -49,6 +49,8 @@ its database; each outside service.
 | A visit or operation is charged twice, or with a group meant for another kind of visit | One live charge per visit and per theatre case; the group must apply to the visit type; voiding needs a manager and a reason | `test_v94` Charging |
 | A dangerous lab result is missed, or the note of who was told leaks | A result at or beyond a critical limit raises an alert that stays on the worklist and the person's page until a clinician records who was told; the database refuses a closed alert with no note; the note is never in the activity log and anonymising clears it | test_v95 Critical |
 | A referral is lost, booked twice or closed without the person being seen | One open referral per person per clinic, held by the database; an outcome needs a finished visit; booked, closed, declined and cancelled states each need their facts in the database; the typed reason never goes in the activity log and anonymising clears it | test_v96 Referrals |
+| A clinic slot is given to two people | One booked referral per session slot, held by the database; a slot is free again only when its visit was cancelled or missed; only a manager cancels a session, never one with someone already seen | test_v97 Slots |
+| A clinic letter is written twice, too early or by front desk | One referral letter and one letter back per referral; the letter back only once the outcome is recorded; clinical staff only; letters are kept as printed and anonymising clears them | test_v98 Letters |
 | Someone covers their tracks in the activity log | The database refuses to change or delete log rows; daily seals show a change made around the database | `test_v67` LockTests and SealTests |
 | A login nobody needs any more | Quarterly access review; remove switches the login off at once | `test_v67` ReviewTests |
 | A disk, laptop or backup is lost | Off-site copies are locked with a passphrase before they leave; monthly restore drill. Disk encryption is the host's job | `test_v50`, `test_v58` |

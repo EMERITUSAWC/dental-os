@@ -58,7 +58,13 @@ def _providers():
 
 def _words():
     return {"specialties": S.SPECIALTIES, "priorities": S.PRIORITIES, "status_words": S.STATUS_WORDS, "decline_reasons": S.DECLINE_REASONS,
-            "cancel_reasons": S.CANCEL_REASONS, "outcomes": S.OUTCOMES}
+            "cancel_reasons": S.CANCEL_REASONS, "outcomes": S.OUTCOMES, "session_reasons": S.SESSION_CANCEL_REASONS, "weekdays": S.WEEKDAYS, "letter_kinds": S.LETTER_KINDS}
+
+
+def _free(rows):
+    """0.97: the free session slots of each clinic that has a referral waiting for a date in these rows."""
+    db = get_db()
+    return {sc: S.free_slots(db, g.clinic, sc) for sc in {r["specialty_clinic_id"] for r in rows if r["can_book"]}}
 
 
 @bp.get("/specialty")
@@ -66,8 +72,9 @@ def _words():
 def lists():
     db = get_db()
     sc_id = request.args.get("clinic", type=int)
-    return render_template("specialty.html", rows=S.waiting_list(db, g.clinic, sc_id), clinics=S.clinics(db, g.clinic["id"]), sc_id=sc_id,
-                           providers=_providers(), **_words())
+    rows = S.waiting_list(db, g.clinic, sc_id)
+    return render_template("specialty.html", rows=rows, clinics=S.clinics(db, g.clinic["id"]), sc_id=sc_id,
+                           providers=_providers(), free=_free(rows), **_words())
 
 
 @bp.get("/specialty/patient/<int:pid>")
@@ -75,8 +82,9 @@ def lists():
 def patient(pid):
     p = _patient(pid)
     db = get_db()
-    return render_template("specialty_patient.html", p=p, rows=S.for_patient(db, g.clinic, pid), clinics=S.clinics(db, g.clinic["id"], active_only=True),
-                           providers=_providers(), **_words())
+    rows = S.for_patient(db, g.clinic, pid)
+    return render_template("specialty_patient.html", p=p, rows=rows, clinics=S.clinics(db, g.clinic["id"], active_only=True),
+                           providers=_providers(), free=_free(rows), **_words())
 
 
 @bp.post("/specialty/patient/<int:pid>/refer")
@@ -153,3 +161,73 @@ def report():
     except S.SpecialtyError as exc:
         flash(str(exc), "error")
     return render_template("specialty_report.html", r=r, start=start, end=end, **_words())
+
+
+@bp.post("/specialty/<int:rid>/book-slot")
+@clinical_required
+def book_slot(rid):
+    row = _referral(rid)
+    session_id, _, slot = (request.form.get("slot") or "").partition("|")
+    return _do(lambda: S.book_slot(get_db(), g.clinic, g.user, rid, _whole(session_id), slot), "The clinic visit is booked.", _back(row))
+
+
+@bp.get("/specialty/sessions")
+@clinical_required
+def sessions():
+    db = get_db()
+    sc_id = request.args.get("clinic", type=int)
+    start = request.args.get("start") or None
+    try:
+        rows = S.sessions(db, g.clinic, sc_id, start)
+    except (S.SpecialtyError, ValueError):
+        flash("Give the date as 2026-12-31.", "error")
+        rows = S.sessions(db, g.clinic, sc_id)
+        start = None
+    return render_template("specialty_sessions.html", rows=rows, clinics=S.clinics(db, g.clinic["id"]), sc_id=sc_id, start=start or "",
+                           providers=_providers(), **_words())
+
+
+@bp.post("/specialty/sessions")
+@manager_required
+def add_sessions():
+    f = request.form
+    sc_id = f.get("clinic_id", type=int)
+    return _do(lambda: S.add_sessions(get_db(), g.clinic, g.user["id"], sc_id, f.get("first_day"), f.get("last_day"), f.getlist("weekday"),
+                                      f.get("start_time"), f.get("end_time"), f.get("slot_minutes"), f.get("provider_id", type=int) or None),
+               "The sessions are added.", url_for("specialty.sessions", clinic=sc_id))
+
+
+@bp.post("/specialty/sessions/<int:sid>/cancel")
+@manager_required
+def cancel_session(sid):
+    s = S.get_session(get_db(), g.clinic["id"], sid)
+    if not s:
+        abort(404)
+    return _do(lambda: S.cancel_session(get_db(), g.clinic, g.user, sid, request.form.get("why")),
+               "The session is cancelled. The people booked in it are marked to book again.", url_for("specialty.sessions", clinic=s["specialty_clinic_id"]))
+
+
+@bp.route("/specialty/<int:rid>/letter/<kind>", methods=["GET", "POST"])
+@clinical_required
+def letter(rid, kind):
+    """0.98: write the referral letter or the letter back to the referrer, starting from a draft filled from the record."""
+    row = _referral(rid)
+    db = get_db()
+    back = url_for("specialty.patient", pid=row["patient_id"])
+    try:
+        draft = S.draft_letter(db, g.clinic, rid, kind)
+    except S.SpecialtyError as exc:
+        flash(str(exc), "error")
+        return redirect(back)
+    if request.method == "POST":
+        try:
+            lid = S.save_letter(db, g.clinic, g.user, rid, kind, request.form.get("body"), request.form.get("provider_id", type=int) or None)
+            db.commit()
+            flash("Letter saved. Print it from here.", "ok")
+            return redirect(url_for("care.letter_print", lid=lid))
+        except S.SpecialtyError as exc:
+            db.rollback()
+            flash(str(exc), "error")
+            draft["body"] = request.form.get("body") or ""
+    return render_template("specialty_letter.html", p=_patient(row["patient_id"]), r=row, kind=kind, draft=draft, providers=_providers(),
+                           back=back, **_words())

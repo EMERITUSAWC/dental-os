@@ -55,6 +55,7 @@ NOT_RECORDS = {"theatres": "the clinic's list of operating theatres; nothing abo
                "lab_test_ranges": "the clinic's reference ranges for its lab tests, by sex and age; nothing about any patient",
                "lab_panels": "the clinic's list of lab panels; nothing about any patient",
                "specialty_clinics": "the clinic's list of specialty clinics and their targets; nothing about any patient",
+               "specialty_sessions": "the days and times the specialty clinics sit; nothing about any patient",
                "lab_panel_tests": "which of the clinic's lab tests are in each panel; nothing about any patient",
                "tariff_groups": "the clinic's list of tariff groups (for example G-DRG) and what each applies to; nothing about any patient",
                "imaging_exams": "the clinic's list of imaging exams with their prices; nothing about any patient",

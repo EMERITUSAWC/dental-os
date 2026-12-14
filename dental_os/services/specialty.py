@@ -17,6 +17,7 @@ referral to the day the person arrived for the visit. A person has at most one o
 Audit entries say what happened and never carry the words typed for a reason."""
 import math
 import statistics
+from datetime import timedelta
 
 from . import audit, patients as P, visits as V
 from .timeutil import now_local, parse_date, parse_dt, to_str
@@ -193,7 +194,7 @@ def book(db, clinic, user, ref_id, planned_for, provider_id=None, now=None):
                      provider_id=provider_id, now=now)
     except V.VisitError as exc:
         raise SpecialtyError(str(exc))
-    db.execute("UPDATE clinic_referrals SET status = 'booked', visit_id = ?, booked_at = ?, bookings = bookings + 1 WHERE id = ? AND clinic_id = ?",
+    db.execute("UPDATE clinic_referrals SET status = 'booked', visit_id = ?, booked_at = ?, bookings = bookings + 1, session_id = NULL, slot_time = NULL WHERE id = ? AND clinic_id = ?",
                (vid, to_str(now), row["id"], cid))
     audit.log(db, cid, user["id"], "specialty.book", "patient", row["patient_id"], "rebooked" if row["status"] == "booked" else None)
     return vid
@@ -322,3 +323,238 @@ def report(db, clinic, start, end, now=None):
                     "cancelled": sum(1 for r in rows if r["status"] == "cancelled"),
                     "waiting_now": len(open_now), "over_target_now": sum(1 for r in open_now if r["over"])})
     return {"start": start, "end": end, "clinics": out}
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ sessions (0.97)
+# A session is one sitting of a clinic: a day, a start and end time, and a slot length, for example Tuesday 09:00 to 12:00 in 20-minute
+# slots, which gives 9 slots. A manager adds sessions for chosen weekdays over a stretch of up to 92 days (so 92 sessions at most at a time). A referral booked into a session
+# takes one slot, and the database refuses a second booked referral in the same slot. A slot whose visit was cancelled or missed is free
+# again. Cancelling a session cancels the planned visits in it, and those referrals then show "book again".
+SESSION_CANCEL_REASONS = {"clinician_away": "The clinician is away", "room_unavailable": "The room is not available",
+                          "public_holiday": "Public holiday", "other": "Another reason"}
+WEEKDAYS = {"0": "Monday", "1": "Tuesday", "2": "Wednesday", "3": "Thursday", "4": "Friday", "5": "Saturday", "6": "Sunday"}
+MAX_SESSION_DAYS = 92
+LIVE_VISIT = ("planned", "in", "finished")
+
+
+def _hhmm(text, what):
+    text = text.strip() if isinstance(text, str) else ""
+    if not text.isascii() or len(text) != 5 or text[2] != ":" or not (text[:2] + text[3:]).isdigit() or int(text[:2]) > 23 or int(text[3:]) > 59:
+        raise SpecialtyError("Give times as 09:30.")
+    return text
+
+
+def _minutes(hhmm):
+    return int(hhmm[:2]) * 60 + int(hhmm[3:])
+
+
+def slot_times(session):
+    """Every slot start of a session, as HH:MM. A slot that would run past the end is not given."""
+    start, end, step = _minutes(session["start_time"]), _minutes(session["end_time"]), session["slot_minutes"]
+    return [f"{m // 60:02d}:{m % 60:02d}" for m in range(start, end - step + 1, step)]
+
+
+def add_sessions(db, clinic, user_id, sc_id, first_day, last_day, weekdays, start_time, end_time, slot_minutes, provider_id=None, now=None):
+    """Add a session on each chosen weekday from the first day to the last, both included. Returns the ids made. Days that already have a
+    session of this clinic at an overlapping time are refused as a whole, so nothing is half done."""
+    cid, now = clinic["id"], _now(clinic, now)
+    sc = get_clinic(db, cid, sc_id)
+    if not sc or not sc["active"]:
+        raise SpecialtyError("Pick a clinic from the list.")
+    first, last = _day(first_day), _day(last_day)
+    if first > last:
+        raise SpecialtyError("The first date comes after the last.")
+    if first < now.date():
+        raise SpecialtyError("Sessions cannot start on a day that has already gone.")
+    if (last - first).days + 1 > MAX_SESSION_DAYS:
+        raise SpecialtyError("Add sessions for up to 92 days at a time.")
+    days = sorted(set(weekdays or []))
+    if not days or any(w not in WEEKDAYS for w in days):
+        raise SpecialtyError("Pick at least one weekday.")
+    start, end = _hhmm(start_time, "start"), _hhmm(end_time, "end")
+    try:
+        step = int(str(slot_minutes).strip())
+    except (TypeError, ValueError):
+        step = 0
+    if not 5 <= step <= 240:
+        raise SpecialtyError("A slot is from 5 to 240 minutes.")
+    if _minutes(end) - _minutes(start) < step:
+        raise SpecialtyError("The session must be long enough for at least one slot.")
+    if provider_id and not db.execute("SELECT 1 FROM providers WHERE id = ? AND clinic_id = ? AND active = 1", (provider_id, cid)).fetchone():
+        raise SpecialtyError("That clinician was not found in this clinic.")
+    want = []
+    day = first
+    while day <= last:
+        if str(day.weekday()) in days:
+            want.append(day.isoformat())
+        day += timedelta(days=1)
+    if not want:
+        raise SpecialtyError("None of those weekdays falls between the two dates.")
+    for d in want:
+        if db.execute("""SELECT 1 FROM specialty_sessions WHERE specialty_clinic_id = ? AND day = ? AND status = 'open'
+                         AND start_time < ? AND end_time > ?""", (sc["id"], d, end, start)).fetchone():
+            raise SpecialtyError("The clinic already has a session at that time on one of those days. Nothing was added.")
+    ids = [db.execute("""INSERT INTO specialty_sessions(clinic_id, specialty_clinic_id, day, start_time, end_time, slot_minutes, provider_id, created_by)
+                         VALUES (?,?,?,?,?,?,?,?)""", (cid, sc["id"], d, start, end, step, provider_id or None, user_id)).lastrowid for d in want]
+    audit.log(db, cid, user_id, "specialty.sessions.add", "specialty_clinic", sc["id"], f"{len(ids)} sessions")
+    return ids
+
+
+def get_session(db, cid, session_id):
+    if not _is_id(session_id):
+        return None
+    return db.execute("SELECT * FROM specialty_sessions WHERE id = ? AND clinic_id = ?", (session_id, cid)).fetchone()
+
+
+def _holders(db, session_id):
+    """The referrals booked into a session whose visit still counts (planned, here or finished), by slot."""
+    rows = db.execute("""SELECT r.*, v.status AS visit_status, p.first_name, p.last_name FROM clinic_referrals r
+                         JOIN visits v ON v.id = r.visit_id JOIN patients p ON p.id = r.patient_id
+                         WHERE r.session_id = ? AND r.status IN ('booked','closed')""", (session_id,)).fetchall()
+    return {r["slot_time"]: r for r in rows if r["visit_status"] in LIVE_VISIT}
+
+
+def sessions(db, clinic, sc_id=None, first_day=None, days=28, now=None):
+    """Sessions from a day (today by default) for a number of days, each with its slots and who holds each slot."""
+    cid, now = clinic["id"], _now(clinic, now)
+    start = first_day or now.date().isoformat()
+    end = (parse_date(start) + timedelta(days=days - 1)).isoformat()
+    sql = """SELECT s.*, c.name AS clinic_name, pr.name AS provider_name FROM specialty_sessions s
+             JOIN specialty_clinics c ON c.id = s.specialty_clinic_id LEFT JOIN providers pr ON pr.id = s.provider_id
+             WHERE s.clinic_id = ? AND s.day BETWEEN ? AND ?"""
+    args = [cid, start, end]
+    if sc_id is not None:
+        sql += " AND s.specialty_clinic_id = ?"
+        args.append(sc_id)
+    out = []
+    for s in db.execute(sql + " ORDER BY s.day, s.start_time, c.name", args).fetchall():
+        held = _holders(db, s["id"])
+        slots = [{"time": t, "holder": held.get(t)} for t in slot_times(s)]
+        out.append(dict(s, slots=slots, capacity=len(slots), booked=sum(1 for x in slots if x["holder"])))
+    return out
+
+
+def free_slots(db, clinic, sc_id, now=None, days=60, limit=60):
+    """Free slots of one clinic's open sessions, soonest first, from now: (session id, day, HH:MM, clinician name)."""
+    now = _now(clinic, now)
+    out = []
+    for s in sessions(db, clinic, sc_id, now.date().isoformat(), days, now):
+        if s["status"] != "open":
+            continue
+        for slot in s["slots"]:
+            if slot["holder"] is None and f"{s['day']} {slot['time']}" > to_str(now):
+                out.append({"session_id": s["id"], "day": s["day"], "time": slot["time"], "provider_name": s["provider_name"]})
+                if len(out) >= limit:
+                    return out
+    return out
+
+
+def book_slot(db, clinic, user, ref_id, session_id, slot_time, now=None):
+    """Book a referral into one slot of a session of its own clinic. Returns the visit's id."""
+    cid, now = clinic["id"], _now(clinic, now)
+    row = _load(db, cid, ref_id)
+    s = get_session(db, cid, session_id)
+    if not s or s["specialty_clinic_id"] != row["specialty_clinic_id"]:
+        raise SpecialtyError("Pick a session of the clinic the person is referred to.")
+    if s["status"] != "open":
+        raise SpecialtyError("That session is cancelled. Pick another slot.")
+    if slot_time not in slot_times(s):
+        raise SpecialtyError("Pick one of the session's slots.")
+    if f"{s['day']} {slot_time}" <= to_str(now):
+        raise SpecialtyError("That slot has already gone. Pick a later one.")
+    held = _holders(db, s["id"]).get(slot_time)
+    if held:
+        raise SpecialtyError("That slot is already taken. Pick another.")
+    # A referral still marked in this slot whose visit was cancelled or missed gives the slot up.
+    db.execute("""UPDATE clinic_referrals SET session_id = NULL, slot_time = NULL WHERE session_id = ? AND slot_time = ? AND id != ?""",
+               (s["id"], slot_time, row["id"]))
+    vid = book(db, clinic, user, ref_id, f"{s['day']} {slot_time}", s["provider_id"], now=now)
+    db.execute("UPDATE clinic_referrals SET session_id = ?, slot_time = ? WHERE id = ? AND clinic_id = ?", (s["id"], slot_time, row["id"], cid))
+    return vid
+
+
+def cancel_session(db, clinic, user, session_id, why, now=None):
+    """Cancel a session. Its planned visits are cancelled, so their referrals show "book again". A session with someone already seen or
+    at the clinic in it cannot be cancelled."""
+    cid, now = clinic["id"], _now(clinic, now)
+    if user["role"] != "manager":
+        raise SpecialtyError("Only a manager can cancel a clinic session.")
+    s = get_session(db, cid, session_id)
+    if not s:
+        raise SpecialtyError("That session was not found.")
+    if s["status"] != "open":
+        raise SpecialtyError("That session is already cancelled.")
+    if why not in SESSION_CANCEL_REASONS:
+        raise SpecialtyError("Pick why the session is cancelled, from the list.")
+    held = _holders(db, s["id"])
+    if any(r["visit_status"] in ("in", "finished") for r in held.values()):
+        raise SpecialtyError("Someone in this session has already come. Cancel the remaining people one by one instead.")
+    for r in held.values():
+        V.cancel(db, clinic, user["id"], r["visit_id"], "Clinic session cancelled: " + SESSION_CANCEL_REASONS[why], now=now)
+        db.execute("UPDATE clinic_referrals SET session_id = NULL, slot_time = NULL WHERE id = ?", (r["id"],))
+    db.execute("UPDATE specialty_sessions SET status = 'cancelled', cancel_reason = ? WHERE id = ? AND clinic_id = ?", (why, s["id"], cid))
+    audit.log(db, cid, user["id"], "specialty.session.cancel", "specialty_clinic", s["specialty_clinic_id"], f"{why}, {len(held)} visits cancelled")
+    return len(held)
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ letters (0.98)
+# Two letters go with a referral, both kept in the person's letters (services/letters.py) with the words as printed:
+#   referral  to the clinic, from the referrer: who the person is, the priority and the reason. Written any time before it is closed.
+#   outcome   back to the referrer once the person was seen: when, the outcome, and the clinic's findings and advice.
+# The wording starts from a draft filled from the record; the clinician can change any word before saving. Each letter is written once
+# per referral; the saved letter can be printed again from the person's letters.
+LETTER_KINDS = {"referral": "Referral letter", "outcome": "Letter back to the referrer"}
+
+
+def _person_line(p):
+    dob = f", born {p['dob']}" if p["dob"] else ""
+    return f"{p['first_name']} {p['last_name']}{dob}"
+
+
+def draft_letter(db, clinic, ref_id, kind):
+    """The title, addressee and starting words of a letter for a referral. Refuses a letter that does not fit the referral's state."""
+    cid = clinic["id"]
+    row = _load(db, cid, ref_id)
+    if kind not in LETTER_KINDS:
+        raise SpecialtyError("Pick which letter to write.")
+    p = P.get(db, cid, row["patient_id"])
+    sc = get_clinic(db, cid, row["specialty_clinic_id"])
+    by = db.execute("SELECT display_name FROM users WHERE id = ?", (row["referred_by"],)).fetchone() if row["referred_by"] else None
+    referrer = by["display_name"] if by else ""
+    if kind == "referral":
+        if row["status"] in ("declined", "cancelled"):
+            raise SpecialtyError("A declined or cancelled referral needs no referral letter.")
+        if row["referral_letter_id"]:
+            raise SpecialtyError("The referral letter is already written. Print it from the person's letters.")
+        body = (f"Dear colleague\n\nPlease see {_person_line(p)}, referred to the {sc['name']} on {row['referred_at'][:10]} "
+                f"as {PRIORITIES[row['priority']].lower()}.\n\nReason for the referral: {row['reason']}\n\n"
+                f"Relevant history and findings: \n\nYours sincerely\n\n{referrer}")
+        return {"title": f"Referral to {sc['name']}", "addressee": sc["name"], "body": body}
+    if row["status"] != "closed":
+        raise SpecialtyError("The letter back is written once the person has been seen and the outcome recorded.")
+    if row["outcome_letter_id"]:
+        raise SpecialtyError("The letter back is already written. Print it from the person's letters.")
+    body = (f"Dear {referrer or 'colleague'}\n\nThank you for referring {_person_line(p)}, who was seen in the {sc['name']} on "
+            f"{row['seen_at'][:10]}.\n\nOutcome: {OUTCOMES[row['outcome']]}.\n\nFindings and advice: \n\nYours sincerely\n\n")
+    return {"title": f"{sc['name']}: outcome", "addressee": referrer, "body": body}
+
+
+def save_letter(db, clinic, user, ref_id, kind, body, provider_id=None):
+    """Save the letter with the words as written, link it to the referral, and return the letter's id."""
+    from . import letters as L
+    cid = clinic["id"]
+    if user["role"] not in ("dentist", "manager", "assistant"):
+        raise SpecialtyError("Only clinical staff can write these letters.")
+    d = draft_letter(db, clinic, ref_id, kind)
+    row = _load(db, cid, ref_id)
+    body = body.strip() if isinstance(body, str) else ""
+    if len(body) < 20:
+        raise SpecialtyError("Write the letter before saving it.")
+    try:
+        lid = L.save_letter(db, clinic, user["id"], row["patient_id"], d["title"], body, d["addressee"], provider_id=provider_id)
+    except L.LetterError as exc:
+        raise SpecialtyError(str(exc))
+    column = "referral_letter_id" if kind == "referral" else "outcome_letter_id"
+    db.execute(f"UPDATE clinic_referrals SET {column} = ? WHERE id = ? AND clinic_id = ?", (lid, row["id"], cid))
+    audit.log(db, cid, user["id"], "specialty.letter", "patient", row["patient_id"], kind)
+    return lid

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Clinic sessions") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Clinic sessions") }}</h1>
+<p class="muted small">{{ _("Each session is split into slots of the same length. A referral booked into a slot holds it; a slot whose visit was cancelled or missed is free again. Four weeks are shown from the day picked.") }} <a href="{{ url_for('specialty.lists', clinic=sc_id) }}">{{ _("Back to the waiting lists") }}</a></p>
+<form method="get" action="{{ url_for('specialty.sessions') }}" class="row inline-form">
+  <select name="clinic" aria-label="{{ _('Clinic') }}"><option value="">{{ _("All clinics") }}</option>{% for c in clinics %}<option value="{{ c.id }}" {{ 'selected' if c.id == sc_id }}>{{ c.name }}</option>{% endfor %}</select>
+  <label>{{ _("From") }} <input type="date" name="start" value="{{ start }}"></label>
+  <button type="submit">{{ _("Show") }}</button></form>
+{% if user.role == 'manager' and clinics %}
+<form method="post" action="{{ url_for('specialty.add_sessions') }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <h2>{{ _("Add sessions") }}</h2>
+  <label for="ss-clinic">{{ _("Clinic") }}</label><select id="ss-clinic" name="clinic_id" required>{% for c in clinics if c.active %}<option value="{{ c.id }}" {{ 'selected' if c.id == sc_id }}>{{ c.name }}</option>{% endfor %}</select>
+  <fieldset><legend>{{ _("On these weekdays") }}</legend>{% for k, v in weekdays.items() %}<label><input type="checkbox" name="weekday" value="{{ k }}"> {{ _(v) }}</label> {% endfor %}</fieldset>
+  <label for="ss-first">{{ _("From") }}</label><input id="ss-first" type="date" name="first_day" required>
+  <label for="ss-last">{{ _("To") }}</label><input id="ss-last" type="date" name="last_day" required>
+  <label for="ss-start">{{ _("Starts at") }}</label><input id="ss-start" type="time" name="start_time" required>
+  <label for="ss-end">{{ _("Ends at") }}</label><input id="ss-end" type="time" name="end_time" required>
+  <label for="ss-slot">{{ _("Slot length (minutes)") }}</label><input id="ss-slot" name="slot_minutes" inputmode="numeric" maxlength="3" required>
+  <label for="ss-prov">{{ _("Clinician") }}</label><select id="ss-prov" name="provider_id"><option value="">{{ _("Any clinician") }}</option>{% for pr in providers %}<option value="{{ pr.id }}">{{ pr.name }}</option>{% endfor %}</select>
+  <p><button class="primary" type="submit">{{ _("Add the sessions") }}</button></p></form>
+{% endif %}
+{% if rows %}{% for s in rows %}
+<section class="card"><h2>{{ s.day }} {{ s.start_time }} - {{ s.end_time }}: {{ s.clinic_name }}{% if s.provider_name %} ({{ s.provider_name }}){% endif %}
+  {% if s.status == 'cancelled' %} <span class="pill bad">{{ _("Cancelled") }}</span>{% else %} <span class="muted small">{{ s.booked }} / {{ s.capacity }}</span>{% endif %}</h2>
+  {% if s.status == 'cancelled' %}<p class="muted small">{{ _(session_reasons[s.cancel_reason]) }}</p>{% else %}
+  <div class="tbl-wrap"><table><tr><th>{{ _("Slot") }}</th><th>{{ _("Person") }}</th></tr>
+  {% for sl in s.slots %}<tr><td class="nw">{{ sl.time }}</td><td>{% if sl.holder %}<a href="{{ url_for('specialty.patient', pid=sl.holder.patient_id) }}">{{ sl.holder.first_name }} {{ sl.holder.last_name }}</a>{% else %}<span class="muted">{{ _("Free") }}</span>{% endif %}</td></tr>{% endfor %}</table></div>
+  {% if user.role == 'manager' %}<form method="post" action="{{ url_for('specialty.cancel_session', sid=s.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select name="why" aria-label="{{ _('Why the session is cancelled') }}" required><option value="">{{ _("Why cancel?") }}</option>{% for k, v in session_reasons.items() %}<option value="{{ k }}">{{ _(v) }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Cancel the session") }}</button></form>{% endif %}{% endif %}
+</section>{% endfor %}
+{% else %}<p class="muted">{{ _("No sessions in these four weeks.") }}</p>{% endif %}
+{% endblock %}

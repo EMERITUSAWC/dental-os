@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ _(letter_kinds[kind]) }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _(letter_kinds[kind]) }}</h1>
+<p class="muted small">{{ _("The wording starts from the record. Change any word before saving. The letter is kept with the person's letters, exactly as saved, and can be printed from there.") }} <a href="{{ back }}">{{ _("Back to specialty clinics") }}</a></p>
+<form method="post" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <h2>{{ draft.title }}</h2>
+  {% if draft.addressee %}<p>{{ _("To") }}: {{ draft.addressee }}</p>{% endif %}
+  <label for="sl-body">{{ _("Letter") }}</label><textarea id="sl-body" name="body" rows="16" maxlength="8000" required>{{ draft.body }}</textarea>
+  <label for="sl-prov">{{ _("Signed by") }}</label><select id="sl-prov" name="provider_id"><option value="">{{ _("No signature line") }}</option>{% for pr in providers %}<option value="{{ pr.id }}">{{ pr.name }}</option>{% endfor %}</select>
+  <p><button class="primary" type="submit">{{ _("Save the letter") }}</button></p>
+</form>
+{% endblock %}

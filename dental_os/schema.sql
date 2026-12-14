@@ -3394,6 +3394,10 @@ CREATE TABLE IF NOT EXISTS clinic_referrals (
   decided_by INTEGER REFERENCES users(id),
   decided_at TEXT,
   visit_id INTEGER REFERENCES visits(id),                -- the planned outpatient visit, once booked
+  session_id INTEGER,                                    -- 0.97: the clinic session the visit was booked into, if any
+  slot_time TEXT,                                        -- 0.97: and its slot, HH:MM
+  referral_letter_id INTEGER REFERENCES letters(id),     -- 0.98: the referral letter, once written
+  outcome_letter_id INTEGER REFERENCES letters(id),      -- 0.98: the letter back to the referrer, once written
   booked_at TEXT,
   bookings INTEGER NOT NULL DEFAULT 0,
   outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','follow_up','discharged','admitted','referred_on')),
@@ -3402,6 +3406,7 @@ CREATE TABLE IF NOT EXISTS clinic_referrals (
   closed_by INTEGER REFERENCES users(id),
   closed_at TEXT,
   CHECK (status != 'booked' OR visit_id IS NOT NULL),
+  CHECK ((session_id IS NULL) = (slot_time IS NULL)),
   CHECK ((status = 'closed') = (outcome != '')),
   CHECK (status != 'closed' OR seen_at IS NOT NULL),
   CHECK ((status IN ('declined','cancelled')) = (end_reason != ''))
@@ -3409,3 +3414,23 @@ CREATE TABLE IF NOT EXISTS clinic_referrals (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_clinic_ref_open ON clinic_referrals(clinic_id, patient_id, specialty_clinic_id)
   WHERE status IN ('waiting','accepted','booked');
 CREATE INDEX IF NOT EXISTS idx_clinic_ref_list ON clinic_referrals(clinic_id, specialty_clinic_id, status);
+
+-- 0.97: clinic sessions of the specialty clinics: a day, a start and end time and a slot length, which give its slots
+CREATE TABLE IF NOT EXISTS specialty_sessions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  specialty_clinic_id INTEGER NOT NULL REFERENCES specialty_clinics(id),
+  day TEXT NOT NULL,                                     -- YYYY-MM-DD, clinic time
+  start_time TEXT NOT NULL,                              -- HH:MM
+  end_time TEXT NOT NULL,                                -- HH:MM, after the start
+  slot_minutes INTEGER NOT NULL CHECK (slot_minutes BETWEEN 5 AND 240),
+  provider_id INTEGER REFERENCES providers(id),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','cancelled')),
+  cancel_reason TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (end_time > start_time),
+  CHECK ((status = 'cancelled') = (cancel_reason != '')),
+  UNIQUE (specialty_clinic_id, day, start_time)
+);
+CREATE INDEX IF NOT EXISTS idx_specialty_sessions_day ON specialty_sessions(clinic_id, specialty_clinic_id, day);
