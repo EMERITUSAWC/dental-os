@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Ward medicine round") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Ward medicine round") }}{% if r.ward %}: {{ r.ward.name }}{% endif %}</h1>
+<p class="muted small">{{ _("Every dose on the round for people in a bed, from a day ago to the end of today. A dose can be given up to an hour before it is due and is overdue an hour after.") }}
+  <a href="{{ url_for('nursing.board') }}">{{ _("Back to the nursing board") }}</a></p>
+<form method="get" action="{{ url_for('wardmed.round_list') }}" class="row inline-form">
+  <label for="wr-ward">{{ _("Ward") }}</label>
+  <select id="wr-ward" name="ward"><option value="">{{ _("All wards") }}</option>{% for w in r.wards %}<option value="{{ w.id }}" {{ 'selected' if r.ward and r.ward.id == w.id }}>{{ w.name }}</option>{% endfor %}</select>
+  <button type="submit">{{ _("Show") }}</button></form>
+<p>{{ _("%(d)s due now, %(o)s overdue, %(n)s recorded, %(l)s later.", d=r.counts.due, o=r.counts.overdue, n=r.counts.done, l=r.counts.later) }}</p>
+{% if r.rows %}
+<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Due") }}</th><th>{{ _("Ward") }}</th><th>{{ _("Bed") }}</th><th>{{ _("Patient") }}</th><th>{{ _("Medicine") }}</th><th>{{ _("State") }}</th></tr>
+  {% for x in r.rows %}<tr {% if x.state in outcomes %}class="muted"{% endif %}><td class="nw">{{ x.due_at }}</td><td>{{ x.ward or '-' }}</td><td>{{ x.bed or '-' }}</td>
+    <td><a href="{{ url_for('wardmed.patient', pid=x.patient_id) }}">{{ x.name }}</a></td>
+    <td>{{ x.medicine }} {{ x.strength }}<br><span class="muted small">{{ x.dose }}</span>{% if x.controlled %} <span class="badge">{{ _("Controlled") }}</span>{% endif %}</td>
+    <td>{% if x.state == 'overdue' %}<span class="badge">{{ _(states[x.state]) }}</span>{% elif x.state == 'due' %}<span class="pill warn">{{ _(states[x.state]) }}</span>{% else %}{{ _(states[x.state]) }}{% endif %}</td></tr>{% endfor %}
+</table></div></section>
+{% else %}<p class="muted">{{ _("No doses are on the round.") }}</p>{% endif %}
+{% endblock %}

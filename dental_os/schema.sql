@@ -3490,3 +3490,51 @@ CREATE TABLE IF NOT EXISTS drg_rules (                   -- 0.105: the clinic's 
   UNIQUE (clinic_id, dx, code_id)
 );
 CREATE INDEX IF NOT EXISTS idx_drg_rules_dx ON drg_rules(clinic_id, dx);
+
+-- 0.106 ward medicine rounds. A medicine from an issued prescription is put on the round for a person who is here in a bed visit, with the times of day it
+-- is due. Each due dose is recorded once as given, held, refused or missed (the last three with a coded reason). A controlled medicine given has a
+-- witness. Nothing is deleted: a wrong dose is struck out with a coded reason and stays. Nothing typed is stored here.
+CREATE TABLE IF NOT EXISTS ward_med_orders (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  prescription_item_id INTEGER NOT NULL REFERENCES prescription_items(id),
+  times TEXT NOT NULL,
+  starts_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','stopped')),
+  started_by INTEGER REFERENCES users(id),
+  stopped_at TEXT,
+  stopped_by INTEGER REFERENCES users(id),
+  stop_reason TEXT NOT NULL DEFAULT '' CHECK (stop_reason IN ('','course_done','changed','doctor_stopped','reaction','entered_wrongly','visit_ended','rx_cancelled')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (length(times) BETWEEN 5 AND 35),
+  CHECK ((status = 'active' AND stopped_at IS NULL AND stop_reason = '')
+         OR (status = 'stopped' AND stopped_at IS NOT NULL AND stopped_at >= starts_at AND stop_reason != ''))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_round_per_item ON ward_med_orders(prescription_item_id) WHERE status = 'active';
+CREATE INDEX IF NOT EXISTS idx_ward_med_orders_patient ON ward_med_orders(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_ward_med_orders_visit ON ward_med_orders(clinic_id, visit_id, status);
+CREATE TABLE IF NOT EXISTS ward_med_doses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  order_id INTEGER NOT NULL REFERENCES ward_med_orders(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  due_at TEXT NOT NULL,
+  outcome TEXT NOT NULL CHECK (outcome IN ('given','held','refused','missed')),
+  reason TEXT NOT NULL DEFAULT '' CHECK (reason IN ('','nil_by_mouth','asleep','away','unwell','not_available','clinical_hold','declined','other')),
+  given_at TEXT NOT NULL,
+  recorded_by INTEGER REFERENCES users(id),
+  witness_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((outcome = 'given' AND reason = '') OR (outcome != 'given' AND reason != '')),
+  CHECK (witness_by IS NULL OR (outcome = 'given' AND witness_by != recorded_by)),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_live_dose ON ward_med_doses(order_id, due_at) WHERE void_reason = '';
+CREATE INDEX IF NOT EXISTS idx_ward_med_doses_patient ON ward_med_doses(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_ward_med_doses_order ON ward_med_doses(clinic_id, order_id, due_at);
