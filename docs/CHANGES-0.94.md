@@ -42,4 +42,4 @@ with its G-DRG list. This version lets a clinic charge that way.
 - Medicines on the NHIS medicines list are still priced per unit, as in 0.83.
 - Sources read on 13 December 2026: the NHIA news page on the new claims manual (1 December 2025) and a Joy Online report on the phased
   50 per cent tariff rise and the one-time attendance code pilot.
-- Tests: `tests/test_v92.py`.
+- Tests: `tests/test_v94.py`.

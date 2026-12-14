@@ -29,4 +29,4 @@ version links the two.
 - HbA1c from lab results is not yet counted. Lab results would need the test to be matched to HbA1c in mmol/mol first.
 - Suggestions come only from diagnoses on treatments, not from typed notes.
 
-Tests: `tests/test_v101.py`.
+Tests: `tests/test_v102.py`.

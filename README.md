@@ -186,6 +186,8 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
   who is due a review, with review intervals the clinic sets.
 - 0.100: readings at a register review (blood pressure, HbA1c, peak flow), targets the clinic sets with who is above them, and
   review reminders on the send list that never name the condition.
+- 0.101: tighter tests for 0.94 to 0.96 (no new screens): the billing, lab and specialty code of those releases was broken on purpose in
+  237 places and the gaps that showed are closed with new tests. One wrong file name in the 0.94 change note is fixed.
 - 0.102: blood pressure from the Vitals page counts on the registers, and register diagnoses on treatments are suggested for the
   problem list, with possible members listed on each register.
 
