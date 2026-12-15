@@ -1,5 +1,10 @@
 """Stock of materials and consumables. The level is the sum of the moves, so there is always a trail. Stock that expires first
-is counted as used first (the usual way materials are used), which tells us how much is left of each batch and what has expired."""
+is counted as used first (the usual way materials are used), which tells us how much is left of each batch and what has expired.
+
+From version 0.107 a delivery can carry the supplier's batch number, and a move can be taken from one batch (from_move_id points at the delivery).
+Such a move counts against that batch only; every other move going out is still counted soonest expiry first. Medicines are handed over from
+batches that are in date and not recalled (take), a batch can be written off whole, a manager can recall a batch, and the recall list shows
+who received it."""
 from datetime import timedelta
 
 from . import audit
@@ -93,14 +98,20 @@ def level(db, cid, item_id):
 
 
 # ---------------------------------------------------------------- moves
-def move(db, clinic, user_id, item_id, kind, qty, unit_cost_p=None, expires_on=None, note=None, moved_on=None):
-    """Record stock coming in, going out, or being corrected. Returns the move id, or None when a count matched exactly."""
+def move(db, clinic, user_id, item_id, kind, qty, unit_cost_p=None, expires_on=None, note=None, moved_on=None, batch_no=None, from_move_id=None):
+    """Record stock coming in, going out, or being corrected. Returns the move id, or None when a count matched exactly.
+    batch_no goes with a delivery. from_move_id takes a use, a waste or a correction from (or back to) one delivery."""
     cid = clinic["id"]
     if kind not in KINDS:
         raise StockError("Pick what happened.")
-    if not isinstance(qty, int):
+    if not isinstance(qty, int) or isinstance(qty, bool):
         raise StockError("Enter a whole number.")
     note = _text(note, 200, "the note")
+    batch_no = _batch_no(batch_no)
+    if batch_no and kind != "receive":
+        raise StockError("A batch number goes with stock coming in.")
+    if from_move_id is not None and kind not in ("use", "waste", "adjust"):
+        raise StockError("Only stock used, wasted or corrected can be taken from one batch.")
     today = _today(clinic)
     try:
         day = parse_date(moved_on).isoformat() if moved_on else today.isoformat()
@@ -152,9 +163,15 @@ def move(db, clinic, user_id, item_id, kind, qty, unit_cost_p=None, expires_on=N
             return None
     if have + delta < 0:
         raise StockError(f"Only {have} {item['unit']} in stock. That would take it below zero.")
+    if from_move_id is not None:
+        batch = _batch(db, cid, item_id, from_move_id)
+        if delta < 0 and batch["left"] < -delta:
+            raise StockError("There is not that much left in that batch.")
+        if delta > 0 and batch["start"] - batch["left"] < delta:
+            raise StockError("That is more than was taken out of that batch.")
     cur = db.execute(
-        """INSERT INTO stock_moves(clinic_id, item_id, qty, kind, unit_cost_p, expires_on, note, moved_on, created_by)
-           VALUES (?,?,?,?,?,?,?,?,?)""", (cid, item_id, delta, kind, cost, expiry, note, day, user_id))
+        """INSERT INTO stock_moves(clinic_id, item_id, qty, kind, unit_cost_p, expires_on, note, moved_on, created_by, batch_no, from_move_id)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)""", (cid, item_id, delta, kind, cost, expiry, note, day, user_id, batch_no, from_move_id))
     audit.log(db, cid, user_id, f"stock.{kind}", "stock_item", item_id, str(delta))
     return cur.lastrowid
 
@@ -164,28 +181,137 @@ def history(db, cid, item_id, limit=100):
                          WHERE m.clinic_id=? AND m.item_id=? ORDER BY m.id DESC LIMIT ?""", (cid, item_id, limit)).fetchall()
 
 
-def _batches(moves):
-    """What is left of each delivery, taking the earliest expiry first. `moves` are rows in id order."""
-    batches = [{"qty": m["qty"], "expires_on": m["expires_on"], "cost_p": m["unit_cost_p"], "id": m["id"]} for m in moves if m["qty"] > 0]
-    used = -sum(m["qty"] for m in moves if m["qty"] < 0)
-    batches.sort(key=lambda b: (b["expires_on"] is None, b["expires_on"] or "", b["id"]))
-    for b in batches:
+MOVE_COLS = "id, qty, unit_cost_p, expires_on, batch_no, from_move_id, recalled_on"
+
+
+def _all_batches(moves):
+    """Every delivery with what is left of it. A move taken from one batch counts against that batch; every other move going out is taken
+    from the batch that expires first. `moves` are rows in id order."""
+    batches = {m["id"]: {"qty": m["qty"], "start": m["qty"], "expires_on": m["expires_on"], "cost_p": m["unit_cost_p"], "id": m["id"],
+                         "batch_no": m["batch_no"], "recalled_on": m["recalled_on"]}
+               for m in moves if m["qty"] > 0 and not m["from_move_id"]}
+    used = 0
+    for m in moves:
+        if m["from_move_id"] and m["from_move_id"] in batches:
+            batches[m["from_move_id"]]["qty"] += m["qty"]
+        elif m["qty"] < 0:
+            used -= m["qty"]
+    order = sorted(batches.values(), key=lambda b: (b["expires_on"] is None, b["expires_on"] or "", b["id"]))
+    for b in order:
         take = min(b["qty"], used)
         b["qty"] -= take
         used -= take
-    return [b for b in batches if b["qty"] > 0]
+    return order
+
+
+def _batches(moves):
+    """What is left of each delivery, soonest expiry first."""
+    return [b for b in _all_batches(moves) if b["qty"] > 0]
+
+
+def _rows(db, cid, item_id):
+    return db.execute(f"SELECT {MOVE_COLS} FROM stock_moves WHERE clinic_id=? AND item_id=? ORDER BY id", (cid, item_id)).fetchall()
 
 
 def batches(db, cid, item_id):
-    rows = db.execute("SELECT id, qty, unit_cost_p, expires_on FROM stock_moves WHERE clinic_id=? AND item_id=? ORDER BY id", (cid, item_id)).fetchall()
-    return _batches(rows)
+    return _batches(_rows(db, cid, item_id))
+
+
+def _batch_no(value):
+    """A supplier's batch (lot) number: letters, digits, dashes, dots and slashes, up to 40 characters, kept in capitals."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise StockError("A batch number has letters, digits, dashes, dots or slashes, up to 40 characters.")
+    value = value.strip().upper()
+    if not value:
+        return None
+    if len(value) > 40 or not all(c.isascii() and (c.isalnum() or c in "-./ ") for c in value):
+        raise StockError("A batch number has letters, digits, dashes, dots or slashes, up to 40 characters.")
+    return value
+
+
+def _batch(db, cid, item_id, move_id):
+    """One delivery of this item, with what is left of it, or a refusal."""
+    if isinstance(move_id, int) and not isinstance(move_id, bool):
+        for b in _all_batches(_rows(db, cid, item_id)):
+            if b["id"] == move_id:
+                b["left"] = b["qty"]
+                return b
+    raise StockError("Pick a batch of this item.")
+
+
+def usable(db, clinic, item_id):
+    """Batches that can be handed over: something left, in date (or no date), not recalled. Soonest expiry first."""
+    today = _today(clinic).isoformat()
+    return [b for b in batches(db, clinic["id"], item_id) if not b["recalled_on"] and not (b["expires_on"] and b["expires_on"] < today)]
+
+
+def take(db, clinic, user_id, item_id, qty, note=None):
+    """Take `qty` out for use from batches in date and not recalled, soonest expiry first. Returns [(move id, batch, how many)].
+    Expired or recalled stock is never taken."""
+    if not isinstance(qty, int) or isinstance(qty, bool) or qty <= 0:
+        raise StockError("Enter how many were used.")
+    _begin(db)
+    if not get_item(db, clinic["id"], item_id):
+        raise LookupError("item")
+    item = get_item(db, clinic["id"], item_id)
+    good = usable(db, clinic, item_id)
+    if sum(b["qty"] for b in good) < qty:
+        have = level(db, clinic["id"], item_id)
+        if have >= qty:
+            raise StockError("There is not enough stock in date. Expired or recalled stock cannot be handed over.")
+        raise StockError(f"Only {have} {item['unit']} in stock. That would take it below zero.")
+    out, left = [], qty
+    for b in good:
+        n = min(b["qty"], left)
+        if n:
+            out.append((move(db, clinic, user_id, item_id, "use", n, note=note, from_move_id=b["id"]), b, n))
+            left -= n
+        if not left:
+            break
+    return out
+
+
+def write_off(db, clinic, user_id, item_id, batch_id):
+    """Waste what is left of one batch (for example when it has expired). Returns the move id."""
+    b = _batch(db, clinic["id"], item_id, batch_id)
+    if b["left"] <= 0:
+        raise StockError("Nothing is left in that batch.")
+    return move(db, clinic, user_id, item_id, "waste", b["left"], note="Batch written off", from_move_id=b["id"])
+
+
+def recall(db, clinic, user, item_id, batch_id):
+    """A manager marks a batch as recalled: it is never handed over again. What is left stays counted until it is written off."""
+    cid = clinic["id"]
+    if user["role"] != "manager":
+        raise StockError("Only a manager can recall a batch.")
+    b = _batch(db, cid, item_id, batch_id)
+    if b["recalled_on"]:
+        raise StockError("That batch is already recalled.")
+    db.execute("UPDATE stock_moves SET recalled_on = ?, recalled_by = ? WHERE id = ? AND clinic_id = ? AND item_id = ?",
+               (_today(clinic).isoformat(), user["id"], b["id"], cid, item_id))
+    audit.log(db, cid, user["id"], "stock.recall", "stock_item", item_id, f"batch {b['id']}")
+
+
+def batch_info(db, clinic, item_id, batch_id):
+    return _batch(db, clinic["id"], item_id, batch_id)
+
+
+def received_by(db, cid, batch_id):
+    """Who was handed medicine from one batch: each dispense, with the person, the day, how many and whether it was taken back."""
+    return db.execute(
+        """SELECT b.qty, b.dispense_id, d.status, d.dispensed_at, d.patient_id, p.first_name, p.last_name, i.name, i.strength
+           FROM dispense_batches b JOIN dispenses d ON d.id = b.dispense_id AND d.clinic_id = b.clinic_id
+           JOIN patients p ON p.id = d.patient_id AND p.clinic_id = d.clinic_id JOIN prescription_items i ON i.id = d.prescription_item_id
+           WHERE b.clinic_id = ? AND b.batch_move_id = ? ORDER BY d.dispensed_at, d.id""", (cid, batch_id)).fetchall()
 
 
 def items(db, clinic, q=None, include_off=False, category=None):
     cid, today = clinic["id"], _today(clinic).isoformat()
     soon = (parse_date(today) + timedelta(days=60)).isoformat()
     moves = {}
-    for m in db.execute("SELECT id, item_id, qty, unit_cost_p, expires_on FROM stock_moves WHERE clinic_id=? ORDER BY id", (cid,)):
+    for m in db.execute(f"SELECT item_id, {MOVE_COLS} FROM stock_moves WHERE clinic_id=? ORDER BY id", (cid,)):
         moves.setdefault(m["item_id"], []).append(m)
     sql = """SELECT i.*, s.name AS supplier_name FROM stock_items i LEFT JOIN suppliers s ON s.id = i.supplier_id WHERE i.clinic_id = ?"""
     args = [cid]

@@ -235,12 +235,53 @@ def stock_move(item_id):
             raise STK.StockError("Enter a number.")
         cost = _amount("unit_cost") if (request.form.get("unit_cost") or "").strip() else None
         made = STK.move(db, g.clinic, g.user["id"], item_id, kind, qty, cost, (request.form.get("expires_on") or "").strip() or None,
-                        request.form.get("note"), (request.form.get("moved_on") or "").strip() or None)
+                        request.form.get("note"), (request.form.get("moved_on") or "").strip() or None,
+                        batch_no=(request.form.get("batch_no") or "").strip() or None)
         flash("Recorded." if made else "The count matched. Nothing changed.", "ok")
     except (STK.StockError, ValueError) as exc:
         db.rollback()
         flash(str(exc), "error")
     return redirect(url_for("ops.stock_item", item_id=item_id))
+
+
+def _batch_action(item_id, batch_id, work, done):
+    """0.107: write off or recall one batch. A refused change shows its reason and stores nothing."""
+    db = get_db()
+    _item_or_404(item_id)
+    try:
+        work(db)
+        db.commit()
+        flash(done, "ok")
+    except STK.StockError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("ops.stock_item", item_id=item_id))
+
+
+@bp.post("/stock/item/<int:item_id>/batch/<int:batch_id>/write-off")
+@manager_required
+def stock_write_off(item_id, batch_id):
+    return _batch_action(item_id, batch_id, lambda db: STK.write_off(db, g.clinic, g.user["id"], item_id, batch_id), "The batch is written off.")
+
+
+@bp.post("/stock/item/<int:item_id>/batch/<int:batch_id>/recall")
+@manager_required
+def stock_recall(item_id, batch_id):
+    return _batch_action(item_id, batch_id, lambda db: STK.recall(db, g.clinic, g.user, item_id, batch_id),
+                         "The batch is recalled. It will not be handed over again.")
+
+
+@bp.get("/stock/item/<int:item_id>/batch/<int:batch_id>")
+@clinical_required
+def stock_batch(item_id, batch_id):
+    """Who received medicine from one batch, for a recall. Nothing is sent from here."""
+    db = get_db()
+    item = _item_or_404(item_id)
+    try:
+        batch = STK.batch_info(db, g.clinic, item_id, batch_id)
+    except STK.StockError:
+        abort(404)
+    return render_template("stock_batch.html", i=item, b=batch, rows=STK.received_by(db, g.clinic["id"], batch_id), today=_today().isoformat())
 
 
 @bp.route("/stock/items/new", methods=["GET", "POST"])

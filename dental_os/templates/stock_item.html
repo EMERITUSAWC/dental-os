@@ -10,9 +10,15 @@
     <dt>{{ _("Supplier") }}</dt><dd>{{ i.supplier_name or _('None set') }}</dd><dt>{{ _("Reorder when at or below") }}</dt><dd>{{ i.reorder_level }}</dd><dt>{{ _("Usual order") }}</dt><dd>{{ i.reorder_qty }}</dd>
     <dt>{{ _("Last cost of one") }}</dt><dd>{{ i.cost_p|money }}</dd></dl>
   {% if batches %}<h2 style="margin-top:16px">{{ _("What is left, by expiry") }}</h2>
-  <div class="tbl-wrap"><table><tr><th>{{ _("Left") }}</th><th>{{ _("Expires") }}</th><th>{{ _("Cost each") }}</th></tr>
-    {% for b in batches %}<tr><td>{{ b.qty }}</td><td>{{ b.expires_on|date if b.expires_on else _('No date') }}{% if b.expires_on and b.expires_on < today %} <span class="pill bad">{{ _("expired") }}</span>{% endif %}</td><td>{{ b.cost_p|money }}</td></tr>{% endfor %}</table></div>
-  <p class="small muted">{{ _("Stock that expires first is counted as used first.") }}</p>{% endif %}
+  <div class="tbl-wrap"><table><tr><th>{{ _("Left") }}</th><th>{{ _("Batch number") }}</th><th>{{ _("Expires") }}</th><th>{{ _("Cost each") }}</th><th>{{ _("Actions") }}</th></tr>
+    {% for b in batches %}<tr><td>{{ b.qty }}</td><td>{{ b.batch_no or '-' }}{% if b.recalled_on %} <span class="pill bad">{{ _("recalled") }}</span>{% endif %}</td>
+      <td>{{ b.expires_on|date if b.expires_on else _('No date') }}{% if b.expires_on and b.expires_on < today %} <span class="pill bad">{{ _("expired") }}</span>{% endif %}</td><td>{{ b.cost_p|money }}</td>
+      <td class="small"><a href="{{ url_for('ops.stock_batch', item_id=i.id, batch_id=b.id) }}">{{ _("Who received it") }}</a>
+        {% if user.role == 'manager' %}
+        <form method="post" action="{{ url_for('ops.stock_write_off', item_id=i.id, batch_id=b.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Write off") }}</button></form>
+        {% if not b.recalled_on %}<form method="post" action="{{ url_for('ops.stock_recall', item_id=i.id, batch_id=b.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Recall") }}</button></form>{% endif %}
+        {% endif %}</td></tr>{% endfor %}</table></div>
+  <p class="small muted">{{ _("Stock that expires first is counted as used first.") }} {{ _("Medicines are only handed over from batches that are in date and not recalled.") }}</p>{% endif %}
 </section>
 {% if i.active %}
 <section class="card"><h2>{{ _("Record a change") }}</h2>
@@ -22,11 +28,12 @@
       <div><label for="moved_on">{{ _("Date") }}</label><input id="moved_on" type="date" name="moved_on" value="{{ today }}" max="{{ today }}"></div></div>
     <div class="grid two"><div><label for="uc">{{ _("Cost of one (when received)") }}</label><input id="uc" name="unit_cost" inputmode="decimal" placeholder="{{ i.cost_p|plain }}"></div>
       <div><label for="ex">{{ _("Expiry date (when received)") }}</label><input id="ex" type="date" name="expires_on"></div></div>
+    <label for="bn">{{ _("Batch number (when received)") }}</label><input id="bn" name="batch_no" maxlength="40">
     <label for="note">{{ _("Note") }}</label><input id="note" name="note" maxlength="200">
     <p><button class="primary" type="submit">{{ _("Save") }}</button></p></form></section>
 {% endif %}
 </div>
 <section class="card"><h2>{{ _("History") }}</h2><div class="tbl-wrap"><table><tr><th>{{ _("Date") }}</th><th>{{ _("What") }}</th><th>{{ _("Change") }}</th><th>{{ _("Note") }}</th><th>{{ _("By") }}</th></tr>
-  {% for m in history %}<tr><td class="nw">{{ m.moved_on|date }}</td><td>{{ _(kinds[m.kind]) }}</td><td class="nw">{{ '+' if m.qty > 0 }}{{ m.qty }}</td><td>{{ m.note or '' }}{% if m.expires_on %} <span class="muted small">{{ _("expires") }} {{ m.expires_on|date }}</span>{% endif %}</td><td>{{ m.display_name or '' }}</td></tr>
+  {% for m in history %}<tr><td class="nw">{{ m.moved_on|date }}</td><td>{{ _(kinds[m.kind]) }}</td><td class="nw">{{ '+' if m.qty > 0 }}{{ m.qty }}</td><td>{{ m.note or '' }}{% if m.batch_no %} <span class="muted small">{{ _("batch") }} {{ m.batch_no }}</span>{% endif %}{% if m.expires_on %} <span class="muted small">{{ _("expires") }} {{ m.expires_on|date }}</span>{% endif %}</td><td>{{ m.display_name or '' }}</td></tr>
   {% else %}<tr><td colspan="5" class="muted">{{ _("Nothing recorded yet.") }}</td></tr>{% endfor %}</table></div></section>
 {% endblock %}

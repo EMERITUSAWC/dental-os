@@ -648,7 +648,7 @@ class Pages(Svc):
         vid = self.arrive()
         W.assign(self.conn, self.clinic, 1, vid, bed, now=self.now() - datetime.timedelta(hours=2))
         self.conn.commit()
-        self.start_now()
+        self.due_slot(self.start_now())                                  # a dose due now, so the round lists the person whatever the time of day
         asst = self.login("asst")
         page = self.page(asst, f"/ward-medicines?ward={ward}")
         self.assertIn("Ward A", page)
