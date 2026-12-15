@@ -3,7 +3,7 @@
 {% block body %}
 <h1>{{ _("Nursing") }}{% if b.ward %}: {{ b.ward.name }}{% endif %}</h1>
 <p class="muted small">{{ _("Everyone who is in a bed, by ward and bed, with the latest early warning score (NEWS2) and when the next set of readings is due. A set is overdue when its due time has passed. A score that is not low needs a response to be recorded.") }}
-  <a href="{{ url_for('nursing.report') }}">{{ _("Nursing report") }}</a> <a href="{{ url_for('wardmed.round_list') }}">{{ _("Ward medicine round") }}</a> <a href="{{ url_for('discharge.waiting') }}">{{ _("Discharge summaries") }}</a></p>
+  <a href="{{ url_for('nursing.report') }}">{{ _("Nursing report") }}</a> <a href="{{ url_for('wardmed.round_list') }}">{{ _("Ward medicine round") }}</a> <a href="{{ url_for('discharge.waiting') }}">{{ _("Discharge summaries") }}</a> <a href="{{ url_for('maternity.board') }}">{{ _("Antenatal care") }}</a></p>
 <form method="get" action="{{ url_for('nursing.board') }}" class="row inline-form">
   <label for="nb-ward">{{ _("Ward") }}</label>
   <select id="nb-ward" name="ward"><option value="">{{ _("All wards") }}</option>{% for w in b.wards %}<option value="{{ w.id }}" {{ 'selected' if b.ward and b.ward.id == w.id }}>{{ w.name }}</option>{% endfor %}</select>

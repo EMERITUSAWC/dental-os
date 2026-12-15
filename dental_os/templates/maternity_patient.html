@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Pregnancy") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("pregnancy") }}</h1>
+{{ tabs(p, 'maternity') }}
+{% set back = url_for('maternity.patient', pid=p.id) %}
+{% set c = d.current %}
+{% if c %}
+<section class="card"><h2>{{ _("This pregnancy") }}</h2>
+  <p>{% if c.gestation %}{{ _("%(w)s weeks and %(d)s days today.", w=c.gestation.weeks, d=c.gestation.days) }}{% endif %}
+    {{ _("Expected date of delivery") }}: <strong>{{ c.edd }}</strong> ({{ _("from a scan") if c.edd_source == 'scan' else _("from the last period") }}).
+    {{ _("Pregnancies %(g)s, births %(b)s.", g=c.gravida, b=c.para) }}</p>
+  {% if c.risk_note %}<p><span class="pill warn">{{ _("Risks") }}</span> {{ c.risk_note }}</p>{% endif %}
+  {% if c.past_delivery_week %}<p><span class="badge">{{ _("Past 41 weeks") }}</span> {{ _("The WHO model asks for a return for delivery at 41 weeks.") }}</p>{% endif %}
+  <p>{{ _("Contacts kept: %(m)s of 8.", m=c.schedule.met) }} {% if c.schedule.missed %}<span class="badge">{{ _("%(n)s missed", n=c.schedule.missed) }}</span>{% endif %}
+    {% if c.schedule.next %}{{ _("Next contact: week %(w)s, from %(d)s.", w=c.schedule.next.week, d=c.schedule.next.due_on) }}{% endif %}</p>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Contact") }}</th><th>{{ _("Week") }}</th><th>{{ _("Reached on") }}</th><th>{{ _("State") }}</th></tr>
+    {% for s in c.schedule.rows %}<tr><td>{{ s.n }}</td><td>{{ s.week }}</td><td>{{ s.due_on }}</td>
+      <td>{% if s.met %}<span class="pill ok">{{ _("Kept") }}</span>{% elif s.missed %}<span class="pill bad">{{ _("Missed") }}</span>{% else %}<span class="muted">{{ _("To come") }}</span>{% endif %}</td></tr>{% endfor %}
+  </table></div>
+</section>
+<section class="card"><h2>{{ _("Record a contact") }}</h2>
+  <form method="post" action="{{ url_for('maternity.contact', pid=p.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="mc-on">{{ _("Date (leave empty for today)") }}</label><input id="mc-on" type="date" name="seen_on">
+    <label for="mc-sys">{{ _("Top blood pressure") }}</label><input id="mc-sys" name="systolic" inputmode="numeric" required>
+    <label for="mc-dia">{{ _("Lower blood pressure") }}</label><input id="mc-dia" name="diastolic" inputmode="numeric" required>
+    <label for="mc-wt">{{ _("Weight (kg)") }}</label><input id="mc-wt" name="weight" inputmode="decimal">
+    <label for="mc-fh">{{ _("Fundal height (cm)") }}</label><input id="mc-fh" name="fundal" inputmode="numeric">
+    <label for="mc-fhr">{{ _("Baby's heart rate (beats a minute)") }}</label><input id="mc-fhr" name="fetal_heart" inputmode="numeric">
+    <label for="mc-pr">{{ _("Protein in the urine") }}</label>
+    <select id="mc-pr" name="protein"><option value="">{{ _("Not tested") }}</option>{% for k, label in protein.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <label for="mc-note">{{ _("Note") }}</label><textarea id="mc-note" name="note" rows="2" maxlength="500"></textarea>
+    <p><button class="primary" type="submit">{{ _("Record the contact") }}</button></p></form>
+</section>
+<section class="card"><h2>{{ _("End this pregnancy") }}</h2>
+  <form method="post" action="{{ url_for('maternity.end', gid=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select name="outcome" aria-label="{{ _('Outcome') }}" required>{% for k, label in outcomes.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <input type="date" name="ended_on" aria-label="{{ _('Date') }}">
+    <button type="submit">{{ _("Record the outcome") }}</button></form>
+</section>
+{% else %}
+<section class="card"><h2>{{ _("Book a pregnancy") }}</h2>
+  <form method="post" action="{{ url_for('maternity.book', pid=p.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="mb-lmp">{{ _("First day of the last period") }}</label><input id="mb-lmp" type="date" name="lmp">
+    <label for="mb-scan">{{ _("Date of delivery from a scan (used instead when given)") }}</label><input id="mb-scan" type="date" name="scan_edd">
+    <label for="mb-g">{{ _("Pregnancies, this one included") }}</label><input id="mb-g" name="gravida" inputmode="numeric" value="1" required>
+    <label for="mb-p">{{ _("Births before this pregnancy") }}</label><input id="mb-p" name="para" inputmode="numeric" value="0" required>
+    <label for="mb-risk">{{ _("Risks to watch") }}</label><input id="mb-risk" name="risk_note" maxlength="300">
+    <p><button class="primary" type="submit">{{ _("Book the pregnancy") }}</button></p></form>
+</section>
+{% endif %}
+{% for preg in ([c] if c else []) + d.past %}
+<section class="card"><h2>{% if preg.status == 'ongoing' %}{{ _("Contacts") }}{% else %}{{ _("Earlier pregnancy, due %(d)s", d=preg.edd) }}: {{ _(outcomes[preg.outcome]) }} ({{ preg.ended_on }}){% endif %}</h2>
+{% if preg.contacts %}<div class="tbl-wrap"><table><tr><th>{{ _("Date") }}</th><th>{{ _("Weeks") }}</th><th>{{ _("Blood pressure") }}</th><th>{{ _("Weight (kg)") }}</th><th>{{ _("Fundal height (cm)") }}</th><th>{{ _("Baby's heart rate") }}</th><th>{{ _("Protein in the urine") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for k in preg.contacts %}<tr {% if k.struck %}class="muted"{% endif %}><td class="nw">{{ k.seen_on }}</td><td>{{ k.gestation.text }}</td>
+    <td>{{ k.systolic }}/{{ k.diastolic }}{% if 'bp' in k.flags and not k.struck %} <span class="pill bad">{{ _("140/90 or more") }}</span>{% endif %}</td>
+    <td>{{ k.weight_kg or '-' }}</td><td>{{ k.fundal_cm or '-' }}</td><td>{{ k.fetal_heart or '-' }}</td>
+    <td>{% if k.urine_protein %}{{ _(protein[k.urine_protein]) }}{% if 'protein' in k.flags and not k.struck %} <span class="pill bad">{{ _("Check") }}</span>{% endif %}{% else %}-{% endif %}</td>
+    <td class="small">{% if k.note %}<div>{{ k.note }}</div>{% endif %}{% if k.struck %}{{ _("Struck out") }}: {{ _(strike_reasons[k.void_reason]) }}
+      {% else %}<form method="post" action="{{ url_for('maternity.strike', kid=k.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+        <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for r, label in strike_reasons.items() %}<option value="{{ r }}">{{ _(label) }}</option>{% endfor %}</select>
+        <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("No contacts have been recorded for this pregnancy.") }}</p>{% endif %}
+</section>{% endfor %}
+{% endblock %}
