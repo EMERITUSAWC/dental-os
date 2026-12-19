@@ -84,6 +84,15 @@ class Notices(Svc):
         self.assertEqual([e["id"] for e in CR.worklist(self.conn, self.clinic, now=day())["waiting"]], [b])
         n2 = self.notice("birth", b)
         self.assertEqual([r["id"] for r in CR.for_case(self.conn, self.clinic, "birth", b)["rows"]], [n2, n])
+        d = self.die(pid=2, at=iso(-2) + " 08:00")
+        nd = self.notice("death", d)
+        self.assertEqual(CR.worklist(self.conn, self.clinic, now=day())["waiting"], [])
+        CR.strike(self.conn, self.clinic, u, nd, "duplicate", now=day())
+        self.conn.commit()
+        self.assertEqual([e["id"] for e in CR.worklist(self.conn, self.clinic, now=day())["waiting"]], [d])     # a struck death notice puts it back
+        D.strike(self.conn, self.clinic, u, d, "wrong_person", now=day())
+        self.conn.commit()
+        self.assertEqual(CR.worklist(self.conn, self.clinic, now=day())["waiting"], [])                         # a struck death is not listed
 
 
 class Lists(Svc):
