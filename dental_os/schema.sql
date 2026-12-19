@@ -3642,6 +3642,7 @@ CREATE TABLE IF NOT EXISTS pregnancies (
   booked_on TEXT NOT NULL,
   booked_by INTEGER REFERENCES users(id),
   ended_by INTEGER REFERENCES users(id),
+  on_cotrimoxazole INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   CHECK ((edd_source = 'lmp' AND lmp IS NOT NULL) OR edd_source = 'scan'),
   CHECK ((status = 'ongoing' AND outcome = '' AND ended_on IS NULL) OR (status = 'ended' AND outcome != '' AND ended_on IS NOT NULL))
@@ -3975,3 +3976,21 @@ CREATE TABLE IF NOT EXISTS malaria_cases (
 CREATE INDEX IF NOT EXISTS idx_malaria_cases_seen ON malaria_cases(clinic_id, seen_on);
 CREATE INDEX IF NOT EXISTS idx_malaria_cases_patient ON malaria_cases(clinic_id, patient_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_malaria_cases_day ON malaria_cases(clinic_id, patient_id, seen_on) WHERE void_reason = '';
+
+-- 0.132: intermittent preventive treatment of malaria in pregnancy with sulfadoxine-pyrimethamine (IPTp-SP). One row per dose given in a pregnancy.
+CREATE TABLE IF NOT EXISTS iptp_doses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  pregnancy_id INTEGER NOT NULL REFERENCES pregnancies(id),
+  given_on TEXT NOT NULL,
+  gestation_days INTEGER NOT NULL CHECK (gestation_days BETWEEN 91 AND 315),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_iptp_doses_pregnancy ON iptp_doses(clinic_id, pregnancy_id, given_on);
+CREATE INDEX IF NOT EXISTS idx_iptp_doses_patient ON iptp_doses(clinic_id, patient_id);

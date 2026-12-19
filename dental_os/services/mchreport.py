@@ -9,6 +9,7 @@ The definitions are written next to each figure so that a person copying them kn
 from datetime import date
 
 from .childwelfare import counts as cwc_counts
+from .iptp import counts as iptp_counts
 from .familyplanning import METHODS as FP_METHODS, method_mix
 from .maternity import MaternityError, _date, births_report
 
@@ -52,4 +53,4 @@ def report(db, clinic, start, end):
             "births": births, "four_plus": four_plus, "four_plus_pct": pct(four_plus, nd),
             "pnc": {"within_3_days": pnc3, "within_3_days_pct": pct(pnc3, nd), "checks": pnc_checks},
             "newborn": {"checks": nb[0], "babies": nb[1]},
-            "doses": doses, "doses_total": sum(d["given"] for d in doses), "fp": method_mix(db, cid, a, b), "cwc": cwc_counts(db, cid, a, b)}
+            "doses": doses, "doses_total": sum(d["given"] for d in doses), "fp": method_mix(db, cid, a, b), "cwc": cwc_counts(db, cid, a, b), "iptp": iptp_counts(db, cid, a, b)}

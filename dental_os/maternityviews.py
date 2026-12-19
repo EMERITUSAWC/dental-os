@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required
 from .db import get_db
 from .safeurl import local_path
-from .services import childwelfare as CW, familyplanning as FP, maternity as M, mchreport as MCH, newborn as NB, patients as P, postnatal as PN
+from .services import childwelfare as CW, familyplanning as FP, iptp as IPTP, maternity as M, mchreport as MCH, newborn as NB, patients as P, postnatal as PN
 
 bp = Blueprint("maternity", __name__)
 
@@ -99,6 +99,37 @@ def end(gid):
     f = request.form
     return _do(lambda: M.end(get_db(), g.clinic, g.user, gid, f.get("outcome"), ended_on=(f.get("ended_on") or "").strip() or None),
                "The pregnancy is ended.", url_for("maternity.patient", pid=row["patient_id"]))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- IPTp-SP (0.132)
+@bp.post("/antenatal/pregnancy/<int:gid>/iptp")
+@clinical_required
+def iptp_give(gid):
+    row = M.get(get_db(), g.clinic["id"], gid)
+    if not row:
+        abort(404)
+    return _do(lambda: IPTP.give(get_db(), g.clinic, g.user, gid, given_on=(request.form.get("given_on") or "").strip() or None),
+               "The SP dose is recorded.", url_for("maternity.patient", pid=row["patient_id"]))
+
+
+@bp.post("/antenatal/pregnancy/<int:gid>/cotrimoxazole")
+@clinical_required
+def iptp_cotrimoxazole(gid):
+    row = M.get(get_db(), g.clinic["id"], gid)
+    if not row:
+        abort(404)
+    return _do(lambda: IPTP.set_cotrimoxazole(get_db(), g.clinic, g.user, gid, request.form.get("on") == "1"),
+               "Co-trimoxazole is saved.", url_for("maternity.patient", pid=row["patient_id"]))
+
+
+@bp.post("/antenatal/iptp/<int:did>/strike")
+@clinical_required
+def iptp_strike(did):
+    row = get_db().execute("SELECT patient_id FROM iptp_doses WHERE id = ? AND clinic_id = ?", (did, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return _do(lambda: IPTP.strike(get_db(), g.clinic, g.user, did, request.form.get("reason")), "The dose is struck out.",
+               url_for("maternity.patient", pid=row["patient_id"]))
 
 
 # ----------------------------------------------------------------------------------------------------------------------------- delivery and birth (0.116)
