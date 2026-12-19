@@ -87,7 +87,7 @@ class Vaccines(Svc):
         self.assertEqual(self.left(self.vax), {"A1": 1})
         k = self.give(self.ids[("Polio", "dose 1")])
         self.assertIn("not taken from stock", self.irefused(I.strike, self.conn, self.clinic, self.user(), k, "duplicate", now=day(), put_back=True))
-        self.assertIn("goes back", self.irefused(I.strike, self.conn, self.clinic, self.user(), k, "duplicate", now=day(), put_back=1))
+        self.assertIn("Say whether", self.irefused(I.strike, self.conn, self.clinic, self.user(), k, "duplicate", now=day(), put_back=1))
 
     def test_link_rules(self):
         off = stock.save_item(self.conn, self.clinic, self.mgr["id"], None, "Old vaccine", active=False)
@@ -145,6 +145,10 @@ class FamilyPlanning(Svc):
         with self.assertRaises(M.MaternityError) as cm:
             FP.strike(self.conn, self.clinic, self.user(), v, "duplicate", now=day(), put_back=True)
         self.assertIn("not taken from stock", str(cm.exception))
+        self.conn.rollback()
+        with self.assertRaises(M.MaternityError) as cm:
+            FP.strike(self.conn, self.clinic, self.user(), v, "duplicate", now=day(), put_back="yes")
+        self.assertIn("Say whether", str(cm.exception))
 
 
 class Recall(Svc):
