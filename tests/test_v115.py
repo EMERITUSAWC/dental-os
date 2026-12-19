@@ -204,6 +204,18 @@ class Schedule(Svc):
         self.assertEqual([r["met"] for r in s["rows"][:2]], [True, True])
         self.assertTrue(s["rows"][2]["missed"])             # week 26 window closed at 26+6 with nothing
 
+    def test_a_contact_on_the_last_day_of_a_window_counts_only_there(self):
+        self.book(weeks=19)
+        self.contact(on=iso(-19 * 7 + 12 * 7 + 6))          # 12+6: the last day of window 1
+        s = self.sched()
+        self.assertEqual([r["met"] for r in s["rows"][:2]], [True, False])
+
+    def test_a_window_is_open_until_the_end_of_its_last_day(self):
+        self.book(weeks=19)                                  # today 19+0
+        self.contact(on=iso(-19 * 7 + 70))                   # 10+0, window 1
+        self.assertFalse(self.sched(at=13)["rows"][1]["missed"])    # 20+6: still open
+        self.assertTrue(self.sched(at=14)["rows"][1]["missed"])     # 21+0: closed with nothing
+
     def test_struck_contacts_do_not_count(self):
         self.book(weeks=11)
         k = self.contact()
