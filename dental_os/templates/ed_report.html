@@ -22,6 +22,10 @@
     <tr><td>{{ _("Nine in ten were seen within (min)") }}</td><td>{{ num(r.door_to_seen_p90) }}</td></tr>
     <tr><td>{{ _("Seen within their target") }}</td><td>{{ num(r.seen_in_target_pct, '%') }}</td></tr></table>
 </section>
+<section class="card"><h2>{{ _("Readings") }}</h2>
+  <table><tr><td>{{ _("Arrivals with at least one set of readings") }}</td><td>{{ r.with_readings }} ({{ num(r.with_readings_pct, '%') }})</td></tr>
+    <tr><td>{{ _("Median time from arrival to the first readings (min)") }}</td><td>{{ num(r.to_first_reading_median) }}</td></tr></table>
+</section>
 <section class="card"><h2>{{ _("Time in the department") }}</h2>
   <table><tr><td>{{ _("Visits finished") }}</td><td>{{ r.finished }}</td></tr>
     <tr><td>{{ _("Median stay (min)") }}</td><td>{{ num(r.stay_median) }}</td></tr>

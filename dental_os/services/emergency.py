@@ -11,7 +11,13 @@ The board shows who is waiting (sickest first, then the longest wait) and who ha
 Manchester Triage target for their level. The report gives, for a range of days, arrivals by level and mode, the wait to see a clinician, how
 many were seen within the target, the length of stay, the four hour figure, and how many left without being seen or were admitted.
 The decision to admit does not admit anyone: the stay is still started with Admit on the visit (services/visits.py).
-Audit entries say what happened and never carry the words typed into the complaint."""
+Audit entries say what happened and never carry the words typed into the complaint.
+
+0.130, readings at triage: the board shows each person's latest set of readings recorded on the nursing page for this visit (the National Early
+Warning Score 2, NEWS2, and its risk level), marks an adult waiting with no readings yet, and marks a person whose latest score is high (7 or more,
+an emergency response under NEWS2) while their triage level is 3, 4 or 5, as a prompt to look at the triage level again. NEWS2 is for adults
+(16 and over), so children get no score and no mark. The report adds how many arrivals had readings and the median time from arrival to the first
+set."""
 import math
 import statistics
 
@@ -158,7 +164,7 @@ def decide(db, clinic, user, vid, decision, at=None, now=None):
     audit.log(db, cid, user["id"], "ed.decide", "visit", vid, decision)
 
 
-_BOARD = """SELECT v.id, v.patient_id, v.status, v.visit_type, v.reason, v.triage_level, v.arrived_at, p.first_name, p.last_name,
+_BOARD = """SELECT v.id, v.patient_id, v.status, v.visit_type, v.reason, v.triage_level, v.arrived_at, p.first_name, p.last_name, p.dob,
                    COALESCE(e.arrival_mode, 'unknown') AS arrival_mode, e.seen_at, COALESCE(e.decision, '') AS decision, e.decision_at,
                    sp.name AS seen_by, b.label AS bed, w.name AS ward
             FROM visits v JOIN patients p ON p.id = v.patient_id AND p.clinic_id = v.clinic_id
@@ -174,6 +180,14 @@ def _minutes(start, end):
     return int((end - start).total_seconds() // 60)
 
 
+HIGH_SCORE_LEVEL = "high"
+
+
+def _latest_reading(db, cid, visit_id):
+    return db.execute("""SELECT taken_at, news_score, news_level FROM nursing_observations WHERE clinic_id = ? AND visit_id = ? AND void_reason = ''
+                         ORDER BY taken_at DESC, id DESC LIMIT 1""", (cid, visit_id)).fetchone()
+
+
 def board(db, clinic, now=None):
     """Who is in the emergency department now. Those waiting to be seen come first (sickest, then longest wait), then those already seen."""
     cid, now = clinic["id"], _now(clinic, now)
@@ -183,6 +197,12 @@ def board(db, clinic, now=None):
         arrived = parse_dt(r["arrived_at"])
         r["waiting_min"] = max(0, _minutes(arrived, now))
         r["target_min"] = TARGET_MINUTES[r["triage_level"]]
+        from . import nursing
+        reading = _latest_reading(db, cid, r["id"])
+        r["news"] = dict(reading) if reading else None
+        r["adult"] = nursing.is_adult(r, now.date())
+        r["no_readings"] = r["adult"] and reading is None
+        r["news_check"] = bool(reading) and reading["news_level"] == HIGH_SCORE_LEVEL and r["triage_level"] >= 3
         if r["seen_at"]:
             r["seen_min"] = max(0, _minutes(arrived, parse_dt(r["seen_at"])))
             r["over_target"] = False
@@ -192,7 +212,8 @@ def board(db, clinic, now=None):
             r["over_target"] = r["waiting_min"] > r["target_min"]
             waiting.append(r)
     return {"waiting": waiting, "seen": seen, "total": len(waiting) + len(seen), "waiting_count": len(waiting), "seen_count": len(seen),
-            "over_count": sum(1 for r in waiting if r["over_target"])}
+            "over_count": sum(1 for r in waiting if r["over_target"]),
+            "no_readings_count": sum(1 for r in waiting if r["no_readings"]), "check_count": sum(1 for r in waiting + seen if r["news_check"])}
 
 
 def _day(text):
@@ -237,7 +258,12 @@ def report(db, clinic, start, end):
     by_level = {level: 0 for level in V.TRIAGE}
     by_mode = {mode: 0 for mode in ARRIVAL_WORDS}
     waits, in_target, stays, within_4h, left_unseen, admitted = [], 0, [], 0, 0, 0
+    to_first = []
     for r in rows:
+        first = db.execute("SELECT MIN(taken_at) FROM nursing_observations WHERE clinic_id = ? AND visit_id = ? AND void_reason = ''",
+                           (cid, r["id"])).fetchone()[0]
+        if first:
+            to_first.append(max(0, _minutes(parse_dt(r["arrived_at"]), parse_dt(first))))
         by_level[r["first_level"]] += 1
         by_mode[r["arrival_mode"]] += 1
         arrived = parse_dt(r["arrived_at"])
@@ -255,7 +281,8 @@ def report(db, clinic, start, end):
     return {"start": start, "end": end, "arrivals": arrivals, "by_level": by_level, "by_mode": by_mode,
             "seen": len(waits), "door_to_seen_median": _median(waits), "door_to_seen_p90": _nearest_rank(waits, 0.9), "seen_in_target_pct": _pct(in_target, len(waits)),
             "finished": finished, "stay_median": _median(stays), "within_4h_pct": _pct(within_4h, finished),
-            "left_unseen": left_unseen, "left_unseen_pct": _pct(left_unseen, arrivals), "admitted": admitted, "admitted_pct": _pct(admitted, finished)}
+            "left_unseen": left_unseen, "left_unseen_pct": _pct(left_unseen, arrivals), "admitted": admitted, "admitted_pct": _pct(admitted, finished),
+            "with_readings": len(to_first), "with_readings_pct": _pct(len(to_first), arrivals), "to_first_reading_median": _median(to_first)}
 
 
 def for_patient(db, cid, pid, limit=100):

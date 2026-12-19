@@ -55,7 +55,12 @@ def _back(default):
 
 def _words():
     return {"triage": VS.TRIAGE, "modes": E.ARRIVAL_MODES, "mode_words": E.ARRIVAL_WORDS, "reasons": E.RETRIAGE_REASONS, "decisions": E.DECISIONS,
-            "allowed": VS.ALLOWED, "dispositions": VS.DISPOSITIONS}
+            "allowed": VS.ALLOWED, "dispositions": VS.DISPOSITIONS, "news_levels": _news_levels()}
+
+
+def _news_levels():
+    from .services import nursing
+    return nursing.LEVELS
 
 
 @bp.get("/ed")
