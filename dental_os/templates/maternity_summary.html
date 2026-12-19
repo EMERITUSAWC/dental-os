@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Mother and child summary") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Mother and child summary") }}</h1>
+<p class="muted small">{{ _("Figures recorded here between two dates, for copying into a district or national monthly return. Struck-out records do not count. Nothing is sent anywhere.") }}
+  <a href="{{ url_for('maternity.board') }}">{{ _("Antenatal care") }}</a></p>
+<form method="get" action="{{ url_for('maternity.summary') }}" class="row inline-form">
+  <label for="mch-s">{{ _("From") }}</label><input id="mch-s" type="date" name="start" value="{{ start }}">
+  <label for="mch-e">{{ _("To") }}</label><input id="mch-e" type="date" name="end" value="{{ end }}">
+  <button type="submit">{{ _("Show") }}</button></form>
+{% if r %}
+<section class="card"><h2>{{ _("Antenatal care") }}</h2><div class="tbl-wrap"><table>
+  <tr><th>{{ _("Pregnancies booked") }}</th><td>{{ r.anc.booked }}</td></tr>
+  <tr><th>{{ _("Booked early") }}<div class="small muted">{{ _("First contact at 12 weeks and 6 days or less") }}</div></th><td>{{ r.anc.early }}{% if r.anc.early_pct is not none %} ({{ r.anc.early_pct }}%){% endif %}</td></tr>
+  <tr><th>{{ _("Antenatal contacts") }}</th><td>{{ r.anc.contacts }}</td></tr>
+  <tr><th>{{ _("Deliveries after four or more contacts") }}</th><td>{{ r.four_plus }}{% if r.four_plus_pct is not none %} ({{ r.four_plus_pct }}%){% endif %}</td></tr>
+</table></div></section>
+<section class="card"><h2>{{ _("Deliveries and births") }}</h2><div class="tbl-wrap"><table>
+  <tr><th>{{ _("Deliveries") }}</th><td>{{ r.births.deliveries }}</td></tr>
+  <tr><th>{{ _("Babies") }}</th><td>{{ r.births.babies }} ({{ _("%(l)s born alive, %(s)s stillbirths", l=r.births.live, s=r.births.stillbirths) }})</td></tr>
+  <tr><th>{{ _("Caesareans") }}</th><td>{{ r.births.caesareans }}</td></tr>
+  <tr><th>{{ _("Low birth weight") }}</th><td>{{ r.births.low_weight }}</td></tr>
+  <tr><th>{{ _("Blood loss of 500 ml or more") }}</th><td>{{ r.births.pph }}</td></tr>
+</table></div><p class="small"><a href="{{ url_for('maternity.births', start=r.start, end=r.end) }}">{{ _("Births report") }}</a></p></section>
+<section class="card"><h2>{{ _("Postnatal care") }}</h2><div class="tbl-wrap"><table>
+  <tr><th>{{ _("Deliveries with a check within 3 days") }}</th><td>{{ r.pnc.within_3_days }}{% if r.pnc.within_3_days_pct is not none %} ({{ r.pnc.within_3_days_pct }}%){% endif %}</td></tr>
+  <tr><th>{{ _("Postnatal checks") }}</th><td>{{ r.pnc.checks }}</td></tr>
+  <tr><th>{{ _("Newborn checks") }}</th><td>{{ r.newborn.checks }} ({{ _("%(n)s babies", n=r.newborn.babies) }})</td></tr>
+</table></div></section>
+<section class="card"><h2>{{ _("Immunisation doses given") }}</h2>
+{% if r.doses %}<div class="tbl-wrap"><table><tr><th>{{ _("Vaccine") }}</th><th>{{ _("Dose") }}</th><th>{{ _("Given") }}</th></tr>
+  {% for d in r.doses %}<tr><td>{{ d.vaccine }}</td><td>{{ d.dose_label }}</td><td>{{ d.given }}</td></tr>{% endfor %}
+  <tr><th colspan="2">{{ _("Total") }}</th><td>{{ r.doses_total }}</td></tr></table></div>
+{% else %}<p class="muted">{{ _("No doses were recorded in these dates.") }}</p>{% endif %}</section>
+{% endif %}
+{% endblock %}

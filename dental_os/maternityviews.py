@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required
 from .db import get_db
 from .safeurl import local_path
-from .services import maternity as M, newborn as NB, patients as P, postnatal as PN
+from .services import maternity as M, mchreport as MCH, newborn as NB, patients as P, postnatal as PN
 
 bp = Blueprint("maternity", __name__)
 
@@ -228,3 +228,18 @@ def newborn_strike(kid):
         abort(404)
     return _do(lambda: NB.strike(get_db(), g.clinic, g.user, kid, request.form.get("reason")), "The check is struck out.",
                url_for("maternity.newborn", pid=row["patient_id"]))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- the MCH summary (0.122)
+@bp.get("/antenatal/summary")
+@clinical_required
+def summary():
+    from .services.timeutil import now_local
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = MCH.report(get_db(), g.clinic, start, end)
+    except M.MaternityError as exc:
+        flash(str(exc), "error")
+    return render_template("maternity_summary.html", r=data, start=start, end=end)
