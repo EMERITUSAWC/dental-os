@@ -148,6 +148,9 @@ def merge(db, clinic, user_id, keep_id, dup_id, confirm):
         raise MergeError("Both records have a malaria case on the same day. Strike out the wrong one first, then merge.")     # 0.129
     if db.execute("SELECT COUNT(*) FROM deaths WHERE clinic_id = ? AND patient_id IN (?, ?) AND void_reason = ''", (cid, keep_id, dup_id)).fetchone()[0] > 1:
         raise MergeError("Both records have a death recorded. Strike out the wrong one first, then merge.")     # 0.135
+    if db.execute("""SELECT COUNT(DISTINCT abo || rhd) FROM blood_groupings WHERE clinic_id = ? AND patient_id IN (?, ?) AND void_reason = ''""",
+                  (cid, keep_id, dup_id)).fetchone()[0] > 1:
+        raise MergeError("The two records have different blood groups. Strike out the wrong grouping first, then merge.")     # 0.141
     moved, left = {}, []
     for t in TABLES:
         where = "patient_id = ? AND clinic_id = ?" if _has_clinic(t) else "patient_id = ?"

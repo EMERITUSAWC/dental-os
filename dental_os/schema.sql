@@ -4268,3 +4268,45 @@ CREATE TABLE IF NOT EXISTS civil_notices (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_civil_notices_birth ON civil_notices(clinic_id, birth_id) WHERE void_reason = '' AND birth_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_civil_notices_death ON civil_notices(clinic_id, death_id) WHERE void_reason = '' AND death_id IS NOT NULL;
+
+-- 0.141: blood groups and blood stock. A person's ABO and RhD group is recorded from each grouping sample; the group counts as confirmed only when two
+-- standing groupings from different samples agree. A unit of blood received into the fridge is kept with its unit number, product, group and expiry,
+-- and leaves stock when it is issued (0.142) or discarded with a reason.
+CREATE TABLE IF NOT EXISTS blood_groupings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  abo TEXT NOT NULL CHECK (abo IN ('O','A','B','AB')),
+  rhd TEXT NOT NULL CHECK (rhd IN ('pos','neg')),
+  sampled_on TEXT NOT NULL,
+  sample_ref TEXT NOT NULL DEFAULT '',
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_blood_groupings_patient ON blood_groupings(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS blood_units (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  unit_number TEXT NOT NULL CHECK (unit_number != ''),
+  product TEXT NOT NULL CHECK (product IN ('red_cells','whole_blood','plasma','platelets','cryo')),
+  abo TEXT NOT NULL CHECK (abo IN ('O','A','B','AB')),
+  rhd TEXT NOT NULL CHECK (rhd IN ('pos','neg')),
+  received_on TEXT NOT NULL,
+  expires_on TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'stock' CHECK (status IN ('stock','issued','transfused','discarded')),
+  discard_reason TEXT NOT NULL DEFAULT '' CHECK (discard_reason IN ('','expired','damaged','out_of_cold_chain','returned_late','other')),
+  discarded_on TEXT,
+  discarded_by INTEGER REFERENCES users(id),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, unit_number),
+  CHECK (expires_on >= received_on),
+  CHECK ((status = 'discarded') = (discard_reason != '')),
+  CHECK ((status = 'discarded') = (discarded_on IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_blood_units_stock ON blood_units(clinic_id, status, expires_on);
