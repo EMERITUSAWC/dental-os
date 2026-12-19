@@ -172,6 +172,14 @@ class Watch(Svc):
         self.conn.execute("UPDATE patients SET anonymised_on = ? WHERE id = 1", (iso(0),))
         self.assertEqual(MW.watch(self.conn, self.clinic, now=day())["rows"], [])
 
+    def test_a_struck_newer_set_does_not_hide_the_older_one(self):
+        self.book(weeks=30)
+        self.reading(at=iso(0) + " 09:00", resp_rate=26)
+        r = self.reading(at=iso(0) + " 09:30")
+        MW.strike(self.conn, self.clinic, self.user(), r, "wrong_value", now=day())
+        self.conn.commit()
+        self.assertEqual([x["score"] for x in MW.watch(self.conn, self.clinic, now=day())["rows"]], [2])
+
     def test_same_time_ties_go_to_the_newest(self):
         self.book(weeks=30)
         self.reading(at=iso(0) + " 09:00", resp_rate=26)
