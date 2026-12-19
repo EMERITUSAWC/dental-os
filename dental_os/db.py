@@ -69,6 +69,7 @@ def ensure_column(conn, table, column, ddl):
 
 # New columns on tables that already existed in an earlier version: (table, column, definition).
 COLUMN_UPGRADES = [
+    ("lab_tests", "register_reading", "TEXT NOT NULL DEFAULT ''"),        # 0.110: a lab test that counts as an HbA1c reading on the registers
     ("visits", "discharge_letter_id", "INTEGER"),                          # 0.109: the discharge summary of a bed stay
     ("stock_moves", "batch_no", "TEXT"),                                  # 0.107: batch numbers, moves from one batch, recalls
     ("stock_moves", "from_move_id", "INTEGER"),

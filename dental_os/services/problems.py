@@ -234,9 +234,46 @@ def members(db, clinic, register, now=None):
     return sorted(out, key=lambda x: (x["due_on"], x["last_name"], x["first_name"], x["patient_id"]))
 
 
+# 0.110: a lab test can count as an HbA1c reading on the registers. A result in percent (DCCT) is turned into mmol/mol (IFCC) with the IFCC
+# master equation, mmol/mol = (percent - 2.15) x 10.929, and rounded to a whole number.
+LAB_READINGS = {"hba1c_mmol": "HbA1c in mmol/mol", "hba1c_percent": "HbA1c in percent (turned into mmol/mol)"}
+HBA1C_RANGE = (15, 250)
+
+
+def set_lab_reading(db, clinic, user, test_id, kind):
+    """A manager says whether a lab test counts as a register reading, and in which unit. An empty kind stops it counting."""
+    cid = clinic["id"]
+    if user["role"] != "manager":
+        raise ProblemError("Only a manager can change what counts on the registers.")
+    row = db.execute("SELECT id FROM lab_tests WHERE id = ? AND clinic_id = ?", (test_id, cid)).fetchone() if _is_id(test_id) else None
+    if not row:
+        raise ProblemError("That lab test was not found.")
+    kind = kind or ""
+    if kind and kind not in LAB_READINGS:
+        raise ProblemError("Pick what the test counts as, from the list.")
+    db.execute("UPDATE lab_tests SET register_reading = ? WHERE id = ? AND clinic_id = ?", (kind, test_id, cid))
+    audit.log(db, cid, user["id"], "register.lab_reading", "lab_test", test_id, kind or "none")
+
+
+def lab_hba1c(kind, value):
+    """An HbA1c result as whole mmol/mol, or None when it is not a plain number in the range a person can have."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if kind == "hba1c_percent":
+        number = (number - 2.15) * 10.929
+    elif kind != "hba1c_mmol":
+        return None
+    whole = int(round(number))
+    return whole if HBA1C_RANGE[0] <= whole <= HBA1C_RANGE[1] else None
+
+
 def latest_readings(db, cid, pid):
-    """The newest blood pressure, HbA1c and peak flow from any of the person's reviews, each with its date."""
-    out = {"bp": None, "bp_on": None, "bp_from": None, "hba1c": None, "hba1c_on": None, "peak_flow": None, "peak_flow_on": None}
+    """The newest blood pressure, HbA1c and peak flow from any of the person's reviews, each with its date. Blood pressure can also come from
+    the Vitals page (0.102), and HbA1c from a checked lab result of a test that counts on the registers (0.110); the newer wins, a review on
+    the same day."""
+    out = {"bp": None, "bp_on": None, "bp_from": None, "hba1c": None, "hba1c_on": None, "hba1c_from": None, "peak_flow": None, "peak_flow_on": None}
     r = db.execute("""SELECT systolic, diastolic, reviewed_on FROM register_reviews WHERE clinic_id = ? AND patient_id = ? AND systolic IS NOT NULL
                       ORDER BY reviewed_on DESC, id DESC LIMIT 1""", (cid, pid)).fetchone()
     if r:
@@ -250,6 +287,17 @@ def latest_readings(db, cid, pid):
                            ORDER BY reviewed_on DESC, id DESC LIMIT 1""", (cid, pid)).fetchone()
         if r:
             out[col], out[col + "_on"] = r[col], r["reviewed_on"]
+    if out["hba1c"] is not None:
+        out["hba1c_from"] = "review"
+    for lab in db.execute("""SELECT o.result_value, o.verified_at, t.register_reading FROM lab_orders o JOIN lab_tests t ON t.id = o.test_id AND t.clinic_id = o.clinic_id
+                             WHERE o.clinic_id = ? AND o.patient_id = ? AND o.status = 'verified' AND t.register_reading IN ('hba1c_mmol','hba1c_percent')
+                             ORDER BY o.verified_at DESC, o.id DESC""", (cid, pid)):
+        value = lab_hba1c(lab["register_reading"], lab["result_value"])
+        if value is None:
+            continue
+        if out["hba1c_on"] is None or lab["verified_at"][:10] > out["hba1c_on"]:
+            out["hba1c"], out["hba1c_on"], out["hba1c_from"] = value, lab["verified_at"][:10], "lab"
+        break
     return out
 
 

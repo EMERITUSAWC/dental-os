@@ -41,5 +41,12 @@
   <select name="test_id" multiple size="5" aria-label="{{ _('Tests in the panel') }}">{% for t in tests %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select>
   <button class="primary" type="submit">{{ _("Add a panel") }}</button></form>{% else %}<p class="muted">{{ _("Add at least two tests before making a panel.") }}</p>{% endif %}
 </section>
+{% if tests %}<section class="card"><h2>{{ _("Lab results on the disease registers") }}</h2>
+<p class="muted small">{{ _("A checked result of a test marked here counts as the person's HbA1c on the diabetes register. A result in percent is turned into mmol/mol.") }}</p>
+{% for t in tests %}<form method="post" action="{{ url_for('labtests.register_reading') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="test_id" value="{{ t.id }}">
+  <span>{{ t.code }} {{ t.name }}</span>
+  <select name="kind" aria-label="{{ _('Counts on the registers as') }}"><option value="">{{ _("Does not count") }}</option>{% for k, label in lab_readings.items() %}<option value="{{ k }}"{{ ' selected' if t.register_reading == k }}>{{ _(label) }}</option>{% endfor %}</select>
+  <button type="submit">{{ _("Save") }}</button></form>{% endfor %}
+</section>{% endif %}
 <p><a href="{{ url_for('labtests.worklist') }}">{{ _("Back to the lab tests") }}</a></p>
 {% endblock %}

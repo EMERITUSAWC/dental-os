@@ -4,7 +4,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import labpanels as LP, labtests as LT
+from .services import labpanels as LP, labtests as LT, problems as PR
 
 bp = Blueprint("labtests", __name__)
 
@@ -117,7 +117,7 @@ def setup():
     db = get_db()
     cid = g.clinic["id"]
     tests = LT.tests(db, cid)
-    return render_template("labtests_setup.html", tests=tests, specimens=LT.SPECIMENS, sexes=LP.SEXES,
+    return render_template("labtests_setup.html", tests=tests, specimens=LT.SPECIMENS, sexes=LP.SEXES, lab_readings=PR.LAB_READINGS,
                            ranges={t["id"]: LP.ranges(db, cid, t["id"]) for t in tests}, panels=LP.panels(db, cid))
 
 
@@ -172,3 +172,19 @@ def save_panel():
     pid = _whole(f.get("panel_id"))
     return _do(lambda: LP.save_panel(get_db(), g.clinic, g.user["id"], pid, f.get("code"), f.get("name"), f.getlist("test_id"),
                                      active=bool(f.get("active")) if pid else True), "Panel saved.", url_for("labtests.setup"))
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ 0.110
+@bp.post("/labtests/setup/register-reading")
+@manager_required
+def register_reading():
+    """Say whether a lab test counts as an HbA1c reading on the disease registers."""
+    db = get_db()
+    try:
+        PR.set_lab_reading(db, g.clinic, g.user, _whole(request.form.get("test_id")), request.form.get("kind") or "")
+        db.commit()
+        flash("Saved.", "ok")
+    except PR.ProblemError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("labtests.setup"))
