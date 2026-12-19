@@ -70,6 +70,7 @@ class Vaccines(Svc):
         self.assertEqual(self.left(self.vax), {"A1": 2})
         self.link()
         I.link_stock(self.conn, self.clinic, self.mgr, self.ids[("BCG", "dose 1")], None)
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'immunise.stock_link' ORDER BY id DESC").fetchone()[0], "unlinked")
         self.give(self.ids[("BCG", "dose 1")])
         self.assertEqual(self.left(self.vax), {"A1": 2})
 
@@ -141,6 +142,7 @@ class FamilyPlanning(Svc):
         self.assertEqual(FP.method_items(self.conn, 1)["pill_combined"]["stock_item_id"], self.vax)
         FP.link_stock(self.conn, self.clinic, self.mgr, "pill_combined", None)
         self.assertEqual(FP.method_items(self.conn, 1), {})
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'fp.stock_link' ORDER BY id DESC").fetchone()[0], "pill_combined:unlinked")
         v = self.visit(1)
         with self.assertRaises(M.MaternityError) as cm:
             FP.strike(self.conn, self.clinic, self.user(), v, "duplicate", now=day(), put_back=True)
@@ -158,12 +160,12 @@ class Recall(Svc):
         self.link()
         FP.link_stock(self.conn, self.clinic, self.mgr, "pill_combined", self.pill)
         i = self.give(self.ids[("BCG", "dose 1")])
-        self.give(self.ids[("BCG", "dose 1")], pid=2)
+        self.give(self.ids[("BCG", "dose 1")], pid=2, on=iso(-1))           # recorded second, given a day earlier: listed first
         FP.record(self.conn, self.clinic, self.user(), 2, "new", "pill_combined", quantity=2, now=day())
         I.strike(self.conn, self.clinic, self.user(), i, "wrong_person", now=day())
         self.conn.commit()
         rows = stock.supplied_from(self.conn, 1, b)
-        self.assertEqual([(r["patient_id"], r["what"], r["qty"], bool(r["void_reason"])) for r in rows], [(1, "BCG", 1, True), (2, "BCG", 1, False)])
+        self.assertEqual([(r["patient_id"], r["what"], r["qty"], bool(r["void_reason"])) for r in rows], [(2, "BCG", 1, False), (1, "BCG", 1, True)])
         self.assertEqual([(r["patient_id"], r["what"], r["qty"]) for r in stock.supplied_from(self.conn, 1, p)], [(2, "pill_combined", 2)])
         self.assertEqual(stock.supplied_from(self.conn, 2, b), [])
         page = self.page(self.login("dent"), f"/stock/item/{self.vax}/batch/{b}")
