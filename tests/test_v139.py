@@ -41,6 +41,8 @@ class Review(Svc):
         row = self.conn.execute("SELECT * FROM perinatal_reviews WHERE id = ?", (r,)).fetchone()
         self.assertEqual((row["birth_id"], row["death_id"], row["timing"], row["icd_pm"], row["maternal_condition"], row["delay_seeking"], row["factors"], row["reviewed_on"]),
                          (b, None, "antepartum", "A3", "M1", "yes", "Came late", iso(0)))
+        self.conn.execute("UPDATE perinatal_reviews SET delay_reaching = 'unknown' WHERE id = ?", (r,))
+        self.conn.commit()
         c = PN.for_case(self.conn, self.clinic, birth_id=b, now=day())
         self.assertEqual((c["standing"]["id"], c["standing"]["delays"], c["case"]["weight_g"]), (r, ["delay_seeking"], 3200))
         self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'perinatal_review.record'").fetchone()[0], "A3")
@@ -91,6 +93,7 @@ class Review(Svc):
         live = self.conn.execute("SELECT id FROM births").fetchone()[0]
         self.assertIn("stillbirth was not found", self.prefused(PN.add_review, self.user(), "S", "antepartum", "A3", "M1", "yes", NO, birth_id=live))
         adult = self.die(pid=2)
+        self.assertEqual(PN.worklist(self.conn, self.clinic, now=day())["waiting"], [])          # a live birth and an adult death wait for nothing here
         self.assertIn("newborn death was not found", self.prefused(PN.add_review, self.user(), "S", "neonatal", "N9", "M1", "yes", NO, death_id=adult))
         D.strike(self.conn, self.clinic, self.user(), adult, "wrong_person", now=day())
         self.conn.commit()
