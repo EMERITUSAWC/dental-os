@@ -137,6 +137,19 @@ class Signs(Svc):
         self.assertEqual(NB.board(self.conn, self.clinic, now=day(26))["rows"], [])
         self.assertEqual(NB.board(self.conn, dict(self.other), now=day())["rows"], [])
 
+    def test_the_board_counts_and_leaves_out_anonymised_babies(self):
+        a = self.baby_record(ago=3)
+        self.check(a)                                                     # checked, no signs
+        twin = self.conn.execute("INSERT INTO births(clinic_id, patient_id, delivery_id, baby_order, sex, outcome, weight_g, apgar1, apgar5) "
+                                 "SELECT clinic_id, patient_id, delivery_id, 2, 'male', 'live', 3000, 8, 9 FROM births WHERE baby_patient_id = ?", (a,)).lastrowid
+        self.conn.commit()
+        b = self.register(twin)                                           # not checked
+        r = NB.board(self.conn, self.clinic, now=day())
+        self.assertEqual((len(r["rows"]), r["danger"], r["unchecked"]), (2, 0, 1))
+        self.conn.execute("UPDATE patients SET anonymised_on = '2026-12-08' WHERE id = ?", (b,))
+        self.conn.commit()
+        self.assertEqual([x["patient_id"] for x in NB.board(self.conn, self.clinic, now=day())["rows"]], [a])
+
 
 class DatabasePrivacy(Svc):
     def test_the_database_refuses_bad_rows(self):
