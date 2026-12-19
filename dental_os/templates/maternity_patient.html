@@ -7,6 +7,7 @@
 {{ tabs(p, 'maternity') }}
 {% set back = url_for('maternity.patient', pid=p.id) %}
 {% set c = d.current %}
+<p><a href="{{ url_for('maternity.mews_patient', pid=p.id) }}">{{ _("Maternity early warning score") }}</a></p>
 {% if pn %}{% include "_postnatal.html" %}{% endif %}
 {% if c %}
 <section class="card"><h2>{{ _("This pregnancy") }}</h2>

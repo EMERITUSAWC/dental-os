@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required
 from .db import get_db
 from .safeurl import local_path
-from .services import childwelfare as CW, familyplanning as FP, iptp as IPTP, maternity as M, mchreport as MCH, newborn as NB, patients as P, postnatal as PN
+from .services import childwelfare as CW, familyplanning as FP, iptp as IPTP, maternity as M, mchreport as MCH, mews as MEWS, newborn as NB, patients as P, postnatal as PN
 
 bp = Blueprint("maternity", __name__)
 
@@ -363,3 +363,43 @@ def cwc_strike(vid):
         abort(404)
     return _do(lambda: CW.strike(get_db(), g.clinic, g.user, vid, request.form.get("reason")), "The visit is struck out.",
                url_for("maternity.cwc_patient", pid=row["patient_id"]))
+
+
+# ------------------------------------------------------------------------------------------------------------------- 0.134 maternity early warning score
+def _mews_words():
+    return {"periods": MEWS.PERIODS, "contact_words": MEWS.CONTACT_WORDS, "repeat_words": MEWS.REPEAT_WORDS, "strike_reasons": M.STRIKE_REASONS,
+            "mews_parts": MEWS.PART_WORDS}
+
+
+@bp.get("/antenatal/mews")
+@clinical_required
+def mews_board():
+    return render_template("mews_board.html", w=MEWS.watch(get_db(), g.clinic), **_mews_words())
+
+
+@bp.get("/antenatal/mews/<int:pid>")
+@clinical_required
+def mews_patient(pid):
+    p = _patient(pid)
+    return render_template("mews_patient.html", p=p, m=MEWS.for_patient(get_db(), g.clinic, pid), **_mews_words())
+
+
+@bp.post("/antenatal/mews/<int:pid>")
+@clinical_required
+def mews_record(pid):
+    _patient(pid)
+    f = request.form
+    return _do(lambda: MEWS.record(get_db(), g.clinic, g.user, pid, _whole(f.get("resp_rate"), -1), _whole(f.get("spo2"), -1), f.get("temp") or "",
+                                   _whole(f.get("pulse"), -1), _whole(f.get("systolic"), -1), _whole(f.get("diastolic"), -1),
+                                   concern=f.get("concern") == "1", at=(f.get("at") or "").strip() or None),
+               "The maternity early warning score is recorded.", url_for("maternity.mews_patient", pid=pid))
+
+
+@bp.post("/antenatal/mews/reading/<int:rid>/strike")
+@clinical_required
+def mews_strike(rid):
+    row = get_db().execute("SELECT patient_id FROM mews_readings WHERE id = ? AND clinic_id = ?", (rid, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return _do(lambda: MEWS.strike(get_db(), g.clinic, g.user, rid, request.form.get("reason")), "The readings are struck out.",
+               url_for("maternity.mews_patient", pid=row["patient_id"]))

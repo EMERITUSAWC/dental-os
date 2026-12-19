@@ -4020,3 +4020,29 @@ CREATE TABLE IF NOT EXISTS iptp_dose_moves (
   move_id INTEGER NOT NULL REFERENCES stock_moves(id)
 );
 CREATE INDEX IF NOT EXISTS idx_iptp_dose_moves_dose ON iptp_dose_moves(clinic_id, dose_id);
+
+-- 0.134: the maternity early warning score (MEWS). One set of six readings for a woman who is pregnant or within 42 days of a birth here, with the
+-- score worked out from the national MEWS bands (antenatal, or postnatal with its own pulse bands) and whether a midwife or clinician was concerned.
+CREATE TABLE IF NOT EXISTS mews_readings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  period TEXT NOT NULL CHECK (period IN ('antenatal','postnatal')),
+  pregnancy_id INTEGER NOT NULL REFERENCES pregnancies(id),
+  taken_at TEXT NOT NULL,
+  resp_rate INTEGER NOT NULL CHECK (resp_rate BETWEEN 1 AND 80),
+  spo2 INTEGER NOT NULL CHECK (spo2 BETWEEN 50 AND 100),
+  temp_tenths INTEGER NOT NULL CHECK (temp_tenths BETWEEN 300 AND 450),
+  pulse INTEGER NOT NULL CHECK (pulse BETWEEN 20 AND 300),
+  systolic INTEGER NOT NULL CHECK (systolic BETWEEN 40 AND 300),
+  diastolic INTEGER NOT NULL CHECK (diastolic BETWEEN 20 AND 200 AND diastolic < systolic),
+  concern INTEGER NOT NULL DEFAULT 0 CHECK (concern IN (0,1)),
+  score INTEGER NOT NULL CHECK (score BETWEEN 0 AND 12),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_mews_readings_patient ON mews_readings(clinic_id, patient_id, taken_at);
