@@ -65,6 +65,7 @@ NOT_RECORDS = {"ed_targets": "the clinic's own waiting targets by triage level; 
                "lab_tests": "the clinic's list of in-house tests with their limits and prices; nothing about any patient",
                "drug_stock": "which stock item each medicine is dispensed from and its price for one unit; nothing about any patient",
                 "ward_rates": "the clinic's daily price for a bed in each ward; nothing about any patient",
+                "ward_rate_changes": "the day a ward's daily bed price starts and the price; nothing about any patient",
                "erx_network": "the clinic's e-prescribing network, its address and its key (encrypted); nothing about any patient",
                "xray_ai_account": "the clinic's X-ray AI company, its address and its key (encrypted); nothing about any patient",
                "aftercare_sheets": "the clinic's own printed advice for each kind of treatment; nothing about any patient",

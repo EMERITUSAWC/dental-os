@@ -21,6 +21,18 @@
     <label for="rate-{{ w.id }}">{{ _("Daily rate for a bed") }}</label>
     <input id="rate-{{ w.id }}" name="daily_rate" value="{{ rates[w.id]|plain if rates[w.id] is not none else '' }}" inputmode="decimal" aria-label="{{ _('Daily rate for a bed in %(n)s', n=w.name) }}">
     <button type="submit">{{ _("Save the rate") }}</button></form>
+  <h3>{{ _("Rate changes") }}</h3>
+  <p class="muted small">{{ _("Rate today") }}: {% if today_rate[w.id] is not none %}{{ today_rate[w.id]|money }}{% else %}{{ _("none set") }}{% endif %}. {{ _("A rate that starts on a day. A stay is charged at the rate in force on the day it ended, so a stay from before a rise is still charged the old rate when it is charged late. A ward with no rate change keeps its one rate. Charges already made never change.") }}</p>
+  {% if changes.get(w.id) %}<ul>{% for r in changes[w.id] %}<li class="nw">{{ r.effective_from }}: {{ r.daily_rate_p|money }}{% if r.effective_from > today %} <span class="pill">{{ _("Not yet") }}</span>{% endif %}
+    <form method="post" action="{{ url_for('wards.remove_rate_change', rid=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <button type="submit">{{ _("Remove") }}</button></form></li>{% endfor %}</ul>
+  {% else %}<p class="muted">{{ _("No rate changes yet.") }}</p>{% endif %}
+  <form method="post" action="{{ url_for('wards.add_rate_change', wid=w.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="rc-from-{{ w.id }}">{{ _("Starts on") }}</label>
+    <input id="rc-from-{{ w.id }}" name="effective_from" type="date" required aria-label="{{ _('Day the new rate starts in %(n)s', n=w.name) }}">
+    <label for="rc-rate-{{ w.id }}">{{ _("New rate") }}</label>
+    <input id="rc-rate-{{ w.id }}" name="daily_rate" inputmode="decimal" required aria-label="{{ _('New daily rate for a bed in %(n)s', n=w.name) }}">
+    <button type="submit">{{ _("Save rate change") }}</button> <span class="muted small">{{ _("The same day again changes that rate.") }}</span></form>
   <form method="post" action="{{ url_for('wards.ward_active', wid=w.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input type="hidden" name="active" value="{{ 0 if w.active else 1 }}"><button type="submit">{{ _("Take the ward out of use") if w.active else _("Put the ward back in use") }}</button></form>
   <h3>{{ _("Beds") }} ({{ w.beds|length }})</h3>

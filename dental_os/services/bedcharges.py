@@ -6,8 +6,13 @@ How the days are counted: the nights spent in the bed, that is the midnights bet
 at 10:00 and out at 09:00 the next morning is one day. The rate and the days are copied onto the charge, so changing a ward's rate later never
 changes a charge already made. A stay has one live charge at a time: if the work is voided (here or on the treatment screen) the stay can be charged
 again. The money goes through the ordinary account, so a closed accounting period refuses a charge dated inside it.
+
+Dated rates (0.132). A ward can have a rate that starts on a day. A stay is charged with the rate in force on the day it ended (the whole
+stay at that one rate, not split at the change), so a stay from before a rise is still charged the old rate when it is charged late. A ward
+with no dated rate keeps its single rate. Charges already made never change.
 Audit entries say what happened and never carry words typed by anyone."""
 import datetime
+import re
 
 from . import audit, money, periodlock, treatment
 from .billing import _begin
@@ -36,6 +41,73 @@ def set_rate(db, clinic, user_id, wid, text):
                   ON CONFLICT(ward_id) DO UPDATE SET daily_rate_p = excluded.daily_rate_p, updated_at = datetime('now')""",
                (clinic["id"], wid, amount))
     audit.log(db, clinic["id"], user_id, "ward.rate", "ward", wid)
+
+
+# ------------------------------------------------------------------------------------------------------------ dated rates (0.132)
+FIRST_DAY, LAST_DAY = "2000-01-01", "2100-12-31"
+
+
+def rate_on(db, cid, wid, day):
+    """A ward's daily rate on a day: the latest rate that started on or before it, else the ward's own rate. None when there is none."""
+    dated = db.execute("""SELECT daily_rate_p FROM ward_rate_changes WHERE clinic_id = ? AND ward_id = ? AND effective_from <= ?
+                          ORDER BY effective_from DESC LIMIT 1""", (cid, wid, str(day)[:10])).fetchone()
+    return dated[0] if dated else rate(db, cid, wid)
+
+
+def rate_changes(db, cid, wid=None):
+    """The dated rates, oldest first: one ward's, or every ward's with its name."""
+    sql = """SELECT r.id, r.ward_id, r.effective_from, r.daily_rate_p, w.name AS ward FROM ward_rate_changes r JOIN wards w ON w.id = r.ward_id
+             WHERE r.clinic_id = ?"""
+    args = [cid]
+    if wid is not None:
+        sql += " AND r.ward_id = ?"
+        args.append(wid)
+    return db.execute(sql + " ORDER BY w.name, r.effective_from", args).fetchall()
+
+
+def _day(value):
+    text = value.strip() if isinstance(value, str) else ""
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            raise ValueError
+        datetime.date.fromisoformat(text)
+    except ValueError:
+        raise BedChargeError("Give the day the rate starts, as year-month-day, for example 2026-08-01.")
+    if not FIRST_DAY <= text <= LAST_DAY:
+        raise BedChargeError("Give the day the rate starts, between 2000 and 2100.")
+    return text
+
+
+def schedule_rate(db, clinic, user_id, wid, text, effective_from):
+    """Give a ward a daily rate that starts on a day. The same day again changes that rate. Charges already made never change."""
+    cid = clinic["id"]
+    _begin(db)
+    _ward(db, clinic, wid)
+    day = _day(effective_from)
+    try:
+        amount = money.parse_money(text, clinic["currency"], allow_zero=True)
+    except ValueError as exc:
+        raise BedChargeError(str(exc))
+    row = db.execute("SELECT id FROM ward_rate_changes WHERE ward_id = ? AND effective_from = ?", (wid, day)).fetchone()
+    if row:
+        db.execute("UPDATE ward_rate_changes SET daily_rate_p = ?, created_by = ? WHERE id = ?", (amount, user_id, row["id"]))
+        change_id, outcome = row["id"], "changed"
+    else:
+        change_id, outcome = db.execute("INSERT INTO ward_rate_changes(clinic_id, ward_id, effective_from, daily_rate_p, created_by) VALUES (?,?,?,?,?)",
+                                        (cid, wid, day, amount, user_id)).lastrowid, "new"
+    audit.log(db, cid, user_id, "ward.rate_change", "ward", wid, outcome)
+    return change_id
+
+
+def remove_rate_change(db, clinic, user_id, change_id):
+    cid = clinic["id"]
+    _begin(db)
+    row = db.execute("SELECT id, ward_id FROM ward_rate_changes WHERE id = ? AND clinic_id = ?",
+                     (change_id if isinstance(change_id, int) else -1, cid)).fetchone()
+    if not row:
+        raise BedChargeError("That rate was not found.")
+    db.execute("DELETE FROM ward_rate_changes WHERE id = ?", (row["id"],))
+    audit.log(db, cid, user_id, "ward.rate_change_remove", "ward", row["ward_id"])
 
 
 def bed_days(started_at, ended_at):
@@ -87,7 +159,7 @@ def charge(db, clinic, user_id, stay_id):
         raise BedChargeError("That bed stay was not found.")
     if not stay["ended_at"]:
         raise BedChargeError("The person is still in the bed. Charge the stay once they have left it.")
-    daily = rate(db, cid, stay["ward_id"])
+    daily = rate_on(db, cid, stay["ward_id"], stay["ended_at"][:10])
     if not daily:
         raise BedChargeError("This ward has no daily rate. Ask a manager to set one first.")
     if _live(db, cid, stay["id"]):
@@ -126,9 +198,8 @@ def unbilled(db, clinic, patient_id):
     """The person's finished stays with no live charge, oldest first. amount_p is None when the ward has no rate to charge by."""
     cid = clinic["id"]
     rows = db.execute(
-        """SELECT s.id AS stay_id, s.started_at, s.ended_at, b.label AS bed, w.id AS ward_id, w.name AS ward, r.daily_rate_p
+        """SELECT s.id AS stay_id, s.started_at, s.ended_at, b.label AS bed, w.id AS ward_id, w.name AS ward
            FROM bed_stays s JOIN visits v ON v.id = s.visit_id JOIN beds b ON b.id = s.bed_id JOIN wards w ON w.id = b.ward_id
-           LEFT JOIN ward_rates r ON r.ward_id = w.id
            WHERE s.clinic_id = ? AND v.patient_id = ? AND s.ended_at IS NOT NULL AND NOT EXISTS (
              SELECT 1 FROM bed_stay_charges c JOIN procedures p ON p.id = c.procedure_id
              WHERE c.bed_stay_id = s.id AND p.status = 'done')
@@ -136,7 +207,7 @@ def unbilled(db, clinic, patient_id):
     out = []
     for r in rows:
         days = bed_days(r["started_at"], r["ended_at"])
-        daily = r["daily_rate_p"] or None
+        daily = rate_on(db, cid, r["ward_id"], r["ended_at"][:10]) or None
         out.append({"stay_id": r["stay_id"], "ward_id": r["ward_id"], "ward": r["ward"], "bed": r["bed"], "started_at": r["started_at"],
                     "ended_at": r["ended_at"], "days": days, "rate_p": daily, "amount_p": days * daily if daily else None})
     return out

@@ -3856,3 +3856,17 @@ CREATE TABLE IF NOT EXISTS tariff_prices (
   UNIQUE (code_id, effective_from)
 );
 CREATE INDEX IF NOT EXISTS idx_tariff_prices_code ON tariff_prices(clinic_id, code_id, effective_from);
+
+-- 0.132 bed charges: a ward's daily rate from a given day. No row means the ward's own rate (ward_rates).
+CREATE TABLE IF NOT EXISTS ward_rate_changes (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  ward_id INTEGER NOT NULL REFERENCES wards(id),
+  effective_from TEXT NOT NULL,
+  daily_rate_p INTEGER NOT NULL CHECK (daily_rate_p >= 0),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (ward_id, effective_from)
+);
+CREATE INDEX IF NOT EXISTS idx_ward_rate_changes_ward ON ward_rate_changes(clinic_id, ward_id, effective_from);
+
