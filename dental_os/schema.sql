@@ -3622,3 +3622,51 @@ CREATE TABLE IF NOT EXISTS surgery_waiting (
 CREATE INDEX IF NOT EXISTS idx_surgery_waiting_clinic ON surgery_waiting(clinic_id, status, priority);
 CREATE INDEX IF NOT EXISTS idx_surgery_waiting_patient ON surgery_waiting(clinic_id, patient_id);
 CREATE INDEX IF NOT EXISTS idx_surgery_waiting_case ON surgery_waiting(case_id);
+
+-- 0.115: antenatal care. One pregnancy per row, with its expected date of delivery (from the first day of the last period, plus 280 days, or from a
+-- scan), and one row per antenatal contact with its readings. A wrong contact is struck out and kept.
+CREATE TABLE IF NOT EXISTS pregnancies (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  lmp TEXT,
+  edd TEXT NOT NULL,
+  edd_source TEXT NOT NULL CHECK (edd_source IN ('lmp','scan')),
+  gravida INTEGER NOT NULL CHECK (gravida BETWEEN 1 AND 30),
+  para INTEGER NOT NULL CHECK (para BETWEEN 0 AND 29 AND para < gravida),
+  risk_note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'ongoing' CHECK (status IN ('ongoing','ended')),
+  outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','live_birth','stillbirth','miscarriage','termination','ectopic','other')),
+  ended_on TEXT,
+  booked_on TEXT NOT NULL,
+  booked_by INTEGER REFERENCES users(id),
+  ended_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((edd_source = 'lmp' AND lmp IS NOT NULL) OR edd_source = 'scan'),
+  CHECK ((status = 'ongoing' AND outcome = '' AND ended_on IS NULL) OR (status = 'ended' AND outcome != '' AND ended_on IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_pregnancies_patient ON pregnancies(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_pregnancies_clinic ON pregnancies(clinic_id, status, edd);
+CREATE TABLE IF NOT EXISTS anc_contacts (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  pregnancy_id INTEGER NOT NULL REFERENCES pregnancies(id),
+  seen_on TEXT NOT NULL,
+  gestation_days INTEGER NOT NULL CHECK (gestation_days BETWEEN 0 AND 315),
+  systolic INTEGER NOT NULL CHECK (systolic BETWEEN 50 AND 260),
+  diastolic INTEGER NOT NULL CHECK (diastolic BETWEEN 30 AND 180 AND diastolic < systolic),
+  weight_tenths INTEGER CHECK (weight_tenths IS NULL OR weight_tenths BETWEEN 300 AND 2500),
+  fundal_cm INTEGER CHECK (fundal_cm IS NULL OR fundal_cm BETWEEN 10 AND 50),
+  fetal_heart INTEGER CHECK (fetal_heart IS NULL OR fetal_heart BETWEEN 60 AND 220),
+  urine_protein TEXT NOT NULL DEFAULT '' CHECK (urine_protein IN ('','negative','trace','plus1','plus2','plus3')),
+  note TEXT NOT NULL DEFAULT '',
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_anc_contacts_patient ON anc_contacts(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_anc_contacts_pregnancy ON anc_contacts(clinic_id, pregnancy_id, seen_on);
