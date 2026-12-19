@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required
 from .db import get_db
 from .safeurl import local_path
-from .services import maternity as M, patients as P, postnatal as PN
+from .services import maternity as M, newborn as NB, patients as P, postnatal as PN
 
 bp = Blueprint("maternity", __name__)
 
@@ -188,3 +188,43 @@ def postnatal_strike(kid):
         abort(404)
     return _do(lambda: PN.strike(get_db(), g.clinic, g.user, kid, request.form.get("reason")), "The contact is struck out.",
                url_for("maternity.patient", pid=row["patient_id"]))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- newborn checks (0.120)
+def _nb_words():
+    return {"nb_feeding": NB.FEEDING, "nb_jaundice": NB.JAUNDICE, "nb_cord": NB.CORD, "nb_signs": NB.SIGNS, "strike_reasons": M.STRIKE_REASONS}
+
+
+@bp.get("/antenatal/newborn")
+@clinical_required
+def newborn_board():
+    return render_template("newborn_board.html", b=NB.board(get_db(), g.clinic), **_nb_words())
+
+
+@bp.get("/antenatal/newborn/<int:pid>")
+@clinical_required
+def newborn(pid):
+    p = _patient(pid)
+    return render_template("newborn_patient.html", p=p, n=NB.for_baby(get_db(), g.clinic, pid), born=M.birth_of(get_db(), g.clinic["id"], pid), **_nb_words())
+
+
+@bp.post("/antenatal/newborn/<int:pid>/check")
+@clinical_required
+def newborn_check(pid):
+    _patient(pid)
+    f = request.form
+    return _do(lambda: NB.record(get_db(), g.clinic, g.user, pid, seen_on=(f.get("seen_on") or "").strip() or None, weight_g=_whole(f.get("weight")),
+                                 temp=(f.get("temp") or "").strip(), resp_rate=_whole(f.get("resp_rate")), feeding=f.get("feeding") or "",
+                                 jaundice=f.get("jaundice") or "", cord=f.get("cord") or "", convulsions=f.get("convulsions") == "1",
+                                 lethargy=f.get("lethargy") == "1", chest_indrawing=f.get("indrawing") == "1", note=f.get("note")),
+               "The newborn check is recorded.", url_for("maternity.newborn", pid=pid))
+
+
+@bp.post("/antenatal/newborn/check/<int:kid>/strike")
+@clinical_required
+def newborn_strike(kid):
+    row = get_db().execute("SELECT patient_id FROM newborn_checks WHERE id = ? AND clinic_id = ?", (kid, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return _do(lambda: NB.strike(get_db(), g.clinic, g.user, kid, request.form.get("reason")), "The check is struck out.",
+               url_for("maternity.newborn", pid=row["patient_id"]))

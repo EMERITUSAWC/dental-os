@@ -3765,3 +3765,29 @@ CREATE TABLE IF NOT EXISTS postnatal_contacts (
 );
 CREATE INDEX IF NOT EXISTS idx_postnatal_patient ON postnatal_contacts(clinic_id, patient_id);
 CREATE INDEX IF NOT EXISTS idx_postnatal_delivery ON postnatal_contacts(clinic_id, delivery_id, seen_on);
+
+-- 0.120: newborn checks. Checks of a baby in its first 28 days, with the signs of severe illness in young infants used in WHO guidance.
+CREATE TABLE IF NOT EXISTS newborn_checks (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  seen_on TEXT NOT NULL,
+  day_of_life INTEGER NOT NULL CHECK (day_of_life BETWEEN 0 AND 28),
+  weight_g INTEGER CHECK (weight_g IS NULL OR weight_g BETWEEN 300 AND 7000),
+  temp_tenths INTEGER CHECK (temp_tenths IS NULL OR temp_tenths BETWEEN 340 AND 430),
+  resp_rate INTEGER CHECK (resp_rate IS NULL OR resp_rate BETWEEN 10 AND 150),
+  feeding TEXT NOT NULL CHECK (feeding IN ('well','difficult','not_feeding')),
+  jaundice TEXT NOT NULL DEFAULT '' CHECK (jaundice IN ('','none','face','body')),
+  cord TEXT NOT NULL DEFAULT '' CHECK (cord IN ('','clean','red')),
+  convulsions INTEGER NOT NULL DEFAULT 0 CHECK (convulsions IN (0,1)),
+  lethargy INTEGER NOT NULL DEFAULT 0 CHECK (lethargy IN (0,1)),
+  chest_indrawing INTEGER NOT NULL DEFAULT 0 CHECK (chest_indrawing IN (0,1)),
+  note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_newborn_checks_patient ON newborn_checks(clinic_id, patient_id, seen_on);

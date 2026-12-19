@@ -1,0 +1,52 @@
+"""French for version 0.120: newborn checks."""
+
+STAFF77 = {
+    "%(g)s g (%(p)s%%) from birth": '%(g)s g (%(p)s %%) depuis la naissance',
+    '%(n)s not checked yet': '%(n)s pas encore contrôlé(s)',
+    '%(n)s with signs at the latest check': '%(n)s avec des signes au dernier contrôle',
+    "A check is marked for urgent review when any of the seven signs of severe illness in young infants used in WHO guidance is present. The mark is a prompt; what to do is the clinician's decision.":
+        'Un contrôle est signalé pour un examen urgent lorsqu’un des sept signes de maladie grave du jeune nourrisson utilisés dans les recommandations de l’OMS est présent. Le signalement est un rappel ; la conduite à tenir relève du clinicien.',
+    'Below the face': 'Au-dessous du visage',
+    'Breathing 60 a minute or more': 'Respiration à 60 par minute ou plus',
+    'Breathing rate (a minute)': 'Fréquence respiratoire (par minute)',
+    'Clean and dry': 'Propre et sec',
+    'Convulsions': 'Convulsions',
+    'Cord': 'Cordon',
+    'Day %(n)s of life.': 'Jour %(n)s de vie.',
+    'Difficulty feeding': 'Difficulté à s’alimenter',
+    'Every baby born here in the last 28 days with a record of its own, the most recent first, with the latest check.':
+        'Tous les bébés nés ici dans les 28 derniers jours ayant leur propre dossier, le plus récent d’abord, avec le dernier contrôle.',
+    'Face and eyes only': 'Visage et yeux seulement',
+    'Feeding': 'Alimentation',
+    'Feeding well': 'S’alimente bien',
+    'Jaundice': 'Ictère',
+    'Moves only when stimulated': 'Ne bouge que s’il est stimulé',
+    'Newborn checks': 'Contrôles du nouveau-né',
+    'No baby born here in the last 28 days has a record of its own.': 'Aucun bébé né ici dans les 28 derniers jours n’a son propre dossier.',
+    'No newborn checks have been recorded.': 'Aucun contrôle du nouveau-né n’a été enregistré.',
+    'Not checked yet': 'Pas encore contrôlé',
+    'Not looked at': 'Non examiné',
+    'Record a newborn check': 'Enregistrer un contrôle du nouveau-né',
+    'Red or with pus': 'Rouge ou avec du pus',
+    'Severe chest indrawing': 'Tirage sous-costal marqué',
+    'Signs': 'Signes',
+    'Temperature 37.5 or more': 'Température de 37,5 ou plus',
+    'Temperature below 35.5': 'Température inférieure à 35,5',
+    'newborn checks': 'contrôles du nouveau-né',
+}
+
+MESSAGES77 = {
+    'Give the breathing rate as a whole number from 10 to 150 a minute.': 'Indiquez la fréquence respiratoire en nombre entier de 10 à 150 par minute.',
+    'Give the weight as a whole number of grams from 300 to 7000.': 'Indiquez le poids en grammes, un nombre entier de 300 à 7000.',
+    "Give this baby's date of birth on the record first.": 'Indiquez d’abord la date de naissance de ce bébé dans le dossier.',
+    'Newborn checks are for the first 28 days of life.': 'Les contrôles du nouveau-né concernent les 28 premiers jours de vie.',
+    'Pick how the baby is feeding, from the list.': 'Choisissez l’alimentation du bébé dans la liste.',
+    'Pick the jaundice, from the list.': 'Choisissez l’ictère dans la liste.',
+    'Pick the state of the cord, from the list.': 'Choisissez l’état du cordon dans la liste.',
+    'Say yes or no for each sign.': 'Répondez oui ou non pour chaque signe.',
+    'That check has just changed. Look at it again.': 'Ce contrôle vient de changer. Consultez-le à nouveau.',
+    'That check is already struck out.': 'Ce contrôle est déjà barré.',
+    'That check was not found.': 'Ce contrôle est introuvable.',
+    'The check is struck out.': 'Le contrôle est barré.',
+    'The newborn check is recorded.': 'Le contrôle du nouveau-né est enregistré.',
+}

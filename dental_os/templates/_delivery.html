@@ -8,7 +8,7 @@
     <td>{{ _(birth_outcomes[b.outcome]) }}{% if b.resuscitated %}<br><span class="small">{{ _("Needed help to breathe") }}</span>{% endif %}</td>
     <td>{{ b.weight_g }}{% if b.weight_g < 2500 %} <span class="pill warn">{{ _("Low birth weight") }}</span>{% endif %}</td>
     <td>{% if b.apgar1 is not none %}{{ b.apgar1 }}, {{ b.apgar5 }}{% if b.apgar5 < 7 %} <span class="pill bad">{{ _("Below 7 at 5 minutes") }}</span>{% endif %}{% else %}-{% endif %}</td>
-    <td>{% if b.baby_patient_id %}<a href="{{ url_for('views.patient_view', pid=b.baby_patient_id) }}">{{ _("Open the record") }}</a>
+    <td>{% if b.baby_patient_id %}<a href="{{ url_for('views.patient_view', pid=b.baby_patient_id) }}">{{ _("Open the record") }}</a> <a href="{{ url_for('maternity.newborn', pid=b.baby_patient_id) }}">{{ _("Newborn checks") }}</a>
       {% elif b.outcome == 'live' %}<form method="post" action="{{ url_for('maternity.baby_record', bid=b.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
         <input name="first_name" maxlength="60" placeholder="{{ _('First name') }}" aria-label="{{ _('First name') }}" style="width:8em">
         <input name="last_name" maxlength="60" placeholder="{{ _('Last name') }}" aria-label="{{ _('Last name') }}" style="width:8em">

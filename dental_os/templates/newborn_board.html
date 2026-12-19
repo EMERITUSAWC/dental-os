@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Newborn checks") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Newborn checks") }}</h1>
+<p class="muted small">{{ _("Every baby born here in the last 28 days with a record of its own, the most recent first, with the latest check.") }}
+  <a href="{{ url_for('maternity.board') }}">{{ _("Antenatal care") }}</a> <a href="{{ url_for('maternity.postnatal_board') }}">{{ _("Postnatal care") }}</a></p>
+<div class="row"><span class="badge">{{ _("%(n)s with signs at the latest check", n=b.danger) }}</span> <span class="badge">{{ _("%(n)s not checked yet", n=b.unchecked) }}</span></div>
+{% if b.rows %}<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Baby") }}</th><th>{{ _("Date of birth") }}</th><th>{{ _("Latest check") }}</th><th>{{ _("Signs") }}</th></tr>
+  {% for r in b.rows %}<tr><td><a href="{{ url_for('maternity.newborn', pid=r.patient_id) }}">{{ r.name }}</a></td><td class="nw">{{ r.born }}<br><span class="small">{{ _("day %(n)s", n=r.day) }}</span></td>
+    <td>{% if r.latest %}{{ r.latest.seen_on }}{% if r.latest.weight_g %}, {{ r.latest.weight_g }} g{% endif %}{% else %}<span class="pill warn">{{ _("Not checked yet") }}</span>{% endif %}</td>
+    <td>{% if r.latest %}{% for s in r.latest.signs %}<span class="pill bad">{{ _(nb_signs[s]) }}</span> {% else %}-{% endfor %}{% else %}-{% endif %}</td></tr>{% endfor %}
+</table></div></section>
+{% else %}<p class="muted">{{ _("No baby born here in the last 28 days has a record of its own.") }}</p>{% endif %}
+{% endblock %}

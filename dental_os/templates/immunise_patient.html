@@ -6,7 +6,8 @@
 {{ tabs(p, 'immunise') }}
 {% set back = url_for('immunise.patient', pid=p.id) %}
 {% if born %}<p class="small">{{ _("Born here on %(d)s at %(w)s weeks, %(g)s g.", d=born.delivered_at, w=born.gestation.text, g=born.weight_g) }}
-  {{ _("Mother") }}: <a href="{{ url_for('maternity.patient', pid=born.mother_id) }}">{{ born.mother_first }} {{ born.mother_last }}</a></p>{% endif %}
+  {{ _("Mother") }}: <a href="{{ url_for('maternity.patient', pid=born.mother_id) }}">{{ born.mother_first }} {{ born.mother_last }}</a>
+  <a href="{{ url_for('maternity.newborn', pid=p.id) }}">{{ _("Newborn checks") }}</a></p>{% endif %}
 {% if not c.rows %}<p class="muted">{{ _("The clinic has no immunisation schedule yet.") }}{% if user.role == 'manager' %} <a href="{{ url_for('immunise.schedule') }}">{{ _("Set up the schedule") }}</a>{% endif %}</p>
 {% else %}
 {% if not c.born %}<p class="muted">{{ _("This record has no date of birth, so no dose has a due date.") }}</p>{% endif %}
