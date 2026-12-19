@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_patient_nav.html" import tabs with context %}
 {% from "_theatre_actions.html" import actions with context %}
+{% from "_waiting_actions.html" import waiting_actions, due with context %}
 {% block title %}{{ _("Theatre") }}{% endblock %}
 {% block body %}
 <h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("theatre") }}</h1>
@@ -25,6 +26,22 @@
 {% else %}<p class="muted">{{ _("No theatre is set up yet.") }}</p>{% endif %}
 </section>
 {% set back = url_for('theatre.patient', pid=p.id) %}
+<section class="card"><h2>{{ _("Waiting list for surgery") }}</h2>
+  <form method="post" action="{{ url_for('theatre.waiting_add', pid=p.id) }}" class="card">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="tw-proc">{{ _("Procedure") }}</label><input id="tw-proc" name="procedure" maxlength="120" required>
+    <label for="tw-prio">{{ _("Priority") }}</label>
+    <select id="tw-prio" name="priority" required>{% for k, label in wait_priorities.items() %}<option value="{{ k }}"{{ ' selected' if k == 'p3' }}>{{ _(label) }}</option>{% endfor %}</select>
+    <label for="tw-surgeon">{{ _("Surgeon") }}</label>
+    <select id="tw-surgeon" name="surgeon_id"><option value="">{{ _("Not chosen yet") }}</option>{% for pr in providers %}<option value="{{ pr.id }}">{{ pr.name }}</option>{% endfor %}</select>
+    <label for="tw-note">{{ _("Note") }}</label><input id="tw-note" name="note" maxlength="300">
+    <p><button class="primary" type="submit">{{ _("Put on the waiting list") }}</button> <a href="{{ url_for('theatre.waiting_list') }}">{{ _("The whole waiting list") }}</a></p></form>
+  {% if waiting %}<div class="tbl-wrap"><table><tr><th>{{ _("Procedure") }}</th><th>{{ _("Priority") }}</th><th>{{ _("Waited") }}</th><th>{{ _("Target") }}</th><th>{{ _("Actions") }}</th></tr>
+    {% for w in waiting %}<tr {% if w.status != 'waiting' %}class="muted"{% endif %}><td>{{ w.procedure_name }}{% if w.note %}<br><span class="muted small">{{ w.note }}</span>{% endif %}</td>
+      <td>{{ _(wait_priorities[w.priority]) }}</td><td class="nw">{{ _("%(n)s days", n=w.days_waited) }}</td>
+      <td class="nw">{% if w.status == 'waiting' %}{{ due(w) }}{% else %}-{% endif %}</td><td>{{ waiting_actions(w, back, theatres, providers) }}</td></tr>{% endfor %}
+  </table></div>{% endif %}
+</section>
 <section class="card"><h2>{{ _("Theatre cases") }}</h2>
 {% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Planned") }}</th><th>{{ _("Theatre") }}</th><th>{{ _("Procedure") }}</th><th>{{ _("Team") }}</th><th>{{ _("Status") }}</th><th>{{ _("Actions") }}</th></tr>
   {% for c in rows %}<tr><td class="nw">{{ c.planned_start }}<br><span class="muted small">{{ _("%(n)s min", n=c.planned_minutes) }}</span></td>

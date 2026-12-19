@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_waiting_actions.html" import waiting_actions, due with context %}
+{% block title %}{{ _("Waiting list for surgery") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Waiting list for surgery") }}</h1>
+<p class="muted small">{{ _("Everyone waiting for an operation, soonest target first. The priorities follow the surgical prioritisation guide of the Federation of Surgical Specialty Associations: the target counts from the day the priority was set. Who goes first is the clinicians' decision.") }}
+  <a href="{{ url_for('theatre.day') }}">{{ _("Theatre day list") }}</a></p>
+<p>{{ _("%(n)s waiting, %(o)s past their target.", n=w.waiting, o=w.over) }}
+  {% for k, label in wait_priorities.items() %}<span class="pill">{{ k|upper }}: {{ w.counts[k] }}</span> {% endfor %}</p>
+<form method="get" action="{{ url_for('theatre.waiting_list') }}" class="row inline-form">
+  <label for="tw-prio">{{ _("Priority") }}</label>
+  <select id="tw-prio" name="priority"><option value="">{{ _("All") }}</option>{% for k, label in wait_priorities.items() %}<option value="{{ k }}"{{ ' selected' if prio == k }}>{{ _(label) }}</option>{% endfor %}</select>
+  <button type="submit">{{ _("Show") }}</button></form>
+{% set back = url_for('theatre.waiting_list') %}
+{% if w.rows %}<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Procedure") }}</th><th>{{ _("Priority") }}</th><th>{{ _("Waited") }}</th><th>{{ _("Target") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for r in w.rows %}<tr><td><a href="{{ url_for('theatre.patient', pid=r.patient_id) }}">{{ r.first_name }} {{ r.last_name }}</a>{% if r.surgeon %}<br><span class="muted small">{{ r.surgeon }}</span>{% endif %}</td>
+    <td>{{ r.procedure_name }}{% if r.note %}<br><span class="muted small">{{ r.note }}</span>{% endif %}</td>
+    <td>{{ _(wait_priorities[r.priority]) }}</td><td class="nw">{{ _("%(n)s days", n=r.days_waited) }}<br><span class="muted small">{{ _("since") }} {{ r.listed_on }}</span></td>
+    <td class="nw">{{ due(r) }}</td><td>{{ waiting_actions(r, back, theatres, providers) }}</td></tr>{% endfor %}
+</table></div></section>
+{% else %}<p class="muted">{{ _("Nobody is waiting.") }}</p>{% endif %}
+{% endblock %}

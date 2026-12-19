@@ -3593,3 +3593,32 @@ CREATE TABLE IF NOT EXISTS dispense_batches (
   UNIQUE (dispense_id, batch_move_id)
 );
 CREATE INDEX IF NOT EXISTS idx_dispense_batches_batch ON dispense_batches(clinic_id, batch_move_id);
+
+-- 0.114: the waiting list for surgery. One row is one person waiting for one procedure, with a priority (FSSA clinical guide: P1a within 24
+-- hours, P1b within 72 hours, P2 within a month, P3 within three months, P4 can wait longer), until a theatre case is booked or the entry is removed.
+CREATE TABLE IF NOT EXISTS surgery_waiting (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  procedure_name TEXT NOT NULL CHECK (length(procedure_name) BETWEEN 1 AND 120),
+  priority TEXT NOT NULL CHECK (priority IN ('p1a','p1b','p2','p3','p4')),
+  priority_set_on TEXT NOT NULL,
+  surgeon_provider_id INTEGER REFERENCES providers(id),
+  note TEXT NOT NULL DEFAULT '',
+  listed_on TEXT NOT NULL,
+  listed_by INTEGER REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','booked','removed')),
+  case_id INTEGER REFERENCES theatre_cases(id),
+  booked_at TEXT,
+  removed_reason TEXT NOT NULL DEFAULT '' CHECK (removed_reason IN ('','done','no_longer_needed','declined','elsewhere','died','other')),
+  removed_at TEXT,
+  removed_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (priority_set_on >= listed_on),
+  CHECK ((status = 'waiting' AND case_id IS NULL AND booked_at IS NULL AND removed_reason = '' AND removed_at IS NULL)
+      OR (status = 'booked' AND case_id IS NOT NULL AND booked_at IS NOT NULL AND removed_reason = '' AND removed_at IS NULL)
+      OR (status = 'removed' AND case_id IS NULL AND removed_reason != '' AND removed_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_surgery_waiting_clinic ON surgery_waiting(clinic_id, status, priority);
+CREATE INDEX IF NOT EXISTS idx_surgery_waiting_patient ON surgery_waiting(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_surgery_waiting_case ON surgery_waiting(case_id);

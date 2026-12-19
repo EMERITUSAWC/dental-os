@@ -1,0 +1,19 @@
+{% macro waiting_actions(w, back, theatres, providers) %}
+{% if w.status == 'waiting' %}
+<form method="post" action="{{ url_for('theatre.waiting_book', eid=w.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <select name="theatre_id" aria-label="{{ _('Theatre') }}" required>{% for t in theatres %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select>
+  <input type="datetime-local" name="start" required aria-label="{{ _('Planned start') }}">
+  <input name="minutes" value="60" inputmode="numeric" required aria-label="{{ _('Planned length in minutes') }}" style="width:5em">
+  <select name="surgeon_id" aria-label="{{ _('Surgeon') }}">{% if w.surgeon_provider_id %}<option value="">{{ w.surgeon }}</option>{% endif %}{% for pr in providers %}{% if pr.id != w.surgeon_provider_id %}<option value="{{ pr.id }}">{{ pr.name }}</option>{% endif %}{% endfor %}</select>
+  <select name="anaesthetist_id" aria-label="{{ _('Anaesthetist') }}"><option value="">{{ _("None") }}</option>{% for pr in providers %}<option value="{{ pr.id }}">{{ pr.name }}</option>{% endfor %}</select>
+  <button class="primary" type="submit">{{ _("Book from the list") }}</button></form>
+<form method="post" action="{{ url_for('theatre.waiting_priority', eid=w.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <select name="priority" aria-label="{{ _('Priority') }}">{% for k, label in wait_priorities.items() %}<option value="{{ k }}"{{ ' selected' if w.priority == k }}>{{ _(label) }}</option>{% endfor %}</select>
+  <button type="submit">{{ _("Change the priority") }}</button></form>
+<form method="post" action="{{ url_for('theatre.waiting_remove', eid=w.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <select name="reason" aria-label="{{ _('Why the person is taken off the list') }}">{% for k, label in remove_reasons.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+  <button type="submit">{{ _("Take off the list") }}</button></form>
+{% elif w.status == 'booked' %}{{ _("Booked") }} <span class="muted small">{{ w.booked_at }}</span>
+{% else %}{{ _("Taken off the list") }}: {{ _(remove_reasons[w.removed_reason]) }} <span class="muted small">{{ w.removed_at }}</span>{% endif %}
+{% endmacro %}
+{% macro due(w) %}{% if w.due_on %}{% if w.days_over %}<span class="badge">{{ _("%(n)s days past the target", n=w.days_over) }}</span><br>{% endif %}<span class="small">{{ _("Target") }} {{ w.due_on }}</span>{% else %}<span class="muted small">{{ _("No target") }}</span>{% endif %}{% endmacro %}

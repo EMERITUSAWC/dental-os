@@ -360,6 +360,8 @@ def cancel(db, clinic, user, case_id, reason_code, now=None):
     if n != 1:
         raise TheatreError("That case has just changed. Look at it again.")
     audit.log(db, cid, user["id"], "theatre.cancel", "theatre_case", case_id, reason_code)
+    from . import surgerylist                                          # 0.114: a person booked from the waiting list goes back on it
+    surgerylist.case_cancelled(db, cid, case_id)
 
 
 # ----------------------------------------------------------------------------------------------------------------------------- lists and figures
