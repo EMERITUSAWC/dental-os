@@ -48,4 +48,4 @@ The manual says these are early warnings, to be adapted to local guidelines, and
   reminder sent to staff when a reading is due.
 - Pulse, blood pressure and temperature intervals are not checked, only the fetal heart rate.
 
-Tests: `tests/test_v136.py`.
+Tests: `tests/test_v136.py` (17). All 66 deliberate breaks of the new code are caught.

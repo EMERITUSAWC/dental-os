@@ -184,6 +184,10 @@ class Progress(Svc):
         self.assertEqual(LB.progress([{"cervix_cm": 10, "taken_at": at(0)}], LB.parse_dt(at(9)))["alert"], False)
         self.assertEqual(LB.progress([{"cervix_cm": 4, "taken_at": at(0)}], LB.parse_dt(at(9)))["alert"], False)
         self.assertEqual(LB.progress([{"cervix_cm": None, "taken_at": at(0)}], LB.parse_dt(at(9)))["cervix"], None)
+        rows = [{"cervix_cm": c, "taken_at": t} for c, t in ((5, at(0)), (None, at(1)), (5, at(2)))]
+        self.assertEqual(LB.progress(rows, LB.parse_dt(at(6)))["since"], at(0))                 # a set without the cervix changes nothing
+        rows = [{"cervix_cm": c, "taken_at": t} for c, t in ((6, at(0)), (5, at(1)))]
+        self.assertEqual(LB.progress(rows, LB.parse_dt(at(6)))["since"], at(1))                 # a lower reading starts again from it
 
     def test_a_struck_reading_does_not_count(self):
         g, lid = self.labour(active=at(0))
@@ -195,7 +199,7 @@ class Progress(Svc):
         self.assertTrue(self.view(now=mins(-210))["open"]["progress"]["alert"])         # 6.5 hours at 5 cm
 
     def test_second_stage(self):
-        for para, limit in ((0, 180), (2, 120)):
+        for para, limit in ((0, 180), (1, 120), (2, 120)):
             self.conn.execute("DELETE FROM labour_observations")
             self.conn.execute("DELETE FROM labour_records")
             self.conn.execute("DELETE FROM pregnancies")
