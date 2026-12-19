@@ -387,7 +387,7 @@ def create_app(test_config=None):
             abort(404)
         return app.response_class(text, mimetype="text/plain")
 
-    from . import auth, views, clinical, record, commercial, finance, comms, public, api, ops, privacy, wahook, diaryviews, care, practice, payonline, voiceviews, sterilviews, ediviews, nhsviews, orthoviews, statementviews, reportviews, teamviews, mailviews, smsviews, formviews, implantviews, payviews, govviews, cpdviews, feeviews, mergeviews, reactviews, moneyviews, aftercareviews, kitviews, autocodeviews, closedviews, migrateviews, backupviews, ghclaimviews, platformviews, pilotviews, xrayaiviews, chairviews, rxviews, fhirapi, hl7api, assistantviews, complianceviews, hqviews, huddleviews, visitviews, wardviews, pharmacyviews, labtestviews, imagingorderviews, emergencyviews, theatreviews, nursingviews, hospitalbillviews, specialtyviews, problemviews, wardmedviews, dischargeviews, maternityviews, immuniseviews
+    from . import auth, views, clinical, record, commercial, finance, comms, public, api, ops, privacy, wahook, diaryviews, care, practice, payonline, voiceviews, sterilviews, ediviews, nhsviews, orthoviews, statementviews, reportviews, teamviews, mailviews, smsviews, formviews, implantviews, payviews, govviews, cpdviews, feeviews, mergeviews, reactviews, moneyviews, aftercareviews, kitviews, autocodeviews, closedviews, migrateviews, backupviews, ghclaimviews, platformviews, pilotviews, xrayaiviews, chairviews, rxviews, fhirapi, hl7api, assistantviews, complianceviews, hqviews, huddleviews, visitviews, wardviews, pharmacyviews, labtestviews, imagingorderviews, emergencyviews, theatreviews, nursingviews, hospitalbillviews, specialtyviews, problemviews, wardmedviews, dischargeviews, maternityviews, immuniseviews, tbviews
     app.register_blueprint(auth.bp)
     app.register_blueprint(views.bp)
     app.register_blueprint(clinical.bp)
@@ -460,6 +460,7 @@ def create_app(test_config=None):
     app.register_blueprint(wardmedviews.bp)
     app.register_blueprint(dischargeviews.bp)
     app.register_blueprint(maternityviews.bp)
+    app.register_blueprint(tbviews.bp)
     app.register_blueprint(immuniseviews.bp)
     app.register_blueprint(hospitalbillviews.bp)
     app.register_blueprint(specialtyviews.bp)

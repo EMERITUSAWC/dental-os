@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ _("TB treatment register") }}{% endblock %}
+{% block body %}
+<h1>{{ _("TB treatment register") }}</h1>
+<p class="muted small">{{ _("Everyone with a TB case that has no outcome yet, the longest on treatment first. Register a case from the person's TB tab.") }}
+  <a href="{{ url_for('tb.report') }}">{{ _("TB cohort report") }}</a></p>
+{% if b.rows %}<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Treatment started") }}</th><th>{{ _("Months on treatment") }}</th><th>{{ _("Site") }}</th><th>{{ _("Confirmed by a test") }}</th><th>{{ _("Latest test") }}</th></tr>
+  {% for r in b.rows %}<tr><td><a href="{{ url_for('tb.patient', pid=r.patient_id) }}">{{ r.name }}</a></td><td class="nw">{{ r.started_on }}</td><td>{{ r.months }}</td>
+    <td>{{ _(sites[r.site]) }}</td><td>{{ _("Yes") if r.confirmed else _("No") }}</td>
+    <td class="small">{% if r.latest %}{{ r.latest.tested_on }}: {{ _(tests[r.latest.kind]) }}, {{ _(results[r.latest.result]) }}{% else %}-{% endif %}</td></tr>{% endfor %}
+</table></div></section>
+{% else %}<p class="muted">{{ _("No TB case is open.") }}</p>{% endif %}
+{% endblock %}

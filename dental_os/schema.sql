@@ -3857,3 +3857,48 @@ CREATE TABLE IF NOT EXISTS cwc_visits (
   CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_cwc_visits_patient ON cwc_visits(clinic_id, patient_id, seen_on);
+
+-- 0.126: the TB treatment register. One case per course of treatment, with how it is classified (site, whether a test confirmed it, history of
+-- treatment before, HIV status), the bacteriological tests during it, and one outcome from the WHO list. One open case per person at a time.
+CREATE TABLE IF NOT EXISTS tb_cases (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  registered_on TEXT NOT NULL,
+  started_on TEXT NOT NULL,
+  site TEXT NOT NULL CHECK (site IN ('pulmonary','extrapulmonary')),
+  confirmed INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0,1)),
+  history TEXT NOT NULL CHECK (history IN ('new','relapse','after_failure','after_lost','other_previous')),
+  hiv TEXT NOT NULL DEFAULT 'unknown' CHECK (hiv IN ('positive','negative','unknown')),
+  note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+  outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','cured','completed','failed','died','lost','not_evaluated')),
+  outcome_on TEXT,
+  outcome_by INTEGER REFERENCES users(id),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((outcome = '' AND outcome_on IS NULL) OR (outcome != '' AND outcome_on IS NOT NULL)),
+  CHECK (outcome != 'cured' OR (confirmed = 1 AND site = 'pulmonary')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_tb_cases_patient ON tb_cases(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_tb_cases_registered ON tb_cases(clinic_id, registered_on);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_tb_cases_open ON tb_cases(clinic_id, patient_id) WHERE outcome = '' AND void_reason = '';
+
+CREATE TABLE IF NOT EXISTS tb_tests (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES tb_cases(id),
+  tested_on TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('microscopy','molecular','culture','lf_lam')),
+  result TEXT NOT NULL CHECK (result IN ('positive','negative')),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_tb_tests_case ON tb_tests(clinic_id, case_id, tested_on);

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("TB") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("TB treatment") }}</h1>
+{{ tabs(p, 'tb') }}
+<p class="muted small">{{ _("Definitions follow WHO: a case is confirmed by a positive microscopy, molecular test or culture (or urine LF-LAM for a person living with HIV). Cured needs pulmonary TB confirmed by a test, a negative test after treatment started and no positive test after it. Lost to follow-up means treatment stopped for at least 2 months in a row.") }}</p>
+{% if not t.open %}<section class="card"><h2>{{ _("Register a TB case") }}</h2>
+  <form method="post" action="{{ url_for('tb.register', pid=p.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="tb-start">{{ _("Treatment started") }}</label><input id="tb-start" type="date" name="started_on" required>
+    <label for="tb-reg">{{ _("Registered (leave empty for today)") }}</label><input id="tb-reg" type="date" name="registered_on">
+    <label for="tb-site">{{ _("Site") }}</label><select id="tb-site" name="site">{% for k, label in sites.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <label><input type="checkbox" name="confirmed" value="1"> {{ _("Confirmed by a test") }}</label>
+    <label for="tb-hist">{{ _("TB treatment before") }}</label><select id="tb-hist" name="history">{% for k, label in history.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <label for="tb-hiv">{{ _("HIV status") }}</label><select id="tb-hiv" name="hiv">{% for k, label in hiv.items() %}<option value="{{ k }}" {% if k == 'unknown' %}selected{% endif %}>{{ _(label) }}</option>{% endfor %}</select>
+    <label for="tb-note">{{ _("Note") }}</label><textarea id="tb-note" name="note" rows="2" maxlength="300"></textarea>
+    <p><button class="primary" type="submit">{{ _("Register the case") }}</button></p></form></section>{% endif %}
+{% for c in t.cases %}<section class="card {% if c.void_reason %}muted{% endif %}"><h2>{{ _("TB case") }}: {{ _("Treatment started") }} {{ c.started_on }}</h2>
+  <p>{{ _(sites[c.site]) }}; {{ _("confirmed by a test") if c.confirmed else _("not confirmed by a test") }}; {{ _(history[c.history]) }}; {{ _(hiv[c.hiv]) }}.
+    {% if c.months is not none and not c.void_reason %}{{ _("Months on treatment") }}: {{ c.months }}.{% endif %}</p>
+  {% if c.note %}<p class="small">{{ c.note }}</p>{% endif %}
+  {% if c.void_reason %}<p class="small">{{ _("Struck out") }}: {{ _(strike_reasons[c.void_reason]) }}</p>
+  {% else %}
+  <p>{{ _("Outcome") }}: {% if c.outcome %}<strong>{{ _(outcomes[c.outcome]) }}</strong> ({{ c.outcome_on }})
+      {% if user.role in ('dentist', 'manager') %}<form method="post" action="{{ url_for('tb.reopen', case_id=c.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Take the outcome off") }}</button></form>{% endif %}
+    {% else %}{{ _("No outcome yet") }}{% if c.meets_cured %} <span class="pill ok">{{ _("Meets the definition of cured") }}</span>{% endif %}{% endif %}</p>
+  {% endif %}
+  <div class="tbl-wrap"><table><tr><th>{{ _("Date") }}</th><th>{{ _("Test") }}</th><th>{{ _("Result") }}</th><th>{{ _("Actions") }}</th></tr>
+    {% for x in c.tests %}<tr {% if x.void_reason %}class="muted"{% endif %}><td class="nw">{{ x.tested_on }}</td><td>{{ _(tests[x.kind]) }}</td><td>{{ _(results[x.result]) }}</td>
+      <td class="small">{% if x.void_reason %}{{ _("Struck out") }}: {{ _(strike_reasons[x.void_reason]) }}{% elif not c.outcome and not c.void_reason %}
+        <form method="post" action="{{ url_for('tb.strike_test', test_id=x.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for kk, label in strike_reasons.items() %}<option value="{{ kk }}">{{ _(label) }}</option>{% endfor %}</select>
+        <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">{{ _("No tests are recorded.") }}</td></tr>{% endfor %}
+  </table></div>
+  {% if not c.outcome and not c.void_reason %}
+  <form method="post" action="{{ url_for('tb.test', case_id=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="date" name="tested_on" aria-label="{{ _('Date (leave empty for today)') }}">
+    <select name="kind" aria-label="{{ _('Test') }}">{% for k, label in tests.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <select name="result" aria-label="{{ _('Result') }}">{% for k, label in results.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Record the test") }}</button></form>
+  <form method="post" action="{{ url_for('tb.outcome', case_id=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="date" name="outcome_on" aria-label="{{ _('Date (leave empty for today)') }}">
+    <select name="outcome" aria-label="{{ _('Outcome') }}">{% for k, label in outcomes.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Record the outcome") }}</button></form>
+  {% endif %}
+  {% if not c.void_reason %}<form method="post" action="{{ url_for('tb.strike', case_id=c.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for kk, label in strike_reasons.items() %}<option value="{{ kk }}">{{ _(label) }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Strike out the case") }}</button></form>{% endif %}
+</section>{% else %}<p class="muted">{{ _("No TB cases are recorded.") }}</p>{% endfor %}
+{% endblock %}
