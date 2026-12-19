@@ -69,6 +69,8 @@ def ensure_column(conn, table, column, ddl):
 
 # New columns on tables that already existed in an earlier version: (table, column, definition).
 COLUMN_UPGRADES = [
+    ("vaccine_doses", "stock_item_id", "INTEGER"),                       # 0.124: the stock item a dose is given from
+    ("immunisations", "stock_move_id", "INTEGER"),                       # 0.124: the stock move that took the dose
     ("births", "baby_patient_id", "INTEGER"),                             # 0.118: the record made for a baby born alive
     ("lab_tests", "register_reading", "TEXT NOT NULL DEFAULT ''"),        # 0.110: a lab test that counts as an HbA1c reading on the registers
     ("visits", "discharge_letter_id", "INTEGER"),                          # 0.109: the discharge summary of a bed stay

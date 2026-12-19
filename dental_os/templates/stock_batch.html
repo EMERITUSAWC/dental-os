@@ -17,4 +17,9 @@
 </table></div>
 {% else %}<p class="muted">{{ _("Nobody has been handed medicine from this batch.") }}</p>{% endif %}
 </section>
+{% if given %}<section class="card"><h2>{{ _("Vaccines and family planning given from it") }}</h2>
+<div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("What") }}</th><th>{{ _("How many") }}</th><th>{{ _("When") }}</th><th>{{ _("Status") }}</th></tr>
+  {% for r in given %}<tr {% if r.void_reason %}class="muted"{% endif %}><td><a href="{{ url_for('views.patient_view', pid=r.patient_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td>
+    <td>{{ r.what if r.kind == 'immunisation' else _(fp_methods[r.what]) }}</td><td>{{ r.qty }}</td><td class="nw">{{ r.day }}</td><td>{{ _("Struck out") if r.void_reason else _("Given") }}</td></tr>{% endfor %}
+</table></div></section>{% endif %}
 {% endblock %}

@@ -253,7 +253,15 @@ def _fp_words():
 @bp.get("/family-planning")
 @clinical_required
 def fp_board():
-    return render_template("fp_board.html", d=FP.defaulters(get_db(), g.clinic), **_fp_words())
+    items = get_db().execute("SELECT id, name FROM stock_items WHERE clinic_id = ? AND active = 1 ORDER BY lower(name), id", (g.clinic["id"],)).fetchall()
+    return render_template("fp_board.html", d=FP.defaulters(get_db(), g.clinic), links=FP.method_items(get_db(), g.clinic["id"]), items=items, **_fp_words())
+
+
+@bp.post("/family-planning/stock")
+@clinical_required
+def fp_stock():
+    return _do(lambda: FP.link_stock(get_db(), g.clinic, g.user, request.form.get("method") or "", _whole(request.form.get("item_id"))),
+               "The stock link is saved.", url_for("maternity.fp_board"))
 
 
 @bp.get("/family-planning/patient/<int:pid>")
@@ -282,5 +290,6 @@ def fp_strike(vid):
     row = get_db().execute("SELECT patient_id FROM fp_visits WHERE id = ? AND clinic_id = ?", (vid, g.clinic["id"])).fetchone()
     if not row:
         abort(404)
-    return _do(lambda: FP.strike(get_db(), g.clinic, g.user, vid, request.form.get("reason")), "The visit is struck out.",
+    return _do(lambda: FP.strike(get_db(), g.clinic, g.user, vid, request.form.get("reason"), put_back=request.form.get("put_back") == "1"),
+               "The visit is struck out.",
                url_for("maternity.fp_patient", pid=row["patient_id"]))

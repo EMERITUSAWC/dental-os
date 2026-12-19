@@ -87,14 +87,15 @@ def strike(iid):
     row = get_db().execute("SELECT patient_id FROM immunisations WHERE id = ? AND clinic_id = ?", (iid, g.clinic["id"])).fetchone()
     if not row:
         abort(404)
-    return _do(lambda: I.strike(get_db(), g.clinic, g.user, iid, request.form.get("reason")), "The record is struck out.",
+    return _do(lambda: I.strike(get_db(), g.clinic, g.user, iid, request.form.get("reason"), put_back=request.form.get("put_back") == "1"),
+               "The record is struck out.",
                local_path(request.form.get("back")) or url_for("immunise.patient", pid=row["patient_id"]))
 
 
 @bp.get("/immunisations/schedule")
 @manager_required
 def schedule():
-    return render_template("immunise_schedule.html", doses=I.doses(get_db(), g.clinic["id"]), age_text=I.age_text, check=None)
+    return render_template("immunise_schedule.html", doses=I.doses(get_db(), g.clinic["id"]), age_text=I.age_text, check=None, items=_items())
 
 
 @bp.post("/immunisations/schedule/save")
@@ -104,6 +105,17 @@ def save():
     did = _whole(f.get("dose_id"))
     return _do(lambda: I.save_dose(get_db(), g.clinic, g.user, did, f.get("vaccine"), f.get("dose_label"), _age(f),
                                    active=bool(f.get("active")) if did else True),
+               "The schedule is saved.", url_for("immunise.schedule"))
+
+
+def _items():
+    return get_db().execute("SELECT id, name, unit FROM stock_items WHERE clinic_id = ? AND active = 1 ORDER BY lower(name), id", (g.clinic["id"],)).fetchall()
+
+
+@bp.post("/immunisations/schedule/<int:did>/stock")
+@manager_required
+def stock_link(did):
+    return _do(lambda: I.link_stock(get_db(), g.clinic, g.user, did, _whole(request.form.get("item_id"))),
                "The schedule is saved.", url_for("immunise.schedule"))
 
 
@@ -123,4 +135,4 @@ def import_schedule():
         db.rollback()
         flash(str(exc), "error")
         return redirect(url_for("immunise.schedule"))
-    return render_template("immunise_schedule.html", doses=I.doses(db, g.clinic["id"]), age_text=I.age_text, check=check)
+    return render_template("immunise_schedule.html", doses=I.doses(db, g.clinic["id"]), age_text=I.age_text, check=check, items=_items())

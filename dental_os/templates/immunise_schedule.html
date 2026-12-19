@@ -25,7 +25,11 @@
   <input name="vaccine" value="{{ d.vaccine }}" maxlength="60" required aria-label="{{ _('Vaccine') }}">
   <input name="dose_label" value="{{ d.dose_label }}" maxlength="30" required aria-label="{{ _('Dose') }}" style="width:8em">
   <input name="age" value="{{ d.due_age_days }}" inputmode="numeric" required aria-label="{{ _('Age') }}" style="width:5em"><input type="hidden" name="unit" value="days"><span class="small">{{ _("days") }} ({{ age_text(d.due_age_days) }})</span>
-  <label><input type="checkbox" name="active" value="1"{{ ' checked' if d.active }}> {{ _("In use") }}</label> <button type="submit">{{ _("Save") }}</button></form>{% endfor %}
+  <label><input type="checkbox" name="active" value="1"{{ ' checked' if d.active }}> {{ _("In use") }}</label> <button type="submit">{{ _("Save") }}</button></form>
+  <form method="post" action="{{ url_for('immunise.stock_link', did=d.id) }}" class="row inline-form small"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="sl-{{ d.id }}">{{ _("Taken from stock item") }}</label>
+    <select id="sl-{{ d.id }}" name="item_id"><option value="">{{ _("Not taken from stock") }}</option>{% for it in items %}<option value="{{ it.id }}"{{ ' selected' if d.stock_item_id == it.id }}>{{ it.name }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Save") }}</button></form>{% endfor %}
 {% else %}<p class="muted">{{ _("The clinic has no immunisation schedule yet.") }}</p>{% endif %}
 </section>
 {% endblock %}

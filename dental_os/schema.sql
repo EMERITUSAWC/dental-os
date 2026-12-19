@@ -3816,3 +3816,21 @@ CREATE TABLE IF NOT EXISTS fp_visits (
   CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_fp_visits_patient ON fp_visits(clinic_id, patient_id, seen_on);
+
+-- 0.124: supplies from stock. A family planning method can be linked to the stock item it is given from; a supply given at a visit is taken
+-- from stock (soonest expiry first, never expired or recalled), and each move is kept against the visit so a struck-out visit can put it back.
+CREATE TABLE IF NOT EXISTS fp_method_items (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  method TEXT NOT NULL,
+  stock_item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  UNIQUE (clinic_id, method)
+);
+CREATE TABLE IF NOT EXISTS fp_visit_moves (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  visit_id INTEGER NOT NULL REFERENCES fp_visits(id),
+  move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  UNIQUE (move_id)
+);
+CREATE INDEX IF NOT EXISTS idx_fp_visit_moves_visit ON fp_visit_moves(clinic_id, visit_id);
