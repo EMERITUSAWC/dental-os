@@ -42,4 +42,4 @@ nowhere to review them.
 - Stillbirth reviews are not part of the record copy (the stillbirth belongs to the mother's delivery record).
 - No link between a stillbirth review and a later death record for a twin; each is reviewed on its own.
 
-Tests: `tests/test_v139.py` (9).
+Tests: `tests/test_v139.py` (9). All 55 deliberate breaks of the new code are caught (four only after tests were added: a struck newborn review done again, an unknown delay, a live birth and an adult death kept off the list).
