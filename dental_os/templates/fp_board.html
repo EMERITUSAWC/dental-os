@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Family planning") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Family planning") }}</h1>
+<p class="muted small">{{ _("Everyone whose return date has passed with no family planning visit since, the longest overdue first. The method mix is on the Mother and child summary.") }}
+  <a href="{{ url_for('maternity.summary') }}">{{ _("Mother and child summary") }}</a></p>
+{% if d.rows %}<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Method") }}</th><th>{{ _("Come back by") }}</th><th>{{ _("Days late") }}</th></tr>
+  {% for r in d.rows %}<tr><td><a href="{{ url_for('maternity.fp_patient', pid=r.patient_id) }}">{{ r.name }}</a></td><td>{{ _(methods[r.method]) }}</td><td class="nw">{{ r.return_on }}</td><td>{{ r.days_late }}</td></tr>{% endfor %}
+</table></div></section>
+{% else %}<p class="muted">{{ _("Nobody is late for a family planning visit.") }}</p>{% endif %}
+{% endblock %}

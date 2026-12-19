@@ -3791,3 +3791,28 @@ CREATE TABLE IF NOT EXISTS newborn_checks (
   CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_newborn_checks_patient ON newborn_checks(clinic_id, patient_id, seen_on);
+
+-- 0.123: family planning. Each visit records the client type, the method chosen, continued or stopped, any supply given and the return date.
+CREATE TABLE IF NOT EXISTS fp_visits (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  seen_on TEXT NOT NULL,
+  client_type TEXT NOT NULL CHECK (client_type IN ('new','continuing','restart')),
+  method TEXT NOT NULL CHECK (method IN ('pill_combined','pill_progestogen','injectable','implant','patch','vaginal_ring','iud_copper','iud_hormonal',
+                                         'condom_male','condom_female','emergency','lam','fertility_awareness','withdrawal','sterilisation_female',
+                                         'vasectomy')),
+  stopped INTEGER NOT NULL DEFAULT 0 CHECK (stopped IN (0,1)),
+  stop_reason TEXT NOT NULL DEFAULT '' CHECK (stop_reason IN ('','side_effects','wants_pregnancy','pregnant','switching','other')),
+  quantity INTEGER CHECK (quantity IS NULL OR quantity BETWEEN 1 AND 1000),
+  return_on TEXT,
+  note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((stopped = 1 AND stop_reason != '' AND quantity IS NULL AND return_on IS NULL) OR (stopped = 0 AND stop_reason = '')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_fp_visits_patient ON fp_visits(clinic_id, patient_id, seen_on);

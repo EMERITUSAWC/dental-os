@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required
 from .db import get_db
 from .safeurl import local_path
-from .services import maternity as M, mchreport as MCH, newborn as NB, patients as P, postnatal as PN
+from .services import familyplanning as FP, maternity as M, mchreport as MCH, newborn as NB, patients as P, postnatal as PN
 
 bp = Blueprint("maternity", __name__)
 
@@ -242,4 +242,45 @@ def summary():
         data = MCH.report(get_db(), g.clinic, start, end)
     except M.MaternityError as exc:
         flash(str(exc), "error")
-    return render_template("maternity_summary.html", r=data, start=start, end=end)
+    return render_template("maternity_summary.html", r=data, start=start, end=end, methods=FP.METHODS)
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- family planning (0.123)
+def _fp_words():
+    return {"client_types": FP.CLIENT_TYPES, "methods": FP.METHODS, "stop_reasons": FP.STOP_REASONS, "strike_reasons": M.STRIKE_REASONS}
+
+
+@bp.get("/family-planning")
+@clinical_required
+def fp_board():
+    return render_template("fp_board.html", d=FP.defaulters(get_db(), g.clinic), **_fp_words())
+
+
+@bp.get("/family-planning/patient/<int:pid>")
+@clinical_required
+def fp_patient(pid):
+    p = _patient(pid)
+    return render_template("fp_patient.html", p=p, f=FP.for_patient(get_db(), g.clinic, pid), **_fp_words())
+
+
+@bp.post("/family-planning/patient/<int:pid>/visit")
+@clinical_required
+def fp_visit(pid):
+    _patient(pid)
+    f = request.form
+    stopped = f.get("stopped") == "1"
+    return _do(lambda: FP.record(get_db(), g.clinic, g.user, pid, f.get("client_type") or "", f.get("method") or "",
+                                 seen_on=(f.get("seen_on") or "").strip() or None, quantity=_whole(f.get("quantity")),
+                                 return_on=(f.get("return_on") or "").strip() or None, stopped=stopped,
+                                 stop_reason=(f.get("stop_reason") or "") if stopped else "", note=f.get("note")),
+               "The family planning visit is recorded.", url_for("maternity.fp_patient", pid=pid))
+
+
+@bp.post("/family-planning/visit/<int:vid>/strike")
+@clinical_required
+def fp_strike(vid):
+    row = get_db().execute("SELECT patient_id FROM fp_visits WHERE id = ? AND clinic_id = ?", (vid, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return _do(lambda: FP.strike(get_db(), g.clinic, g.user, vid, request.form.get("reason")), "The visit is struck out.",
+               url_for("maternity.fp_patient", pid=row["patient_id"]))
