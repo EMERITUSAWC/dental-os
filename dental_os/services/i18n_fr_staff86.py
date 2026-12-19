@@ -1,0 +1,55 @@
+"""French for version 0.129: the malaria test-and-treat register."""
+
+STAFF86 = {
+    "Counts for the dates. Positivity is positive tests as a share of tests done. The checks follow WHO: test every suspected case before treatment, an ACT for uncomplicated malaria, and an injection of artesunate (or artemether) or a referral for severe malaria. They are for the clinic's own quality review.":
+        'Les chiffres pour ces dates. La positivité est la part des tests positifs parmi les tests faits. Les contrôles suivent l’OMS : tester chaque cas suspect avant traitement, une CTA pour le paludisme simple, et une injection d’artésunate (ou d’artéméther) ou une orientation pour le paludisme grave. Ils servent à la revue de qualité de la clinique.',
+    'How severe (not for a negative test)': 'Gravité (pas pour un test négatif)',
+    'Malaria': 'Paludisme',
+    'Malaria cases': 'Cas de paludisme',
+    'Malaria report': 'Rapport paludisme',
+    'Malaria test and treat': 'Paludisme : tester et traiter',
+    'No malaria cases are recorded.': 'Aucun cas de paludisme n’est enregistré.',
+    'No malaria cases in the last 7 days.': 'Aucun cas de paludisme ces 7 derniers jours.',
+    'Positive, pregnant': 'Positifs, enceintes',
+    'Positive, under 5': 'Positifs, moins de 5 ans',
+    'RDT': 'TDR',
+    'Record a suspected malaria case': 'Enregistrer un cas suspect de paludisme',
+    'Record the case': 'Enregistrer le cas',
+    'Suspected cases': 'Cas suspects',
+    "Suspected malaria cases of the last 7 days, newest first. Record a case from the person's Malaria tab.":
+        'Les cas suspects de paludisme des 7 derniers jours, les plus récents d’abord. Enregistrez un cas depuis l’onglet Paludisme de la personne.',
+    'Tested': 'Testés',
+    'malaria': 'paludisme',
+    'positivity': 'positivité',
+    'pregnant': 'enceinte',
+    'referred': 'orienté',
+}
+
+MESSAGES86 = {
+    'A malaria case is already recorded for this person on that day.': 'Un cas de paludisme est déjà enregistré pour cette personne ce jour-là.',
+    'A negative test has no severity.': 'Un test négatif n’a pas de gravité.',
+    'ACT (artemisinin-based combination)': 'CTA (combinaison à base d’artémisinine)',
+    'Another antimalarial': 'Un autre antipaludique',
+    'Antimalarial after a negative test': 'Antipaludique après un test négatif',
+    'Antimalarial without a test': 'Antipaludique sans test',
+    'Artemether injection': 'Injection d’artéméther',
+    'Artesunate injection': 'Injection d’artésunate',
+    'Both records have a malaria case on the same day. Strike out the wrong one first, then merge.':
+        'Les deux dossiers ont un cas de paludisme le même jour. Barrez d’abord le mauvais, puis fusionnez.',
+    'Confirmed uncomplicated case without an ACT': 'Cas simple confirmé sans CTA',
+    'Give a result for a test, and Not tested when there was no test.': 'Donnez un résultat pour un test, et Non testé quand il n’y a pas eu de test.',
+    'No antimalarial': 'Aucun antipaludique',
+    'No test': 'Aucun test',
+    'Pick the result, from the list.': 'Choisissez le résultat dans la liste.',
+    'Pick the test, from the list.': 'Choisissez le test dans la liste.',
+    'Pick the treatment, from the list.': 'Choisissez le traitement dans la liste.',
+    'Pick whether it is uncomplicated or severe.': 'Indiquez s’il est simple ou grave.',
+    'Rapid diagnostic test (RDT)': 'Test de diagnostic rapide (TDR)',
+    'Rectal artesunate before referral': 'Artésunate rectal avant orientation',
+    'Say yes or no for pregnancy.': 'Répondez oui ou non pour la grossesse.',
+    'Say yes or no for the referral.': 'Répondez oui ou non pour l’orientation.',
+    'Severe case without an injection or a referral': 'Cas grave sans injection ni orientation',
+    'The case is struck out.': 'Le cas est barré.',
+    'The malaria case is recorded.': 'Le cas de paludisme est enregistré.',
+    'Uncomplicated': 'Simple',
+}

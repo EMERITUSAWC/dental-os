@@ -3946,3 +3946,31 @@ CREATE TABLE IF NOT EXISTS tb_contacts (
   CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_tb_contacts_case ON tb_contacts(clinic_id, case_id);
+
+-- 0.129: the malaria test-and-treat register. One row per suspected case seen on a day: the test (RDT, microscopy or none), the result, how
+-- severe, the treatment and whether the person was referred. One standing case per person per day.
+CREATE TABLE IF NOT EXISTS malaria_cases (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  seen_on TEXT NOT NULL,
+  age_years INTEGER CHECK (age_years IS NULL OR age_years BETWEEN 0 AND 130),
+  pregnant INTEGER NOT NULL DEFAULT 0 CHECK (pregnant IN (0,1)),
+  test TEXT NOT NULL CHECK (test IN ('rdt','microscopy','none')),
+  result TEXT NOT NULL CHECK (result IN ('positive','negative','not_done')),
+  severity TEXT NOT NULL DEFAULT '' CHECK (severity IN ('','uncomplicated','severe')),
+  treatment TEXT NOT NULL CHECK (treatment IN ('act','artesunate_injection','artemether_injection','rectal_artesunate','other_antimalarial','none')),
+  referred INTEGER NOT NULL DEFAULT 0 CHECK (referred IN (0,1)),
+  note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((test = 'none') = (result = 'not_done')),
+  CHECK ((result = 'negative') = (severity = '')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_malaria_cases_seen ON malaria_cases(clinic_id, seen_on);
+CREATE INDEX IF NOT EXISTS idx_malaria_cases_patient ON malaria_cases(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_malaria_cases_day ON malaria_cases(clinic_id, patient_id, seen_on) WHERE void_reason = '';

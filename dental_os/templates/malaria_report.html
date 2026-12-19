@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Malaria report") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Malaria report") }}</h1>
+<p class="muted small">{{ _("Counts for the dates. Positivity is positive tests as a share of tests done. The checks follow WHO: test every suspected case before treatment, an ACT for uncomplicated malaria, and an injection of artesunate (or artemether) or a referral for severe malaria. They are for the clinic's own quality review.") }}</p>
+<form method="get" class="row"><label for="ml-a">{{ _("From") }}</label><input id="ml-a" type="date" name="start" value="{{ start }}">
+  <label for="ml-b">{{ _("To") }}</label><input id="ml-b" type="date" name="end" value="{{ end }}"> <button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<section class="card"><div class="tbl-wrap"><table>
+  <tr><th>{{ _("Suspected cases") }}</th><td>{{ r.suspected }}</td></tr>
+  <tr><th>{{ _("Tested") }}</th><td>{{ r.tested }}{% if r.tested_pct is not none %} ({{ r.tested_pct }}%){% endif %}: {{ _("RDT") }} {{ r.rdt }}, {{ _("Microscopy") }} {{ r.microscopy }}</td></tr>
+  <tr><th>{{ _("Positive") }}</th><td>{{ r.positive }}{% if r.positivity_pct is not none %} ({{ _("positivity") }} {{ r.positivity_pct }}%){% endif %}</td></tr>
+  <tr><th>{{ _("Positive, under 5") }}</th><td>{{ r.positive_under_5 }}</td></tr>
+  <tr><th>{{ _("Positive, pregnant") }}</th><td>{{ r.positive_pregnant }}</td></tr>
+  <tr><th>{{ _("Severe") }}</th><td>{{ r.severe }}</td></tr>
+  <tr><th>{{ _("Referred") }}</th><td>{{ r.referred }}</td></tr>
+  {% for k, label in marks.items() %}<tr><th>{{ _(label) }}</th><td>{% if r.marks[k] %}<span class="pill warn">{{ r.marks[k] }}</span>{% else %}0{% endif %}</td></tr>{% endfor %}
+</table></div></section>{% endif %}
+{% endblock %}

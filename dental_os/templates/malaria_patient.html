@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Malaria") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("malaria") }}</h1>
+{{ tabs(p, 'malaria') }}
+<section class="card"><h2>{{ _("Record a suspected malaria case") }}</h2>
+  <form method="post" action="{{ url_for('malaria.case', pid=p.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="ml-on">{{ _("Date (leave empty for today)") }}</label><input id="ml-on" type="date" name="seen_on">
+    <label for="ml-test">{{ _("Test") }}</label><select id="ml-test" name="test">{% for k, label in tests.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <label for="ml-res">{{ _("Result") }}</label><select id="ml-res" name="result">{% for k, label in results.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <label for="ml-sev">{{ _("How severe (not for a negative test)") }}</label><select id="ml-sev" name="severity"><option value="">-</option>{% for k, label in severity.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <label for="ml-tr">{{ _("Treatment") }}</label><select id="ml-tr" name="treatment">{% for k, label in treatments.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <label><input type="checkbox" name="referred" value="1"> {{ _("Referred") }}</label>
+    <label><input type="checkbox" name="pregnant" value="1"> {{ _("Pregnant") }}</label>
+    <label for="ml-note">{{ _("Note") }}</label><textarea id="ml-note" name="note" rows="2" maxlength="300"></textarea>
+    <p><button class="primary" type="submit">{{ _("Record the case") }}</button></p></form></section>
+<section class="card"><h2>{{ _("Malaria cases") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Date") }}</th><th>{{ _("Test") }}</th><th>{{ _("Result") }}</th><th>{{ _("Treatment") }}</th><th>{{ _("Check") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for r in rows %}<tr {% if r.void_reason %}class="muted"{% endif %}><td class="nw">{{ r.seen_on }}</td><td>{{ _(tests[r.test]) }}</td>
+    <td>{{ _(results[r.result]) }}{% if r.severity %}, {{ _(severity[r.severity]) }}{% endif %}{% if r.pregnant %}; {{ _("pregnant") }}{% endif %}</td>
+    <td>{{ _(treatments[r.treatment]) }}{% if r.referred %}; {{ _("referred") }}{% endif %}<div class="small">{{ r.note }}</div></td>
+    <td>{% for m in r.marks %}<span class="pill warn">{{ _(marks[m]) }}</span> {% else %}-{% endfor %}</td>
+    <td class="small">{% if r.void_reason %}{{ _("Struck out") }}: {{ _(strike_reasons[r.void_reason]) }}
+      {% else %}<form method="post" action="{{ url_for('malaria.strike', case_id=r.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for kk, label in strike_reasons.items() %}<option value="{{ kk }}">{{ _(label) }}</option>{% endfor %}</select>
+        <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("No malaria cases are recorded.") }}</p>{% endif %}</section>
+{% endblock %}

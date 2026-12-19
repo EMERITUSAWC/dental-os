@@ -143,6 +143,9 @@ def merge(db, clinic, user_id, keep_id, dup_id, confirm):
     if db.execute("""SELECT 1 FROM tb_cases a JOIN tb_cases b ON b.clinic_id = a.clinic_id WHERE a.clinic_id = ? AND a.patient_id = ? AND b.patient_id = ?
                      AND a.outcome = '' AND a.void_reason = '' AND b.outcome = '' AND b.void_reason = ''""", (cid, keep_id, dup_id)).fetchone():
         raise MergeError("Both records have a TB case without an outcome. Close or strike out the wrong one first, then merge.")     # 0.126
+    if db.execute("""SELECT 1 FROM malaria_cases a JOIN malaria_cases b ON b.clinic_id = a.clinic_id AND b.seen_on = a.seen_on WHERE a.clinic_id = ?
+                     AND a.patient_id = ? AND b.patient_id = ? AND a.void_reason = '' AND b.void_reason = ''""", (cid, keep_id, dup_id)).fetchone():
+        raise MergeError("Both records have a malaria case on the same day. Strike out the wrong one first, then merge.")     # 0.129
     moved, left = {}, []
     for t in TABLES:
         where = "patient_id = ? AND clinic_id = ?" if _has_clinic(t) else "patient_id = ?"
