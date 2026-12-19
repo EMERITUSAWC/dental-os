@@ -79,9 +79,12 @@ class Views(Svc):
 
     def test_defaulters(self):
         self.visit("injectable", on=iso(-100), return_on=iso(-9))
-        self.visit("condom_male", pid=2, on=iso(-40), return_on=iso(-1))
+        late = self.visit("condom_male", pid=2, on=iso(-40), return_on=iso(-20))
         d = FP.defaulters(self.conn, self.clinic, now=day())
-        self.assertEqual([(r["patient_id"], r["days_late"]) for r in d["rows"]], [(1, 9), (2, 1)])
+        self.assertEqual([(r["patient_id"], r["days_late"]) for r in d["rows"]], [(2, 20), (1, 9)])      # longest overdue first
+        FP.strike(self.conn, self.clinic, self.user(), late, "wrong_person", now=day())
+        self.assertEqual([r["patient_id"] for r in FP.defaulters(self.conn, self.clinic, now=day())["rows"]], [1])   # a struck-out visit is not late
+        self.visit("condom_male", pid=2, on=iso(-40), return_on=iso(-1))
         self.visit("condom_male", client="continuing", pid=2, on=iso(-1), return_on=iso(0))       # due today is not late
         self.assertEqual([r["patient_id"] for r in FP.defaulters(self.conn, self.clinic, now=day())["rows"]], [1])
         s = self.visit("injectable", client="continuing", stopped=True, stop_reason="switching")
@@ -108,6 +111,8 @@ class Views(Svc):
         r = MCH.report(self.conn, self.clinic, iso(-30), iso(0))
         self.assertEqual(r["fp"], {"injectable": {"new": 1, "clients": 2, "stops": 1}})
         self.assertEqual(MCH.report(self.conn, self.clinic, iso(-40), iso(-40))["fp"], {"implant": {"new": 1, "clients": 1, "stops": 0}})
+        self.visit("implant", client="continuing", stopped=True, stop_reason="side_effects", on=iso(-35))     # a stop alone still shows
+        self.assertEqual(MCH.report(self.conn, self.clinic, iso(-35), iso(-35))["fp"], {"implant": {"new": 0, "clients": 0, "stops": 1}})
 
 
 class DatabasePrivacy(Svc):
