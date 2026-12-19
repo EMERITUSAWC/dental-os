@@ -241,9 +241,49 @@ def due_list(db, clinic, max_age_days=5 * 365, now=None):
         if not born:
             continue
         given = {r[0] for r in db.execute("SELECT dose_id FROM immunisations WHERE clinic_id = ? AND patient_id = ? AND void_reason = ''", (cid, p["id"]))}
-        due = [(today - (born + timedelta(days=d["due_age_days"]))).days for d in sched
+        due = [((today - (born + timedelta(days=d["due_age_days"]))).days, d["id"]) for d in sched
                if d["id"] not in given and born + timedelta(days=d["due_age_days"]) <= today]
         if due:
-            out.append({"patient_id": p["id"], "name": f"{p['first_name']} {p['last_name']}", "dob": born.isoformat(), "due": len(due), "longest": max(due)})
+            longest = max(due, key=lambda x: (x[0], -x[1]))
+            out.append({"patient_id": p["id"], "name": f"{p['first_name']} {p['last_name']}", "dob": born.isoformat(), "due": len(due),
+                        "longest": longest[0], "first_dose_id": longest[1]})
     out.sort(key=lambda r: (-r["longest"], r["name"], r["patient_id"]))
     return {"rows": out, "today": today.isoformat()}
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- reminders (0.121)
+def _key(pid, dose_id):
+    return f"imm:{pid}:{dose_id}"
+
+
+def queue_reminders(db, clinic, user, max_age_days=5 * 365, now=None):
+    """Put an "immunisation due" message on the send list for everyone on the due list whose record agrees to care messages. The message names
+    the person and the clinic, never a vaccine. One message per person for the longest-due dose; when that dose is recorded, the message is
+    dropped from the list and the next run can queue one for the next dose. Returns how many were queued, left out for no consent, and already
+    on the list."""
+    from . import outbox
+    cid, today = clinic["id"], _today(clinic, now)
+    if user["role"] == "front_desk":
+        raise ImmuniseError("Only clinical staff can send immunisation reminders.")
+    out = {"queued": 0, "no_consent": 0, "already": 0}
+    for row in due_list(db, clinic, max_age_days, now=now)["rows"]:
+        ok = db.execute("SELECT reminders_ok, status FROM patients WHERE id = ? AND clinic_id = ?", (row["patient_id"], cid)).fetchone()
+        if not (ok and ok["reminders_ok"] and ok["status"] == "active"):
+            out["no_consent"] += 1
+            continue
+        if outbox._enqueue(db, cid, row["patient_id"], "immunisation_due", "care", today.isoformat(), _key(row["patient_id"], row["first_dose_id"])):
+            out["queued"] += 1
+        else:
+            out["already"] += 1
+    audit.log(db, cid, user["id"], "immunise.remind", "clinic", cid, f"{out['queued']} queued")
+    return out
+
+
+def still_due(db, clinic, pid, key, now=None):
+    """For the send list: is the dose this queued message was about still in use, due and not recorded for the person?"""
+    parts = (key or "").split(":")
+    if len(parts) != 3 or parts[0] != "imm" or parts[1] != str(pid) or not parts[2].isdigit():
+        return False
+    dose_id = int(parts[2])
+    rows = card(db, clinic, pid, now=now)["rows"]
+    return any(r["id"] == dose_id and r["state"] == "due" for r in rows)

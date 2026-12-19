@@ -45,6 +45,22 @@ def due():
     return render_template("immunise_due.html", d=data, years=years, has_schedule=bool(I.doses(get_db(), g.clinic["id"], active_only=True)))
 
 
+@bp.post("/immunisations/remind")
+@clinical_required
+def remind():
+    db = get_db()
+    years = _whole(request.form.get("years"), 5)
+    try:
+        r = I.queue_reminders(db, g.clinic, g.user, max(years, 0) * 365 or -1)
+        db.commit()
+        flash("Messages added to the send list." if r["queued"] else
+              "Nobody new to message: the rest have not agreed to messages, or already have one waiting.", "ok")
+    except I.ImmuniseError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("immunise.due", years=years if years and years > 0 else None))
+
+
 @bp.get("/immunisations/patient/<int:pid>")
 @clinical_required
 def patient(pid):

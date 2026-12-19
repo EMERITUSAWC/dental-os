@@ -35,6 +35,9 @@ KINDS = {
     "register_review": ("Health review due",
                         "Hello {first_name}, this is {clinic}. It is time for your regular health review. "
                         "Reply to this message and we will find a time that suits you.", ()),
+    "immunisation_due": ("Immunisation due",
+                         "Hello, this is {clinic}. An immunisation is due for {first_name}. "
+                         "Reply to this message and we will find a time that suits you.", ()),
     "birthday": ("Birthday greeting",
                  "Happy birthday {first_name}, from all of us at {clinic}.", ()),
     "portal_link": ("Patient link",
