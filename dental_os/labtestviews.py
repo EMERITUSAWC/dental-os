@@ -188,3 +188,21 @@ def register_reading():
         db.rollback()
         flash(str(exc), "error")
     return redirect(url_for("labtests.setup"))
+
+
+@bp.get("/labtests/patient/<int:pid>/report")
+@clinical_required
+def report(pid):
+    """0.112: the printed lab report, in the person's language, with the checked results between two dates (the last 30 days by default)."""
+    from .services import i18n
+    p = _patient(pid)
+    start, end = request.args.get("start"), request.args.get("end")
+    try:
+        data = LT.report(get_db(), g.clinic, pid, start, end)
+    except LT.LabError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("labtests.patient", pid=pid))
+    g.doc_lang = i18n.patient_lang(p, g.clinic)
+    from datetime import date
+    return render_template("lab_report_print.html", p=p, r=data, flags=LT.FLAGS, specimens=LT.SPECIMENS,
+                           age=LT._age(p["dob"], date.fromisoformat(data["printed_on"])))

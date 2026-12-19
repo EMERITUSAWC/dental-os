@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "_letterhead.html" import letterhead with context %}
+{% block title %}{{ _d("Laboratory report") }}{% endblock %}
+{% block body %}
+<form method="get" action="{{ url_for('labtests.report', pid=p.id) }}" class="row inline-form no-print">
+  <label for="lr-start">{{ _("From") }}</label><input id="lr-start" type="date" name="start" value="{{ r.start }}">
+  <label for="lr-end">{{ _("To") }}</label><input id="lr-end" type="date" name="end" value="{{ r.end }}">
+  <button type="submit">{{ _("Show") }}</button>
+  <button class="primary" type="button" data-print>{{ _("Print") }}</button>
+  <a class="btn" href="{{ url_for('labtests.patient', pid=p.id) }}">{{ _("Back to lab tests") }}</a></form>
+<div class="sheet card printdoc">
+  {{ letterhead() }}
+  <h2>{{ _d("Laboratory report") }}</h2>
+  <table>
+    <tr><th>{{ _d("Patient") }}</th><td>{{ p.first_name }} {{ p.last_name }}</td></tr>
+    <tr><th>{{ _d("Date of birth") }}</th><td>{% if p.dob %}{{ p.dob|date }}{% if age is not none %} ({{ _d("age %(n)s", n=age) }}){% endif %}{% endif %}</td></tr>
+    <tr><th>{{ _d("Results checked") }}</th><td>{{ _d("from %(a)s to %(b)s", a=r.start, b=r.end) }}</td></tr>
+    <tr><th>{{ _d("Printed") }}</th><td>{{ r.printed_on }}</td></tr>
+  </table>
+  {% if r.rows %}<table class="labreport">
+    <tr><th>{{ _d("Test") }}</th><th>{{ _d("Sample") }}</th><th>{{ _d("Result") }}</th><th>{{ _d("Normal range") }}</th><th>{{ _d("Checked") }}</th></tr>
+    {% for o in r.rows %}<tr><td>{{ o.test_name }}</td><td>{{ _d(specimens[o.specimen]) }}{% if o.collected_at %}<br><span class="small">{{ o.collected_at }}</span>{% endif %}</td>
+      <td><strong>{{ o.result_value }}</strong> {{ o.result_unit or '' }}
+        {% if o.flag in ('L', 'H') %} <span class="pill warn">{{ _d(flags[o.flag]) }}</span>{% endif %}
+        {% if o.critical %} <span class="pill bad">{{ _d("Critical") }}</span>{% endif %}
+        {% if o.corrections %}<br><span class="small">{{ _d("This result was corrected after it was first checked.") }}</span>{% endif %}</td>
+      <td class="nw">{% if o.ref_low is not none and o.ref_high is not none %}{{ o.ref_low }} - {{ o.ref_high }}{% elif o.ref_low is not none %}{{ _d("from %(n)s", n=o.ref_low) }}{% elif o.ref_high is not none %}{{ _d("up to %(n)s", n=o.ref_high) }}{% else %}-{% endif %}</td>
+      <td class="small">{{ o.verified_at }}{% if o.verified_name %}<br>{{ o.verified_name }}{% endif %}</td></tr>{% endfor %}
+  </table>
+  {% else %}<p>{{ _d("No results were checked in these dates.") }}</p>{% endif %}
+  {% if r.waiting %}<p class="small">{{ _d("Tests still waiting for a result are not on this report: %(n)s.", n=r.waiting) }}</p>{% endif %}
+  <p class="small">{{ _d("Ask the clinic what these results mean for you.") }}</p>
+</div>
+{% endblock %}
