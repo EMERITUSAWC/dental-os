@@ -25,4 +25,4 @@ stopped it: the death register (0.135) recorded the death, but the messages carr
 - Visits cancelled this way are not restored if the death record is later struck out; they have to be booked again.
 - Family members' own records are not touched.
 
-Tests: `tests/test_v138.py`.
+Tests: `tests/test_v138.py` (10). All 20 deliberate breaks of the new code are caught.

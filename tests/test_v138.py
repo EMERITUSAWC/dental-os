@@ -32,6 +32,15 @@ class Messages(Comms):
         self.assertIsNone(D.died(conn, 1, 2))
         self.assertEqual(D.died(conn, 2, 1), None)                 # another clinic sees no death
 
+    def test_build_alone_queues_nothing(self):
+        self.consent(1)
+        self.appt(days=1, pid=1)
+        conn = self.db()
+        record_death(conn, 1)
+        outbox.build(conn, self.clinic())
+        conn.commit()
+        self.assertEqual(self.queued("reminder"), [])
+
     def test_a_struck_death_stops_nothing(self):
         self.consent(1)
         self.appt(days=1, pid=1)
