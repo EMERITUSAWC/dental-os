@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
-from .services import immunise as I, patients as P
+from .services import immunise as I, maternity as M, patients as P
 
 bp = Blueprint("immunise", __name__)
 
@@ -51,7 +51,7 @@ def patient(pid):
     p = P.get(get_db(), g.clinic["id"], pid)
     if not p:
         abort(404)
-    return render_template("immunise_patient.html", p=p, c=I.card(get_db(), g.clinic, pid), sites=I.SITES, strike_reasons=I.STRIKE_REASONS)
+    return render_template("immunise_patient.html", p=p, c=I.card(get_db(), g.clinic, pid), born=M.birth_of(get_db(), g.clinic["id"], pid), sites=I.SITES, strike_reasons=I.STRIKE_REASONS)
 
 
 @bp.post("/immunisations/patient/<int:pid>/give")

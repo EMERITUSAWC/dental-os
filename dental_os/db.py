@@ -69,6 +69,7 @@ def ensure_column(conn, table, column, ddl):
 
 # New columns on tables that already existed in an earlier version: (table, column, definition).
 COLUMN_UPGRADES = [
+    ("births", "baby_patient_id", "INTEGER"),                             # 0.118: the record made for a baby born alive
     ("lab_tests", "register_reading", "TEXT NOT NULL DEFAULT ''"),        # 0.110: a lab test that counts as an HbA1c reading on the registers
     ("visits", "discharge_letter_id", "INTEGER"),                          # 0.109: the discharge summary of a bed stay
     ("stock_moves", "batch_no", "TEXT"),                                  # 0.107: batch numbers, moves from one batch, recalls
@@ -218,6 +219,7 @@ def init_schema(conn):
     conn.execute("CREATE INDEX IF NOT EXISTS idx_messages_provider ON messages(clinic_id, provider_id)")
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_referral_per_slot ON clinic_referrals(session_id, slot_time) "
                  "WHERE status = 'booked' AND session_id IS NOT NULL")          # 0.97: a slot is never given twice
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_record_per_baby ON births(baby_patient_id) WHERE baby_patient_id IS NOT NULL")   # 0.118
     conn.commit()
     lock_logs(conn)
 

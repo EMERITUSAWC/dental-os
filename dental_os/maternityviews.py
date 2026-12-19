@@ -127,6 +127,24 @@ def delivery(pid):
                "The delivery is recorded and the pregnancy is ended.", url_for("maternity.patient", pid=pid))
 
 
+@bp.post("/antenatal/birth/<int:bid>/record")
+@clinical_required
+def baby_record(bid):
+    row = get_db().execute("SELECT patient_id FROM births WHERE id = ? AND clinic_id = ?", (bid, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    db = get_db()
+    try:
+        new = M.register_baby(db, g.clinic, g.user, bid, request.form.get("first_name") or "", request.form.get("last_name") or "")
+        db.commit()
+        flash("The baby's record is made.", "ok")
+        return redirect(url_for("views.patient_view", pid=new))
+    except M.MaternityError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for("maternity.patient", pid=row["patient_id"]))
+
+
 @bp.get("/antenatal/births")
 @clinical_required
 def births():

@@ -436,3 +436,49 @@ def births_report(db, clinic, start, end):
     return {"start": first.isoformat(), "end": last.isoformat(), "deliveries": len(ds), "babies": len(bs), "live": len(live),
             "stillbirths": len(bs) - len(live), "by_mode": by_mode, "caesareans": caes, "caesarean_pct": pct(caes, len(ds)), "pph": pph,
             "pph_pct": pct(pph, len(ds)), "low_weight": low, "low_weight_pct": pct(low, len(bs)), "low_apgar": apgar, "low_apgar_pct": pct(apgar, len(live))}
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- the baby's own record (0.118)
+BABY_GENDER = {"female": "Female", "male": "Male", "unknown": ""}
+
+
+def register_baby(db, clinic, user, birth_id, first_name="", last_name=""):
+    """Make a patient record of its own for a baby born alive here: born on the day of the delivery, with the sex recorded at birth, the mother's
+    phone, address and language, and the mother (or her own family head) as family head. The first name is "Baby" until one is given, and the last
+    name is the mother's unless one is given. One record per baby. Returns the new record's id."""
+    cid = clinic["id"]
+    b = db.execute("SELECT * FROM births WHERE id = ? AND clinic_id = ?", (birth_id, cid)).fetchone() if isinstance(birth_id, int) and not isinstance(birth_id, bool) else None
+    if not b:
+        raise MaternityError("That baby was not found.")
+    if b["outcome"] != "live":
+        raise MaternityError("Only a baby born alive gets a record of its own.")
+    if b["baby_patient_id"]:
+        raise MaternityError("This baby already has a record.")
+    mother = P.get(db, cid, b["patient_id"])
+    if not mother or mother["anonymised_on"]:
+        raise MaternityError("The mother's record has been anonymised.")
+    first = first_name.strip() if isinstance(first_name, str) else ""
+    last = last_name.strip() if isinstance(last_name, str) else ""
+    first, last = first or "Baby", last or mother["last_name"]
+    if len(first) > 60 or len(last) > 60:
+        raise MaternityError("Keep each name to 60 characters or fewer.")
+    d = db.execute("SELECT delivered_at FROM deliveries WHERE id = ? AND clinic_id = ?", (b["delivery_id"], cid)).fetchone()
+    data = {"first_name": first, "last_name": last, "dob": d["delivered_at"][:10], "gender": BABY_GENDER[b["sex"]], "phone": mother["phone"],
+            "email": None, "address": mother["address"], "guarantor_id": mother["guarantor_id"] or mother["id"],
+            "preferred_contact": mother["preferred_contact"], "reminders_ok": 0, "offers_ok": 0, "notes": None,
+            "language": mother["language"] if "language" in mother.keys() else None}
+    pid = P.create(db, cid, user["id"], data, allow_duplicates=True)
+    n = db.execute("UPDATE births SET baby_patient_id = ? WHERE id = ? AND clinic_id = ? AND baby_patient_id IS NULL", (pid, birth_id, cid)).rowcount
+    if n != 1:
+        raise MaternityError("This baby already has a record.")
+    audit.log(db, cid, user["id"], "maternity.baby_record", "birth", birth_id)
+    return pid
+
+
+def birth_of(db, cid, pid):
+    """For a record made for a baby born here: the birth, the delivery time and the mother. None for anyone else."""
+    r = db.execute("""SELECT b.*, d.delivered_at, d.gestation_days, m.id AS mother_id, m.first_name AS mother_first, m.last_name AS mother_last
+                      FROM births b JOIN deliveries d ON d.id = b.delivery_id AND d.clinic_id = b.clinic_id
+                      JOIN patients m ON m.id = b.patient_id AND m.clinic_id = b.clinic_id
+                      WHERE b.clinic_id = ? AND b.baby_patient_id = ?""", (cid, pid)).fetchone()
+    return {**dict(r), "gestation": weeks_days(r["gestation_days"])} if r else None
