@@ -1,7 +1,7 @@
 """v0.133: a tariff list imported with a start day. A payer such as the NHIA publishes a whole new list that begins on a day. Until now an
 import overwrote each group's one price, so visits from before the day were charged the new price when charged late. Now a start day can be
 given with the file: each group already here gets a dated price (0.131) and keeps its own price for earlier days. A group that is new has no
-earlier price, so it takes the price straight away. A payer's price has no start day yet. Groups, codes and prices here are made up."""
+earlier price, so it takes the price straight away. A payer's list with a start day is covered from 0.134. Groups, codes and prices here are made up."""
 import io
 import re
 from unittest import mock
@@ -101,13 +101,6 @@ class Refusals(Svc):
     def test_a_start_day_that_is_not_a_real_day_is_refused_and_stores_nothing(self):
         for bad in ("soon", "2026-13-01", "2026-02-30", "01/08/2026", "20260801", "2026-W31-1", "2026-8-1", "1999-12-31", "2101-01-01"):
             self.assertIn("price starts", self.refused(HB.import_list, self.conn, self.clinic, 1, "n.csv", NEW_LIST.encode(), keep=True, starts_on=bad), bad)
-
-    def test_a_start_day_with_a_payers_list_is_refused_because_a_payer_price_has_no_start_day(self):
-        payer = INS.save_payer(self.conn, self.clinic, 1, None, "Test scheme", "government", True, None, None, None)
-        self.conn.commit()
-        msg = self.refused(HB.import_list, self.conn, self.clinic, 1, "n.csv", NEW_LIST.encode(), keep=True, payer_id=payer, starts_on="2026-08-01")
-        self.assertIn("payer", msg)
-        self.assertEqual(self.count("payer_fees"), 0)
 
     def test_a_row_that_cannot_be_read_makes_no_price_and_is_listed(self):
         text = NEW_LIST + "BAD 1,Bad code,outpatient,10\nIPD-T1,Twice,outpatient,5\nOPD-T2,No price,outpatient,\n"

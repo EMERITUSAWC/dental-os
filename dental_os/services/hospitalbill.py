@@ -21,7 +21,7 @@ import datetime
 import io
 import re
 
-from . import audit, ghclaims, migrate, periodlock, treatment
+from . import audit, ghclaims, insurance, migrate, periodlock, treatment
 from .billing import _begin
 from .money import parse_money
 
@@ -137,6 +137,57 @@ def remove_price(db, clinic, user_id, price_id):
     audit.log(db, cid, user_id, "tariff.price_remove", "procedure_code", row["code_id"])
 
 
+# ------------------------------------------------------------------------------------------------------------ dated payer prices (0.134)
+def payer_price_on(db, cid, payer_id, code_id, day):
+    """What a payer pays for a group on a day: the latest dated price that started on or before it, else the payer's single price.
+    None when the payer has no price for the group on that day (the clinic's own price is then used by estimates and claims)."""
+    return insurance.payer_fee_on(db, cid, payer_id, code_id, str(day)[:10])
+
+
+def payer_prices(db, cid, payer_id):
+    """One payer's dated prices, with each group's code and name, in code and day order."""
+    return list(db.execute("""SELECT f.id, f.code_id, f.effective_from, f.fee_p, c.code, c.name FROM payer_fee_changes f
+                              JOIN procedure_codes c ON c.id = f.code_id WHERE f.clinic_id = ? AND f.payer_id = ?
+                              ORDER BY c.code, f.effective_from""", (cid, payer_id)).fetchall())
+
+
+def _put_payer_price(db, cid, user_id, payer_id, code_id, day, fee):
+    """Write one dated payer price: a new one, or a change to the one on the same day. Returns (id, 'new' or 'changed')."""
+    row = db.execute("SELECT id FROM payer_fee_changes WHERE payer_id = ? AND code_id = ? AND effective_from = ?", (payer_id, code_id, day)).fetchone()
+    if row:
+        db.execute("UPDATE payer_fee_changes SET fee_p = ?, created_by = ? WHERE id = ?", (fee, user_id, row["id"]))
+        return row["id"], "changed"
+    return db.execute("""INSERT INTO payer_fee_changes(clinic_id, payer_id, code_id, effective_from, fee_p, created_by) VALUES (?,?,?,?,?,?)""",
+                      (cid, payer_id, code_id, day, fee, user_id)).lastrowid, "new"
+
+
+def schedule_payer_price(db, clinic, user_id, payer_id, code_id, price, effective_from):
+    """Give a payer a price for a group that starts on a day. The same day again changes that price. Charges and claims already made never
+    change."""
+    cid = clinic["id"]
+    _begin(db)
+    payer = _payer(db, cid, payer_id if isinstance(payer_id, int) else None)
+    if not payer:
+        raise HospitalBillError("Pick a payer from the list.")
+    if not get_group(db, cid, code_id if isinstance(code_id, int) else -1):
+        raise HospitalBillError("Pick a tariff group from the list.")
+    day = _day(effective_from)
+    fee = _price(price, clinic)
+    change_id, outcome = _put_payer_price(db, cid, user_id, payer, code_id, day, fee)
+    audit.log(db, cid, user_id, "tariff.payer_price", "payer", payer, outcome)
+    return change_id
+
+
+def remove_payer_price(db, clinic, user_id, change_id):
+    cid = clinic["id"]
+    _begin(db)
+    row = db.execute("SELECT id, payer_id FROM payer_fee_changes WHERE id = ? AND clinic_id = ?", (change_id, cid)).fetchone() if isinstance(change_id, int) else None
+    if not row:
+        raise HospitalBillError("That price was not found.")
+    db.execute("DELETE FROM payer_fee_changes WHERE id = ?", (row["id"],))
+    audit.log(db, cid, user_id, "tariff.payer_price_remove", "payer", row["payer_id"])
+
+
 def _applies(value):
     v = re.sub(r"\s+", " ", str(value or "").strip().lower())
     if v in APPLIES:
@@ -180,8 +231,8 @@ def _payer(db, cid, payer_id):
 
 def _save(db, clinic, code, name, applies_to, price, payer_id, starts_on=None, user_id=None):
     """Create or update one group. Returns (outcome, code id, dated). The price is the clinic's own, or the payer's when a payer is given.
-    With a start day, a group already here gets a dated price and keeps its own price for earlier days (dated is then True); a new group
-    has no earlier price, so it takes the price straight away."""
+    With a start day, a group already here gets a dated price, the clinic's or the payer's, and keeps its earlier price for earlier days
+    (dated is then True); a new group has no earlier price, so it takes the price straight away."""
     cid = clinic["id"]
     row = db.execute("SELECT c.id, t.id AS tid FROM procedure_codes c LEFT JOIN tariff_groups t ON t.code_id = c.id WHERE c.clinic_id = ? AND c.code = ?",
                      (cid, code)).fetchone()
@@ -196,7 +247,10 @@ def _save(db, clinic, code, name, applies_to, price, payer_id, starts_on=None, u
                                       (cid, code, name, CATEGORY, 0 if payer_id else price)).lastrowid, "new"
         db.execute("INSERT INTO tariff_groups(clinic_id, code_id, applies_to) VALUES (?,?,?)", (cid, code_id, applies_to))
     dated = False
-    if payer_id:
+    if payer_id and starts_on and outcome == "changed":
+        _put_payer_price(db, cid, user_id, payer_id, code_id, starts_on, price)
+        dated = True
+    elif payer_id:
         db.execute("""INSERT INTO payer_fees(clinic_id, payer_id, code_id, fee_p) VALUES (?,?,?,?)
                       ON CONFLICT(payer_id, code_id) DO UPDATE SET fee_p = excluded.fee_p""", (cid, payer_id, code_id, price))
     elif starts_on and outcome == "changed":
@@ -227,15 +281,13 @@ def _columns(header):
 def import_list(db, clinic, user_id, file_name, data, payer_id=None, keep=False, starts_on=None):
     """Bring a tariff list in from a CSV or Excel file. Without keep, everything is undone at the end, so the result is a true preview.
     With starts_on (0.133), the prices on the list start on that day: each group already here gets a dated price, and a new group takes its
-    price straight away. A payer's price has no start day yet, so a day with a payer is refused.
+    price straight away. With a payer (0.134) the dated price is that payer's own; the payer's single price stays for earlier days.
     Returns {"new", "changed", "dated", "rows", "problems": [{"file", "line", "text"}], "starts_on"}. The file itself is not kept."""
     cid = clinic["id"]
     payer_id = _payer(db, cid, payer_id)
     starts_on = starts_on.strip() if isinstance(starts_on, str) else starts_on
     if starts_on:
         starts_on = _day(starts_on)
-        if payer_id:
-            raise HospitalBillError("A start day works for the clinic's own prices only. A payer's price has no start day yet.")
     else:
         starts_on = None
     try:

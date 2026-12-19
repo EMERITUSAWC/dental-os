@@ -41,7 +41,9 @@ def tariffs(result=None):
     return render_template("hospital_tariffs.html", groups=groups, applies=HB.APPLIES,
                            payers=INS.list_payers(db, cid, active_only=True), payer_id=payer_id, result=result,
                            price_changes=HB.prices(db, cid), today=today,
-                           today_price={t["code_id"]: HB.price_on(db, cid, t["code_id"], today) for t in groups})
+                           today_price={t["code_id"]: HB.price_on(db, cid, t["code_id"], today) for t in groups},
+                           payer_today={t["code_id"]: HB.payer_price_on(db, cid, payer_id, t["code_id"], today) for t in groups} if payer_id else {},
+                           payer_changes=HB.payer_prices(db, cid, payer_id) if payer_id else [])
 
 
 @bp.post("/hospital/tariffs/prices")
@@ -58,6 +60,26 @@ def remove_price(price_id):
     if not get_db().execute("SELECT 1 FROM tariff_prices WHERE id = ? AND clinic_id = ?", (price_id, g.clinic["id"])).fetchone():
         abort(404)
     return _do(lambda: HB.remove_price(get_db(), g.clinic, g.user["id"], price_id), "Price change removed.", url_for("hospitalbill.tariffs"))
+
+
+@bp.post("/hospital/tariffs/payer-prices")
+@manager_required
+def save_payer_price():
+    f = request.form
+    payer_id = f.get("payer_id", type=int)
+    return _do(lambda: HB.schedule_payer_price(get_db(), g.clinic, g.user["id"], payer_id, f.get("code_id", type=int), f.get("price"),
+                                               f.get("effective_from")),
+               "Payer price change saved.", url_for("hospitalbill.tariffs", payer_id=payer_id or None))
+
+
+@bp.post("/hospital/tariffs/payer-prices/<int:change_id>/remove")
+@manager_required
+def remove_payer_price(change_id):
+    row = get_db().execute("SELECT payer_id FROM payer_fee_changes WHERE id = ? AND clinic_id = ?", (change_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return _do(lambda: HB.remove_payer_price(get_db(), g.clinic, g.user["id"], change_id), "Payer price change removed.",
+               url_for("hospitalbill.tariffs", payer_id=row["payer_id"]))
 
 
 @bp.post("/hospital/tariffs")
