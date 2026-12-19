@@ -30,3 +30,10 @@ before a change that was charged late was charged the new price. This version gi
 - No tariff is shipped.
 
 Tests: `tests/test_v109.py`. French is in `i18n_fr_staff66.py`.
+
+## What was checked
+
+- Tests: 40 in `tests/test_v109.py`. The whole suite ran on SQLite: 102 modules, all passed (about 2,640 tests). On PostgreSQL 99 of 100 modules passed; the only failure is `tests.test_v14` (the case-blind user names need ICU, which this PostgreSQL build does not have), the known expected failure.
+- Break tests: the new code was broken on purpose in 37 places (price lookup, validation, charging, views, templates, schema, privacy). 8 got past the first tests, and each got a new test and is now caught. One change is equivalent and left: checking the price before the day instead of after, which refuses the same requests.
+- Not checked: the new screens have not been looked at in a real browser. GitHub Actions has never started a job (billing lock), so CI has not run on this.
+
