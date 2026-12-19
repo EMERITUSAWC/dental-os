@@ -195,3 +195,16 @@ class Pages(Svc):
         self.assertEqual(self.conn.execute("SELECT void_reason FROM tb_contacts").fetchone()[0], "duplicate")
         for url in ("/tb/case/9999/contact", "/tb/contact/9999/screen", "/tb/contact/9999/preventive", "/tb/contact/9999/strike"):
             self.assertEqual(self.post(dent, url, {"reason": "duplicate"}).status_code, 404)
+
+
+class CountEdges(Svc):
+    def test_struck_contacts_and_completed_treatment_count_right(self):
+        c = self.case()
+        x = self.contact(c, "A", 3)
+        self.screen(x)
+        TB.strike_contact(self.conn, self.clinic, self.user(), x, "duplicate", now=day())
+        y = self.contact(c, "B", 2)
+        self.screen(y)
+        self.prev(y, "completed")
+        s = self.rows()
+        self.assertEqual((s["count"], s["screened"], s["under_5"], s["under_5_preventive"]), (1, 1, 1, 1))

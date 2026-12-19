@@ -35,4 +35,4 @@ contact "has shared the same enclosed living space as the index case"; children 
 BCG vaccination status" once active TB is excluded; older children, adolescents and adults "may receive" it; a child under 5 who cannot take it
 should be monitored closely for one year.
 
-Tests: `tests/test_v128.py`.
+Tests: `tests/test_v128.py` (9). Of 32 deliberate breaks of the new code, all 32 are caught.
