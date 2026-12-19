@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Discharge") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("discharge") }}</h1>
+{{ tabs(p, 'discharge') }}
+<section class="card"><h2>{{ _("Stays") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Type of stay") }}</th><th>{{ _("Arrived") }}</th><th>{{ _("Left") }}</th><th>{{ _("Discharge summary") }}</th></tr>
+  {% for r in rows %}<tr><td>{{ _(visit_types[r.visit_type]) }}</td><td class="nw">{{ r.arrived_at }}</td>
+    <td class="nw">{% if r.ended_at %}{{ r.ended_at }}<br><span class="muted small">{{ _(dispositions[r.disposition]) }}</span>{% else %}{{ _("Still here") }}{% endif %}</td>
+    <td>{% if r.discharge_letter_id %}<a href="{{ url_for('care.letter_print', lid=r.discharge_letter_id) }}">{{ _("Print") }}</a>
+      {% else %}<a class="btn" href="{{ url_for('discharge.write', vid=r.id) }}">{{ _("Write the summary") }}</a>{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("This person has had no inpatient stay, day case or emergency visit.") }}</p>{% endif %}
+</section>
+{% endblock %}

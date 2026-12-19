@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Discharge summaries") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Discharge summaries") }}</h1>
+<p class="muted small">{{ _("Stays that ended in the last 30 days with no discharge summary yet, newest first.") }} <a href="{{ url_for('nursing.board') }}">{{ _("Back to the nursing board") }}</a></p>
+{% if rows %}
+<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Type of stay") }}</th><th>{{ _("Arrived") }}</th><th>{{ _("Left") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('discharge.patient', pid=r.patient_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td><td>{{ _(visit_types[r.visit_type]) }}</td>
+    <td class="nw">{{ r.arrived_at }}</td><td class="nw">{{ r.ended_at }}<br><span class="muted small">{{ _(dispositions[r.disposition]) }}</span></td>
+    <td><a class="btn" href="{{ url_for('discharge.write', vid=r.id) }}">{{ _("Write the summary") }}</a></td></tr>{% endfor %}
+</table></div></section>
+{% else %}<p class="muted">{{ _("Every stay that ended in the last 30 days has a discharge summary.") }}</p>{% endif %}
+{% endblock %}
