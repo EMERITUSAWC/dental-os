@@ -142,3 +142,26 @@ class Pages(Svc):
         self.assertIn("Malaria prevention in pregnancy (IPTp-SP)", self.page(dent, "/antenatal/summary"))
         for url in ("/antenatal/pregnancy/9999/iptp", "/antenatal/pregnancy/9999/cotrimoxazole", "/antenatal/iptp/9999/strike"):
             self.assertEqual(self.post(dent, url, {"reason": "duplicate"}).status_code, 404)
+
+
+class Edges(Svc):
+    def test_the_45_week_edge(self):
+        g = self.book(weeks=20, at=-120)
+        self.conn.execute("UPDATE pregnancies SET edd = ? WHERE id = ?", (iso(-36), g))      # 316 days today
+        self.conn.commit()
+        self.assertIn("45 weeks", self.irefused(IP.give, self.conn, self.clinic, self.user(), g, now=day()))
+        self.conn.execute("UPDATE pregnancies SET edd = ? WHERE id = ?", (iso(-35), g))      # 315 days today
+        self.conn.commit()
+        self.give(g)
+
+    def test_struck_doses_do_not_count_in_the_summary(self):
+        g = self.book(weeks=20, at=-120)
+        self.give(g, on="2026-09-08")
+        self.give(g, on="2026-10-08")
+        x = self.give(g, on="2026-11-08")
+        IP.strike(self.conn, self.clinic, self.user(), x, "duplicate", now=day())
+        M.record_delivery(self.conn, self.clinic, self.user(), 1, "vaginal", 200, [{"sex": "female", "outcome": "live", "weight_g": 3100, "apgar1": 8, "apgar5": 9, "resuscitated": False}], now=day())
+        self.conn.commit()
+        self.assertEqual(MCH.report(self.conn, self.clinic, iso(-120), iso(0))["iptp"]["by_doses"], {"0": 0, "1": 0, "2": 1, "3+": 0})
+        past = M.for_patient(self.conn, self.clinic, 1, now=day())["past"][0]["iptp"]
+        self.assertEqual((past["due"], past["next_on"], past["count"]), (False, None, 2))

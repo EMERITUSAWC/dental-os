@@ -31,4 +31,4 @@ trimester, IPTp-SP is recommended for all pregnant women at each scheduled anten
 doses are given at least one month apart"; "SP should not be given during the first trimester of pregnancy"; "SP should not be administered to
 women receiving co-trimoxazole prophylaxis". The second trimester is taken here as from 13 weeks.
 
-Tests: `tests/test_v132.py`.
+Tests: `tests/test_v132.py` (12). Of 26 deliberate breaks of the new service, 25 are caught; the one that gets through drops the 13-week floor from the next dose date, which a dose already given always passes.
