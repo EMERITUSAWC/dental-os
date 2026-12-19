@@ -1,5 +1,5 @@
 """Nursing screens (version 0.90): the ward board (everyone in a bed, with the latest early warning score and when the next set is due), one person's
-nursing page (readings, response, notes, care plan), and the report. Clinical staff only (not front desk)."""
+nursing page (readings, response, notes, care plan, fluid balance from 0.111), and the report. Clinical staff only (not front desk)."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
 from .auth import clinical_required
@@ -53,7 +53,8 @@ def _back(default):
 
 def _words():
     return {"consciousness": N.CONSCIOUSNESS, "levels": N.LEVELS, "responses": N.RESPONSES, "note_kinds": N.NOTE_KINDS, "needs": N.NEEDS,
-            "strike_reasons": N.STRIKE_REASONS, "visit_types": V.TYPES}
+            "strike_reasons": N.STRIKE_REASONS, "visit_types": V.TYPES,
+            "fluid_in": N.FLUID_IN, "fluid_out": N.FLUID_OUT}
 
 
 @bp.get("/nursing")
@@ -147,3 +148,22 @@ def care(pid):
 def stop_care(iid):
     row = _owned("nursing_care_items", iid)
     return _do(lambda: N.stop_care_item(get_db(), g.clinic, g.user, iid), "The care item is stopped.", _back(url_for("nursing.patient", pid=row["patient_id"])))
+
+
+@bp.post("/nursing/patient/<int:pid>/fluid")
+@clinical_required
+def fluid(pid):
+    _patient(pid)
+    f = request.form
+    direction = f.get("direction")
+    route = f.get("route_in") if direction == "in" else f.get("route_out")
+    return _do(lambda: N.record_fluid(get_db(), g.clinic, g.user, pid, direction, route, _whole(f.get("ml"), -1), at=(f.get("at") or "").strip() or None),
+               "The fluid is recorded.", url_for("nursing.patient", pid=pid))
+
+
+@bp.post("/nursing/fluid/<int:fid>/strike")
+@clinical_required
+def strike_fluid(fid):
+    row = _owned("nursing_fluids", fid)
+    return _do(lambda: N.strike_fluid(get_db(), g.clinic, g.user, fid, request.form.get("reason")), "The fluid entry is struck out.",
+               _back(url_for("nursing.patient", pid=row["patient_id"])))

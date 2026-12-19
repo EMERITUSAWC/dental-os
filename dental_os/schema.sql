@@ -3286,6 +3286,27 @@ CREATE TABLE IF NOT EXISTS nursing_care_items (
 );
 CREATE INDEX IF NOT EXISTS idx_nursing_care_visit ON nursing_care_items(clinic_id, visit_id, status);
 CREATE INDEX IF NOT EXISTS idx_nursing_care_patient ON nursing_care_items(clinic_id, patient_id);
+-- 0.111: fluid balance. One row is one amount in or out, in whole millilitres, by route. A wrong row is struck out and kept.
+CREATE TABLE IF NOT EXISTS nursing_fluids (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  direction TEXT NOT NULL CHECK (direction IN ('in','out')),
+  route TEXT NOT NULL,
+  ml INTEGER NOT NULL CHECK (ml BETWEEN 1 AND 5000),
+  measured_at TEXT NOT NULL,
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((direction = 'in' AND route IN ('oral','iv','tube','blood','other_in'))
+         OR (direction = 'out' AND route IN ('urine','vomit','drain','stool','gastric','other_out'))),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_nursing_fluids_visit ON nursing_fluids(clinic_id, visit_id, measured_at);
+CREATE INDEX IF NOT EXISTS idx_nursing_fluids_patient ON nursing_fluids(clinic_id, patient_id, measured_at);
 
 -- 0.94: hospital billing by tariff group (for example the NHIS G-DRG list). The group is a treatment code with its own category.
 CREATE TABLE IF NOT EXISTS tariff_groups (
