@@ -50,8 +50,9 @@ CHILD = {"rx_links": ("prescription_id", "prescriptions"), "xray_checks": ("file
          "image_mount_slots": ("mount_id", "image_mounts"), "cover_benefits": ("cover_id", "patient_cover"),
          "cover_limits": ("cover_id", "patient_cover"), "ortho_visits": ("case_id", "ortho_cases"),
          "ortho_contracts": ("case_id", "ortho_cases"), "ortho_charges": ("contract_id", "ortho_contracts"), "bed_stays": ("visit_id", "visits"), "bed_stay_charges": ("bed_stay_id", "bed_stays"), "visit_charges": ("visit_id", "visits"), "theatre_case_charges": ("case_id", "theatre_cases"),
-         "lab_result_changes": ("order_id", "lab_orders"), "imaging_report_changes": ("order_id", "imaging_orders"), "ed_triage_changes": ("visit_id", "visits"), "dispense_batches": ("dispense_id", "dispenses")}
-NOT_RECORDS = {"theatres": "the clinic's list of operating theatres; nothing about any patient",
+         "lab_result_changes": ("order_id", "lab_orders"), "imaging_report_changes": ("order_id", "imaging_orders"), "ed_triage_changes": ("visit_id", "visits"), "dispense_batches": ("dispense_id", "dispenses"), "ed_milestones": ("visit_id", "visits")}
+NOT_RECORDS = {"ed_targets": "the clinic's own waiting targets by triage level; nothing about any patient",
+               "theatres": "the clinic's list of operating theatres; nothing about any patient",
                "lab_test_ranges": "the clinic's reference ranges for its lab tests, by sex and age; nothing about any patient",
                "lab_panels": "the clinic's list of lab panels; nothing about any patient",
                "specialty_clinics": "the clinic's list of specialty clinics and their targets; nothing about any patient",

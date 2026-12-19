@@ -1,4 +1,4 @@
-# Dental OS, version 0.107
+# Dental OS, version 0.108
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.107: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.108: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -200,6 +200,8 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
   held, refused or missed, with a witness for controlled medicines and a round list of what is due and overdue.
 - 0.107: medicine batches: batch numbers on deliveries, dispensing only from stock in date and not recalled, batches written off or
   recalled by a manager, and a list of who received each batch.
+- 0.108: emergency department depth, step two: a clinic's own waiting targets by triage level, the time of a senior review and of a
+  bed request, a coded reason for a stay of more than four hours, and the board and report show them.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

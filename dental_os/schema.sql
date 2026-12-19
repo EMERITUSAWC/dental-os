@@ -3155,6 +3155,34 @@ CREATE TABLE IF NOT EXISTS ed_triage_changes (
 );
 CREATE INDEX IF NOT EXISTS idx_ed_triage_changes_visit ON ed_triage_changes(visit_id, id);
 
+-- 0.107: emergency department depth, step two. ed_targets holds a clinic's own target for waiting to be seen at each triage level, in minutes;
+-- a level with no row uses the Manchester target. ed_milestones holds, for one emergency visit, who gave a senior review and when, when a bed was
+-- requested, and the coded reason for a stay of more than four hours. It holds no typed words and no patient_id: it is found through the visit.
+CREATE TABLE IF NOT EXISTS ed_targets (
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  level INTEGER NOT NULL CHECK (level BETWEEN 1 AND 5),
+  minutes INTEGER NOT NULL CHECK (minutes BETWEEN 0 AND 1440),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (clinic_id, level)
+);
+CREATE TABLE IF NOT EXISTS ed_milestones (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  visit_id INTEGER NOT NULL UNIQUE REFERENCES visits(id),
+  senior_review_at TEXT,
+  senior_review_provider_id INTEGER REFERENCES providers(id),
+  senior_review_recorded_by INTEGER REFERENCES users(id),
+  bed_requested_at TEXT,
+  bed_requested_by INTEGER REFERENCES users(id),
+  breach_reason TEXT NOT NULL DEFAULT '' CHECK (breach_reason IN ('','waiting_bed','waiting_specialist','waiting_results','busy','patient_delay','other')),
+  breach_recorded_by INTEGER REFERENCES users(id),
+  breach_recorded_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (senior_review_at IS NULL OR senior_review_provider_id IS NOT NULL),
+  CHECK (breach_reason = '' OR breach_recorded_at IS NOT NULL)
+);
+
 -- 0.87 theatre: the clinic's operating theatres, and cases booked into them
 CREATE TABLE IF NOT EXISTS theatres (
   id INTEGER PRIMARY KEY,
