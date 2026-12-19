@@ -36,4 +36,4 @@ from 8. The prompts are shown, never acted on: the response belongs to the team.
 - No link to the nursing observations of a woman on a ward, no chart of the readings over time, and no reminder when the next set is due.
 - The bands are England's. A country with its own maternity chart would need its own bands.
 
-Tests: `tests/test_v134.py`.
+Tests: `tests/test_v134.py` (16). Of 51 deliberate breaks of the new code, 50 are caught; the one that gets through stops cutting seconds off the clock, which changes nothing because times are stored to the minute.
