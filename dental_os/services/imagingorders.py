@@ -276,3 +276,65 @@ def for_patient(db, cid, patient_id):
 def changes(db, cid, order_id):
     """The corrections of one report, oldest first."""
     return db.execute("SELECT * FROM imaging_report_changes WHERE clinic_id = ? AND order_id = ? ORDER BY id", (cid, order_id)).fetchall()
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ report templates (0.113)
+MAX_TEMPLATE_NAME = 80
+
+
+def get_template(db, cid, template_id):
+    if not _is_id(template_id):
+        return None
+    return db.execute("SELECT * FROM imaging_report_templates WHERE id = ? AND clinic_id = ?", (template_id, cid)).fetchone()
+
+
+def templates(db, cid, exam_id=None, active_only=False):
+    """The clinic's report templates, by exam then name; only one exam's when exam_id is given."""
+    sql = """SELECT t.*, e.name AS exam_name, e.code AS exam_code FROM imaging_report_templates t
+             JOIN imaging_exams e ON e.id = t.exam_id AND e.clinic_id = t.clinic_id WHERE t.clinic_id = ?"""
+    args = [cid]
+    if exam_id is not None:
+        sql += " AND t.exam_id = ?"
+        args.append(exam_id)
+    if active_only:
+        sql += " AND t.active = 1"
+    return db.execute(sql + " ORDER BY lower(e.name), e.id, lower(t.name), t.id", args).fetchall()
+
+
+def save_template(db, clinic, user, template_id, exam_id, name, findings, impression, active=True):
+    """A manager adds a template for an exam (template_id None) or changes one. Returns its id. The exam of a template cannot change."""
+    cid = clinic["id"]
+    if user["role"] != "manager":
+        raise ImagingOrderError("Only a manager can change report templates.")
+    if template_id is not None:
+        row = get_template(db, cid, template_id)
+        if not row:
+            raise ImagingOrderError("That template was not found.")
+        exam_id = row["exam_id"]
+    elif not get_exam(db, cid, exam_id):
+        raise ImagingOrderError("Pick an exam from the clinic's list.")
+    name = _text(name)
+    if not name or len(name) > MAX_TEMPLATE_NAME:
+        raise ImagingOrderError("Give the template a name of up to 80 characters.")
+    findings, impression = _report_text(findings, impression)
+    same = db.execute("SELECT id FROM imaging_report_templates WHERE clinic_id = ? AND exam_id = ? AND lower(name) = lower(?)", (cid, exam_id, name)).fetchone()
+    if same and same["id"] != template_id:
+        raise ImagingOrderError("That exam already has a template with that name.")
+    if template_id is None:
+        template_id = db.execute("""INSERT INTO imaging_report_templates(clinic_id, exam_id, name, findings, impression, active) VALUES (?,?,?,?,?,?)""",
+                                 (cid, exam_id, name, findings, impression, 1 if active else 0)).lastrowid
+        action = "radiology.template.add"
+    else:
+        db.execute("""UPDATE imaging_report_templates SET name = ?, findings = ?, impression = ?, active = ? WHERE id = ? AND clinic_id = ?""",
+                   (name, findings, impression, 1 if active else 0, template_id, cid))
+        action = "radiology.template.save"
+    audit.log(db, cid, user["id"], action, "imaging_report_template", template_id)
+    return template_id
+
+
+def start_from(db, cid, order, template_id):
+    """The wording a report on this order starts from: a template of the order's own exam that is in use, or empty."""
+    row = get_template(db, cid, template_id)
+    if not row or not row["active"] or row["exam_id"] != order["exam_id"]:
+        return {"findings": "", "impression": "", "template": None}
+    return {"findings": row["findings"], "impression": row["impression"], "template": dict(row)}

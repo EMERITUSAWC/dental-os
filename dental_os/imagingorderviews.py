@@ -130,3 +130,37 @@ def save():
     return _do(lambda: IO.save_exam(get_db(), g.clinic, g.user["id"], eid, f.get("code"), f.get("name"), f.get("modality"), f.get("price"),
                                     active=bool(f.get("active")) if eid else True),
                "Saved.", url_for("imagingorders.setup"))
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ report templates (0.113)
+@bp.get("/imagingorders/templates")
+@manager_required
+def templates():
+    db = get_db()
+    return render_template("imagingorders_templates.html", templates=IO.templates(db, g.clinic["id"]), exams=IO.exams(db, g.clinic["id"]))
+
+
+@bp.post("/imagingorders/templates/save")
+@manager_required
+def save_template():
+    f = request.form
+    tid = _whole(f.get("template_id"))
+    return _do(lambda: IO.save_template(get_db(), g.clinic, g.user, tid, _whole(f.get("exam_id")), f.get("name"), f.get("findings"), f.get("impression"),
+                                        active=bool(f.get("active")) if tid else True),
+               "The template is saved.", url_for("imagingorders.templates"))
+
+
+@bp.get("/imagingorders/<int:oid>/write")
+@clinical_required
+def write(oid):
+    """Write a report on its own page, starting from one of the exam's templates if one is picked."""
+    row = _order(oid)
+    back = "patient" if request.args.get("from") == "patient" else "worklist"
+    if row["status"] != "performed":
+        flash("The exam must be done before a report is written.", "error")
+        return redirect(url_for("imagingorders.patient", pid=row["patient_id"]) if back == "patient" else url_for("imagingorders.worklist"))
+    db = get_db()
+    start = IO.start_from(db, g.clinic["id"], row, _whole(request.args.get("template")))
+    p = _patient(row["patient_id"])
+    return render_template("imagingorders_write.html", o=row, p=p, start=start, back=back,
+                           templates=IO.templates(db, g.clinic["id"], row["exam_id"], active_only=True))

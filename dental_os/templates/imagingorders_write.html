@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Write the report") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Write the report") }}: {{ o.exam_name }}</h1>
+<p><a href="{{ url_for('imagingorders.patient', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>{% if o.indication %}. {{ _("Why it was asked for") }}: {{ o.indication }}{% endif %}</p>
+{% if templates %}<form method="get" action="{{ url_for('imagingorders.write', oid=o.id) }}" class="row inline-form">
+  <input type="hidden" name="from" value="{{ back }}">
+  <label for="iw-tpl">{{ _("Start from a template") }}</label>
+  <select id="iw-tpl" name="template"><option value="">{{ _("No template") }}</option>
+    {% for t in templates %}<option value="{{ t.id }}"{{ ' selected' if start.template and start.template.id == t.id }}>{{ t.name }}</option>{% endfor %}</select>
+  <button type="submit">{{ _("Use it") }}</button></form>
+{% else %}<p class="muted small">{{ _("This exam has no report templates.") }}{% if user.role == 'manager' %} <a href="{{ url_for('imagingorders.templates') }}">{{ _("Report templates") }}</a>{% endif %}</p>{% endif %}
+{% if start.template %}<p class="muted small">{{ _("The words below come from the template. Change them to fit what was seen before saving.") }}</p>{% endif %}
+<form method="post" action="{{ url_for('imagingorders.report', oid=o.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="from" value="{{ back }}">
+  <label for="iw-find">{{ _("Findings") }}</label><textarea id="iw-find" name="findings" rows="8" maxlength="2000" required>{{ start.findings }}</textarea>
+  <label for="iw-imp">{{ _("Impression") }}</label><textarea id="iw-imp" name="impression" rows="3" maxlength="500" required>{{ start.impression }}</textarea>
+  <p><button class="primary" type="submit">{{ _("Save the report") }}</button></p></form>
+{% endblock %}
