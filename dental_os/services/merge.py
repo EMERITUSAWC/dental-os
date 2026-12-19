@@ -138,6 +138,8 @@ def merge(db, clinic, user_id, keep_id, dup_id, confirm):
     if db.execute("""SELECT 1 FROM immunisations a JOIN immunisations b ON b.clinic_id = a.clinic_id AND b.dose_id = a.dose_id WHERE a.clinic_id = ?
                      AND a.patient_id = ? AND b.patient_id = ? AND a.void_reason = '' AND b.void_reason = ''""", (cid, keep_id, dup_id)).fetchone():
         raise MergeError("Both records have the same immunisation dose recorded. Strike out the wrong one first, then merge.")     # 0.117
+    if db.execute("SELECT COUNT(*) FROM births WHERE clinic_id = ? AND baby_patient_id IN (?, ?)", (cid, keep_id, dup_id)).fetchone()[0] > 1:
+        raise MergeError("Both records were made for babies born here. Two babies cannot be one person.")     # 0.118
     moved, left = {}, []
     for t in TABLES:
         where = "patient_id = ? AND clinic_id = ?" if _has_clinic(t) else "patient_id = ?"
@@ -158,6 +160,7 @@ def merge(db, clinic, user_id, keep_id, dup_id, confirm):
             n = db.execute(f"UPDATE {t} SET patient_id = ? WHERE {where}", (keep_id, *args)).rowcount
         if n:
             moved[t] = n
+    db.execute("UPDATE births SET baby_patient_id = ? WHERE baby_patient_id = ? AND clinic_id = ?", (keep_id, dup_id, cid))     # 0.118
     db.execute("UPDATE patients SET guarantor_id = ? WHERE guarantor_id = ? AND clinic_id = ? AND id != ?", (keep_id, dup_id, cid, keep_id))
     if keep["guarantor_id"] == dup_id:
         db.execute("UPDATE patients SET guarantor_id = NULL WHERE id = ?", (keep_id,))
