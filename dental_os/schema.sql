@@ -3581,3 +3581,16 @@ CREATE TABLE IF NOT EXISTS dispense_batches (
   UNIQUE (dispense_id, batch_move_id)
 );
 CREATE INDEX IF NOT EXISTS idx_dispense_batches_batch ON dispense_batches(clinic_id, batch_move_id);
+
+-- 0.109 hospital billing: a tariff group's price from a given day. No row means the group's own price.
+CREATE TABLE IF NOT EXISTS tariff_prices (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  code_id INTEGER NOT NULL REFERENCES procedure_codes(id),
+  effective_from TEXT NOT NULL,
+  fee_p INTEGER NOT NULL CHECK (fee_p >= 0),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (code_id, effective_from)
+);
+CREATE INDEX IF NOT EXISTS idx_tariff_prices_code ON tariff_prices(clinic_id, code_id, effective_from);

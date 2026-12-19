@@ -7,6 +7,7 @@ from .auth import clinical_required, manager_required
 from .db import get_db
 from .services import drg as DRG, hospitalbill as HB, insurance as INS, visits as V
 from .services.ghclaims import diagnoses
+from .services.timeutil import now_local
 from .services.theatre import STATUS_WORDS
 
 bp = Blueprint("hospitalbill", __name__)
@@ -35,8 +36,28 @@ def tariffs(result=None):
     db = get_db()
     cid = g.clinic["id"]
     payer_id = _payer_arg()
-    return render_template("hospital_tariffs.html", groups=HB.groups(db, cid, payer_id=payer_id), applies=HB.APPLIES,
-                           payers=INS.list_payers(db, cid, active_only=True), payer_id=payer_id, result=result)
+    today = now_local(g.clinic["timezone"]).date().isoformat()
+    groups = HB.groups(db, cid, payer_id=payer_id)
+    return render_template("hospital_tariffs.html", groups=groups, applies=HB.APPLIES,
+                           payers=INS.list_payers(db, cid, active_only=True), payer_id=payer_id, result=result,
+                           price_changes=HB.prices(db, cid), today=today,
+                           today_price={t["code_id"]: HB.price_on(db, cid, t["code_id"], today) for t in groups})
+
+
+@bp.post("/hospital/tariffs/prices")
+@manager_required
+def save_price():
+    f = request.form
+    return _do(lambda: HB.schedule_price(get_db(), g.clinic, g.user["id"], f.get("code_id", type=int), f.get("price"), f.get("effective_from")),
+               "Price change saved.", url_for("hospitalbill.tariffs"))
+
+
+@bp.post("/hospital/tariffs/prices/<int:price_id>/remove")
+@manager_required
+def remove_price(price_id):
+    if not get_db().execute("SELECT 1 FROM tariff_prices WHERE id = ? AND clinic_id = ?", (price_id, g.clinic["id"])).fetchone():
+        abort(404)
+    return _do(lambda: HB.remove_price(get_db(), g.clinic, g.user["id"], price_id), "Price change removed.", url_for("hospitalbill.tariffs"))
 
 
 @bp.post("/hospital/tariffs")
@@ -88,7 +109,8 @@ def patient(pid):
     hints = {("visit", v["id"]): DRG.for_visit(db, cid, pid, v) for v in d["visits"] if not v["charge_id"]}
     hints.update({("case", c["id"]): DRG.for_case(db, cid, pid, c) for c in d["cases"] if not c["charge_id"]})
     return render_template("hospital_charges.html", p=p, d=d, types=V.TYPES, applies=HB.APPLIES, hints=hints,
-                           groups=HB.groups(db, cid), dx=diagnoses(db, cid), case_words=STATUS_WORDS)
+                           groups=HB.groups(db, cid), dx=diagnoses(db, cid), case_words=STATUS_WORDS,
+                           price_on=lambda code_id, day: HB.price_on(db, cid, code_id, day))
 
 
 def _visit(vid):
