@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Labour care") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("labour care") }}</h1>
+{{ tabs(p, 'maternity') }}
+<p class="muted small">{{ _("The WHO Labour Care Guide, from the active first stage (5 cm). A reading that meets the Guide's alert criterion is marked; the response is the team's, written in the assessment and plan. The birth is recorded on the pregnancy page, which closes this record.") }}
+  <a href="{{ url_for('maternity.patient', pid=p.id) }}">{{ _("Pregnancy") }}</a> <a href="{{ url_for('maternity.labour_board') }}">{{ _("Women in labour") }}</a></p>
+{% if d.can_start %}<section class="card"><h2>{{ _("Start the labour record") }}</h2>
+  <form method="post" action="{{ url_for('maternity.labour_start', pid=p.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="lb-af">{{ _("Active first stage from (leave empty for now)") }}</label><input id="lb-af" type="datetime-local" name="active_from">
+    <label for="lb-ma">{{ _("Membranes ruptured at (if they have)") }}</label><input id="lb-ma" type="datetime-local" name="membranes_at">
+    <label for="lb-rf">{{ _("Risk factors") }}</label><textarea id="lb-rf" name="risk_factors" rows="2" maxlength="300"></textarea>
+    <p><button class="primary" type="submit">{{ _("Start the labour record") }}</button></p></form></section>{% endif %}
+{% set l = d.open %}
+{% if l %}<section class="card"><h2>{{ _("Labour") }}</h2>
+  <p>{{ _("Active first stage from %(t)s.", t=l.active_from) }}
+    {% if l.membranes_at %}{{ _("Membranes ruptured at %(t)s.", t=l.membranes_at) }}{% endif %}
+    {% if l.second.from %}{{ _("Second stage from %(t)s.", t=l.second.from) }}{% endif %}</p>
+  {% if l.risk_factors %}<p class="small">{{ _("Risk factors") }}: {{ l.risk_factors }}</p>{% endif %}
+  <p>{% if l.progress.cervix is not none %}{{ _("Cervix %(n)s cm since %(t)s.", n=l.progress.cervix, t=l.progress.since) }}{% endif %}
+    {% if l.progress.alert %}<span class="pill bad">{{ _("No progress within the Guide's time limit") }}</span>{% endif %}
+    {% if l.second.alert %}<span class="pill bad">{{ _("Second stage past the Guide's time limit") }}</span>{% endif %}
+    {% if l.due.fhr_overdue %}<span class="pill warn">{{ _("Fetal heart rate due since %(t)s", t=l.due.fhr_due) }}</span>{% else %}<span class="muted small">{{ _("Next fetal heart rate by %(t)s", t=l.due.fhr_due) }}</span>{% endif %}</p>
+  {% if not l.membranes_at %}<form method="post" action="{{ url_for('maternity.labour_membranes', labour_id=l.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="lb-mt">{{ _("Membranes ruptured at") }}</label><input id="lb-mt" type="datetime-local" name="at"><button type="submit">{{ _("Record") }}</button></form>{% endif %}
+  {% if not l.second.from %}<form method="post" action="{{ url_for('maternity.labour_second_stage', labour_id=l.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="lb-ss">{{ _("Second stage began at") }}</label><input id="lb-ss" type="datetime-local" name="at"><button type="submit">{{ _("Record") }}</button></form>{% endif %}
+  <form method="post" action="{{ url_for('maternity.labour_stop', labour_id=l.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select name="reason" aria-label="{{ _('Why the labour record stops') }}">{% for k, label in stop_reasons.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Stop the labour record") }}</button></form></section>
+<section class="card"><h2>{{ _("Record observations") }}</h2>
+  <form method="post" action="{{ url_for('maternity.labour_observe', labour_id=l.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="lo-at">{{ _("Time (leave empty for now)") }}</label><input id="lo-at" type="datetime-local" name="at">
+    <fieldset><legend>{{ _("Supportive care") }}</legend>
+      {% for k, label in (('companion', 'Companion'), ('pain_relief', 'Pain relief'), ('oral_fluid', 'Oral fluid')) %}<label for="lo-{{ k }}">{{ _(label) }}</label><select id="lo-{{ k }}" name="{{ k }}"><option value="">-</option>{% for c, w in ynd.items() %}<option value="{{ c }}">{{ _(w) }}</option>{% endfor %}</select>{% endfor %}
+      <label for="lo-po">{{ _("Posture") }}</label><select id="lo-po" name="posture"><option value="">-</option>{% for c, w in postures.items() %}<option value="{{ c }}">{{ _(w) }}</option>{% endfor %}</select></fieldset>
+    <fieldset><legend>{{ _("Care of the baby") }}</legend>
+      <label for="lo-fhr">{{ _("Baseline fetal heart rate") }}</label><input id="lo-fhr" name="fhr" inputmode="numeric">
+      <label for="lo-de">{{ _("Decelerations") }}</label><select id="lo-de" name="deceleration"><option value="">-</option>{% for c, w in decelerations.items() %}<option value="{{ c }}">{{ _(w) }}</option>{% endfor %}</select>
+      <label for="lo-fl">{{ _("Amniotic fluid") }}</label><select id="lo-fl" name="fluid"><option value="">-</option>{% for c, w in fluids.items() %}<option value="{{ c }}">{{ _(w) }}</option>{% endfor %}</select>
+      <label for="lo-ps">{{ _("Fetal position") }}</label><select id="lo-ps" name="position"><option value="">-</option>{% for c, w in positions.items() %}<option value="{{ c }}">{{ _(w) }}</option>{% endfor %}</select>
+      {% for k, label in (('caput', 'Caput'), ('moulding', 'Moulding')) %}<label for="lo-{{ k }}">{{ _(label) }}</label><select id="lo-{{ k }}" name="{{ k }}"><option value="">-</option>{% for c, w in grades.items() %}<option value="{{ c }}">{{ w }}</option>{% endfor %}</select>{% endfor %}</fieldset>
+    <fieldset><legend>{{ _("Care of the woman") }}</legend>
+      <label for="lo-pu">{{ _("Pulse (a minute)") }}</label><input id="lo-pu" name="pulse" inputmode="numeric">
+      <label for="lo-sy">{{ _("Top blood pressure") }}</label><input id="lo-sy" name="systolic" inputmode="numeric">
+      <label for="lo-di">{{ _("Lower blood pressure") }}</label><input id="lo-di" name="diastolic" inputmode="numeric">
+      <label for="lo-te">{{ _("Temperature (C)") }}</label><input id="lo-te" name="temp" inputmode="decimal">
+      {% for k, label in (('urine_protein', 'Urine protein'), ('urine_acetone', 'Urine acetone')) %}<label for="lo-{{ k }}">{{ _(label) }}</label><select id="lo-{{ k }}" name="{{ k }}"><option value="">-</option>{% for c, w in urine.items() %}<option value="{{ c }}">{{ _(w) }}</option>{% endfor %}</select>{% endfor %}</fieldset>
+    <fieldset><legend>{{ _("Labour progress") }}</legend>
+      <label for="lo-co">{{ _("Contractions in 10 minutes") }}</label><input id="lo-co" name="contractions" inputmode="numeric">
+      <label for="lo-cs">{{ _("Length of contractions (seconds)") }}</label><input id="lo-cs" name="contraction_secs" inputmode="numeric">
+      <label for="lo-cx">{{ _("Cervix (cm)") }}</label><input id="lo-cx" name="cervix_cm" inputmode="numeric">
+      <label for="lo-dc">{{ _("Descent (fifths)") }}</label><input id="lo-dc" name="descent" inputmode="numeric"></fieldset>
+    <fieldset><legend>{{ _("Medication") }}</legend>
+      <label for="lo-ox">{{ _("Oxytocin (units per litre, drops a minute)") }}</label><input id="lo-ox" name="oxytocin" maxlength="100">
+      <label for="lo-me">{{ _("Medicine") }}</label><input id="lo-me" name="medicine" maxlength="100">
+      <label for="lo-iv">{{ _("IV fluids") }}</label><input id="lo-iv" name="iv_fluids" maxlength="100"></fieldset>
+    <label for="lo-as">{{ _("Assessment") }}</label><textarea id="lo-as" name="assessment" rows="2" maxlength="300"></textarea>
+    <label for="lo-pl">{{ _("Plan") }}</label><textarea id="lo-pl" name="plan" rows="2" maxlength="300"></textarea>
+    <p><button class="primary" type="submit">{{ _("Record the observations") }}</button></p></form></section>{% endif %}
+{% for r in d.rows %}<section class="card"><h2>{{ _("Labour from %(t)s", t=r.active_from) }}{% if r.stop_reason %}: {{ _(stop_reasons[r.stop_reason]) }}{% elif not r.open %}: {{ _("closed") }}{% endif %}</h2>
+  {% if r.observations %}<div class="tbl-wrap"><table><tr><th>{{ _("Time") }}</th><th>{{ _("Readings") }}</th><th>{{ _("Alerts") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for o in r.observations %}<tr {% if o.void_reason %}class="muted"{% endif %}><td class="nw">{{ o.taken_at }}</td>
+    <td class="small">{% if o.fhr is not none %}{{ _("Fetal heart rate") }} {{ o.fhr }}. {% endif %}{% if o.pulse is not none %}{{ _("Pulse") }} {{ o.pulse }}. {% endif %}{% if o.systolic is not none %}{{ o.systolic }}/{{ o.diastolic }}. {% endif %}{% if o.temp %}{{ o.temp }} C. {% endif %}{% if o.contractions is not none %}{{ _("Contractions in 10 minutes") }} {{ o.contractions }}{% if o.contraction_secs is not none %}, {{ o.contraction_secs }} s{% endif %}. {% endif %}{% if o.cervix_cm is not none %}{{ _("Cervix (cm)") }} {{ o.cervix_cm }}. {% endif %}{% if o.descent is not none %}{{ _("Descent (fifths)") }} {{ o.descent }}. {% endif %}
+      {% if o.oxytocin or o.medicine or o.iv_fluids %}<div>{{ o.oxytocin }} {{ o.medicine }} {{ o.iv_fluids }}</div>{% endif %}
+      {% if o.assessment %}<div>{{ _("Assessment") }}: {{ o.assessment }}</div>{% endif %}{% if o.plan %}<div>{{ _("Plan") }}: {{ o.plan }}</div>{% endif %}</td>
+    <td>{% for a in o.alerts %}<span class="pill bad">{{ _(alert_words[a]) }}</span> {% else %}-{% endfor %}</td>
+    <td class="small">{% if o.void_reason %}{{ _("Struck out") }}: {{ _(strike_reasons[o.void_reason]) }}
+      {% else %}<form method="post" action="{{ url_for('maternity.labour_strike', obs_id=o.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for kk, label in strike_reasons.items() %}<option value="{{ kk }}">{{ _(label) }}</option>{% endfor %}</select>
+        <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}
+  </table></div>{% else %}<p class="muted">{{ _("No observations are recorded.") }}</p>{% endif %}</section>{% endfor %}
+{% endblock %}

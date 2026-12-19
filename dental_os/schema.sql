@@ -4097,3 +4097,62 @@ CREATE TABLE IF NOT EXISTS deaths (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_deaths_standing ON deaths(clinic_id, patient_id) WHERE void_reason = '';
 CREATE INDEX IF NOT EXISTS idx_deaths_died ON deaths(clinic_id, died_at);
+
+-- 0.136: the WHO Labour Care Guide. A labour record starts in the active first stage (from 5 cm) of a pregnancy going on here; observations are
+-- recorded against it, each row holding whichever readings were taken at that time. The birth itself is still recorded as a delivery (0.116).
+CREATE TABLE IF NOT EXISTS labour_records (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  pregnancy_id INTEGER NOT NULL REFERENCES pregnancies(id),
+  active_from TEXT NOT NULL,
+  membranes_at TEXT,
+  risk_factors TEXT NOT NULL DEFAULT '',
+  second_stage_from TEXT,
+  stopped_at TEXT,
+  stop_reason TEXT NOT NULL DEFAULT '' CHECK (stop_reason IN ('','transferred','not_in_labour','wrong_person','other')),
+  started_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((stopped_at IS NULL) = (stop_reason = ''))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_labour_records_open ON labour_records(clinic_id, pregnancy_id) WHERE stop_reason = '';
+CREATE INDEX IF NOT EXISTS idx_labour_records_patient ON labour_records(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS labour_observations (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  labour_id INTEGER NOT NULL REFERENCES labour_records(id),
+  taken_at TEXT NOT NULL,
+  companion TEXT NOT NULL DEFAULT '' CHECK (companion IN ('','Y','N','D')),
+  pain_relief TEXT NOT NULL DEFAULT '' CHECK (pain_relief IN ('','Y','N','D')),
+  oral_fluid TEXT NOT NULL DEFAULT '' CHECK (oral_fluid IN ('','Y','N','D')),
+  posture TEXT NOT NULL DEFAULT '' CHECK (posture IN ('','SP','MO')),
+  fhr INTEGER CHECK (fhr IS NULL OR fhr BETWEEN 50 AND 240),
+  deceleration TEXT NOT NULL DEFAULT '' CHECK (deceleration IN ('','N','E','L','V')),
+  fluid TEXT NOT NULL DEFAULT '' CHECK (fluid IN ('','I','C','M+','M++','M+++','B')),
+  position TEXT NOT NULL DEFAULT '' CHECK (position IN ('','A','P','T')),
+  caput INTEGER CHECK (caput IS NULL OR caput BETWEEN 0 AND 3),
+  moulding INTEGER CHECK (moulding IS NULL OR moulding BETWEEN 0 AND 3),
+  pulse INTEGER CHECK (pulse IS NULL OR pulse BETWEEN 20 AND 300),
+  systolic INTEGER CHECK (systolic IS NULL OR systolic BETWEEN 40 AND 300),
+  diastolic INTEGER CHECK (diastolic IS NULL OR (diastolic BETWEEN 20 AND 200 AND systolic IS NOT NULL AND diastolic < systolic)),
+  temp_tenths INTEGER CHECK (temp_tenths IS NULL OR temp_tenths BETWEEN 300 AND 450),
+  urine_protein TEXT NOT NULL DEFAULT '' CHECK (urine_protein IN ('','0','T','+','++','+++')),
+  urine_acetone TEXT NOT NULL DEFAULT '' CHECK (urine_acetone IN ('','0','T','+','++','+++')),
+  contractions INTEGER CHECK (contractions IS NULL OR contractions BETWEEN 0 AND 10),
+  contraction_secs INTEGER CHECK (contraction_secs IS NULL OR contraction_secs BETWEEN 0 AND 300),
+  cervix_cm INTEGER CHECK (cervix_cm IS NULL OR cervix_cm BETWEEN 0 AND 10),
+  descent INTEGER CHECK (descent IS NULL OR descent BETWEEN 0 AND 5),
+  oxytocin TEXT NOT NULL DEFAULT '',
+  medicine TEXT NOT NULL DEFAULT '',
+  iv_fluids TEXT NOT NULL DEFAULT '',
+  assessment TEXT NOT NULL DEFAULT '',
+  plan TEXT NOT NULL DEFAULT '',
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_labour_observations_labour ON labour_observations(clinic_id, labour_id, taken_at);
