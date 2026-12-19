@@ -35,4 +35,4 @@ Registrar of each birth in the facility within seven days (section 16), and reco
 - The seven days are Ghana's; other countries' limits are not set per clinic yet.
 - Births at home brought in afterwards are not listed, because a delivery recorded here is taken to be a birth in the facility.
 
-Tests: `tests/test_v140.py` (6).
+Tests: `tests/test_v140.py` (6). All 34 deliberate breaks of the new code are caught (two only after a test was added for struck death notices).
