@@ -103,6 +103,7 @@ class Actions(Svc):
         self.conn.commit()
         self.assertEqual(self.conn.execute("SELECT action, owner, status FROM death_review_actions WHERE id = ?", (a1,)).fetchone()[:],
                          ("Keep 4 units of O negative", "Lab manager", "open"))
+        self.assertEqual([a["overdue"] for a in DR.for_death(self.conn, self.clinic, d, now=day())["standing"]["actions"]], [False, False])
         acts = DR.for_death(self.conn, self.clinic, d, now=day(1))["standing"]["actions"]
         self.assertEqual([(a["id"], a["overdue"]) for a in acts], [(a1, True), (a2, False)])
         self.assertIn("done or dropped", self.rrefused(DR.close_action, u, a1, "open"))
@@ -121,28 +122,34 @@ class Worklist(Svc):
     def test_worklist_and_summary(self):
         self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-5),))
         self.conn.commit()
-        m = self.maternal()
         n = self.die(pid=2, at=iso(-2) + " 08:00")
+        m = self.maternal()                                             # recorded second but died later: the list goes by the time of death
         w = DR.worklist(self.conn, self.clinic, now=day())
         self.assertEqual([(x["id"], x["marks"]) for x in w["waiting"]], [(n, ["neonatal"]), (m, ["maternal"])])
         r = self.review(m, group=3)
-        DR.add_action(self.conn, self.clinic, self.user(), r, "A", "M", iso(-0), now=day())
+        DR.add_action(self.conn, self.clinic, self.user(), r, "A", "M", iso(0), now=day())
         DR.add_action(self.conn, self.clinic, self.user(), r, "B", "M", iso(3), now=day())
+        DR.add_action(self.conn, self.clinic, self.user(), r, "C", "M", iso(4), now=day())
         self.conn.commit()
+        self.assertEqual(DR.worklist(self.conn, self.clinic, now=day())["overdue"], 0)           # due today is not yet overdue
         w = DR.worklist(self.conn, self.clinic, now=day(1))
         self.assertEqual(([x["id"] for x in w["waiting"]], [a["action"] for a in w["actions"]], w["overdue"], w["actions"][0]["name"]),
-                         ([n], ["A", "B"], 1, "Ama Mensah"))
+                         ([n], ["A", "B", "C"], 1, "Ama Mensah"))
         self.assertEqual(DR.worklist(self.conn, self.other, now=day())["waiting"], [])
         r2 = self.review(n, avoidable="no", delays={**NO, "delay_seeking": "yes", "delay_reaching": "unknown"})
-        DR.close_action(self.conn, self.clinic, self.user(), self.conn.execute("SELECT id FROM death_review_actions WHERE action = 'A'").fetchone()[0], "done", now=day())
+        ids = {row["action"]: row["id"] for row in self.conn.execute("SELECT id, action FROM death_review_actions")}
+        DR.close_action(self.conn, self.clinic, self.user(), ids["A"], "done", now=day())
+        DR.close_action(self.conn, self.clinic, self.user(), ids["C"], "dropped", now=day())
         self.conn.commit()
+        self.assertEqual([a["action"] for a in DR.worklist(self.conn, self.clinic, now=day())["actions"]], ["B"])
         s = DR.summary(self.conn, self.clinic, iso(0), iso(0))
         self.assertEqual((s["reviews"], s["groups"][3], s["types"]["direct"], s["delays"], s["avoidable"], s["actions"], s["actions_done"]),
-                         (2, 1, 1, {"delay_seeking": 1, "delay_reaching": 0, "delay_receiving": 1}, {"no": 1, "yes": 1, "unknown": 0}, 2, 1))
+                         (2, 1, 1, {"delay_seeking": 1, "delay_reaching": 0, "delay_receiving": 1}, {"no": 1, "yes": 1, "unknown": 0}, 3, 1))
         self.assertEqual(DR.summary(self.conn, self.clinic, iso(1), iso(1))["reviews"], 0)
         DR.strike_review(self.conn, self.clinic, self.user(), r2, "duplicate", now=day())
         self.conn.commit()
         self.assertEqual(DR.summary(self.conn, self.clinic, iso(0), iso(0))["reviews"], 1)
+        self.assertEqual([x["id"] for x in DR.worklist(self.conn, self.clinic, now=day())["waiting"]], [n])      # a struck review puts it back
         self.assertEqual(DR.summary(self.conn, self.other, iso(0), iso(0))["reviews"], 0)
         for s_, e, words in (("x", iso(0), "2026-12-31"), (iso(0), iso(-1), "before the start"), (iso(-732), iso(0), "two years")):
             with self.assertRaises(D.DeathError) as cm:
@@ -151,6 +158,13 @@ class Worklist(Svc):
         DR.strike_review(self.conn, self.clinic, self.user(), r, "duplicate", now=day())
         self.conn.commit()
         self.assertEqual(DR.worklist(self.conn, self.clinic, now=day())["actions"], [])
+        D.strike(self.conn, self.clinic, self.user(), n, "wrong_person", now=day())
+        self.conn.commit()
+        self.assertEqual([x["id"] for x in DR.worklist(self.conn, self.clinic, now=day())["waiting"]], [m])     # a struck death drops out
+
+    def test_a_death_with_no_mark_is_not_waiting(self):
+        self.die(pid=2)
+        self.assertEqual(DR.worklist(self.conn, self.clinic, now=day())["waiting"], [])
 
     def test_privacy(self):
         d = self.maternal()
