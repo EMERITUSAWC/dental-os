@@ -23,6 +23,7 @@
   {% if can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('wardmed.patient', pid=p.id) }}" class="{{ 'on' if active == 'wardmed' }}">{{ _("Ward medicines") }}</a>{% endif %}
   {% if can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('discharge.patient', pid=p.id) }}" class="{{ 'on' if active == 'discharge' }}">{{ _("Discharge") }}</a>{% endif %}
   {% if can('clinical') and user.role != 'front_desk' and p.gender != 'Male' %}<a href="{{ url_for('maternity.patient', pid=p.id) }}" class="{{ 'on' if active == 'maternity' }}">{{ _("Pregnancy") }}</a>{% endif %}
+  {% if can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('maternity.fp_patient', pid=p.id) }}" class="{{ 'on' if active == 'fp' }}">{{ _("Family planning") }}</a>{% endif %}
   {% if can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('immunise.patient', pid=p.id) }}" class="{{ 'on' if active == 'immunise' }}">{{ _("Immunisations") }}</a>{% endif %}
   <a href="{{ url_for('care.results', pid=p.id) }}" class="{{ 'on' if active == 'results' }}">{{ _("Results") }}</a>
   <a href="{{ url_for('care.prescriptions', pid=p.id) }}" class="{{ 'on' if active == 'rx' }}">{{ _("Prescriptions") }}</a>
