@@ -1,6 +1,36 @@
 {% extends "base.html" %}
 {% from "_patient_nav.html" import tabs with context %}
-{% block title %}{{ _("Blood") }}{% endblock %}
+{% block title %}{{ _("Blood") }}{% if tx %}<section class="card"><h2>{{ _("Transfusions") }}</h2>
+{% for t in tx %}<article class="card">
+  <h3>{{ t.unit_number }}: {{ _(products[t.product]) }} {{ t.abo }} {{ _(rhd[t.rhd]) }}</h3>
+  <p>{{ _("Issued %(t)s", t=t.issued_at) }}{% if t.started_at %}, {{ _("started %(t)s", t=t.started_at) }}{% endif %}{% if t.ended_at %}, {{ _("ended %(t)s", t=t.ended_at) }}{% endif %}.
+    <span class="pill {{ 'ok' if t.outcome == 'given' else 'bad' if t.outcome.startswith('stopped') else 'warn' }}">{{ _(outcomes[t.outcome]) if t.outcome else _(steps[t.step]) }}</span>
+    {% if t.over_limit %}<span class="pill bad">{{ _("More than four hours since the unit left the fridge") }}</span>{% endif %}
+    {% for m in t.missing %}<span class="pill bad">{{ _(missing_words[m]) }}</span> {% endfor %}</p>
+  {% if t.signs %}<p>{{ _("Signs") }}: {% for s2 in t.signs %}{{ _(signs[s2]) }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  {% if t.note %}<p>{{ t.note }}</p>{% endif %}
+  {% if t.observations %}<div class="tbl-wrap"><table><tr><th>{{ _("Time") }}</th><th>{{ _("Temperature") }}</th><th>{{ _("Pulse") }}</th><th>{{ _("Blood pressure") }}</th><th>{{ _("Breathing rate") }}</th></tr>
+    {% for o in t.observations %}<tr><td class="nw">{{ o.taken_at }}</td><td>{{ o.temperature }}</td><td>{{ o.pulse }}</td><td>{{ o.systolic }}/{{ o.diastolic }}</td><td>{{ o.resp_rate }}</td></tr>{% endfor %}</table></div>{% endif %}
+  {% if t.step == 'check' %}<form method="post" action="{{ url_for('blood.tx_check', tid=t.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="tc-n{{ t.id }}">{{ _("Unit number from the bag's label") }}</label><input id="tc-n{{ t.id }}" name="unit_number" maxlength="30" autocomplete="off" required>
+    <label for="tc-s{{ t.id }}">{{ _("Second checker") }}</label><select id="tc-s{{ t.id }}" name="second">{% for u in staff %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Record the bedside check") }}</button></form>{% endif %}
+  {% if t.step != 'done' %}<form method="post" action="{{ url_for('blood.tx_observe', tid=t.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="to-t{{ t.id }}">{{ _("Temperature") }}</label><input id="to-t{{ t.id }}" name="temperature" inputmode="decimal" size="4" required>
+    <label for="to-p{{ t.id }}">{{ _("Pulse") }}</label><input id="to-p{{ t.id }}" name="pulse" inputmode="numeric" size="3" required>
+    <label for="to-s{{ t.id }}">{{ _("Systolic") }}</label><input id="to-s{{ t.id }}" name="systolic" inputmode="numeric" size="3" required>
+    <label for="to-d{{ t.id }}">{{ _("Diastolic") }}</label><input id="to-d{{ t.id }}" name="diastolic" inputmode="numeric" size="3" required>
+    <label for="to-r{{ t.id }}">{{ _("Breathing rate") }}</label><input id="to-r{{ t.id }}" name="resp_rate" inputmode="numeric" size="3" required>
+    <button type="submit">{{ _("Record observations") }}</button></form>{% endif %}
+  {% if t.step == 'start' %}<form method="post" action="{{ url_for('blood.tx_start', tid=t.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Start the transfusion") }}</button></form>{% endif %}
+  {% if t.step == 'running' %}<form method="post" action="{{ url_for('blood.tx_finish', tid=t.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="tf-o{{ t.id }}">{{ _("How it ended") }}</label><select id="tf-o{{ t.id }}" name="outcome">{% for k in ('given', 'stopped_reaction', 'stopped_other') %}<option value="{{ k }}">{{ _(outcomes[k]) }}</option>{% endfor %}</select>
+    <fieldset><legend>{{ _("Signs of a reaction") }}</legend>{% for k, l in signs.items() %}<label><input type="checkbox" name="signs" value="{{ k }}"> {{ _(l) }}</label> {% endfor %}</fieldset>
+    <label for="tf-n{{ t.id }}">{{ _("Note") }}</label><input id="tf-n{{ t.id }}" name="note" maxlength="300">
+    <button type="submit">{{ _("End the transfusion") }}</button></form>{% endif %}
+  {% if t.step in ('check', 'start') %}<form method="post" action="{{ url_for('blood.tx_not_used', tid=t.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Not used: discard the unit") }}</button></form>{% endif %}
+</article>{% endfor %}</section>{% endif %}
+{% endblock %}
 {% block body %}
 <h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("blood") }}</h1>
 {{ tabs(p, 'blood') }}
@@ -22,6 +52,38 @@
 <p class="muted small">{{ _("A group is confirmed when two samples taken on different days agree.") }}</p></section>
 {% if matches %}<section class="card"><h2>{{ _("Units in stock that suit this person") }}</h2>
 {% for k, label in products.items() %}<h3>{{ _(label) }}</h3>
-  {% if matches[k] %}<ul>{% for u in matches[k] %}<li>{{ u.unit_number }}: {{ u.abo }} {{ _(rhd[u.rhd]) }}, {{ _("expires %(d)s", d=u.expires_on) }}{% if u.soon %} <span class="pill warn">{{ _("Expires soon") }}</span>{% endif %}</li>{% endfor %}</ul>
+  {% if matches[k] %}<ul>{% for u in matches[k] %}<li>{{ u.unit_number }}: {{ u.abo }} {{ _(rhd[u.rhd]) }}, {{ _("expires %(d)s", d=u.expires_on) }}{% if u.soon %} <span class="pill warn">{{ _("Expires soon") }}</span>{% endif %}
+    <form method="post" action="{{ url_for('blood.issue', pid=p.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="unit_id" value="{{ u.id }}">
+      <button type="submit">{{ _("Issue for this person") }}</button></form></li>{% endfor %}</ul>
   {% else %}<p class="muted">{{ _("None in stock.") }}</p>{% endif %}{% endfor %}</section>{% endif %}
+{% if tx %}<section class="card"><h2>{{ _("Transfusions") }}</h2>
+{% for t in tx %}<article class="card">
+  <h3>{{ t.unit_number }}: {{ _(products[t.product]) }} {{ t.abo }} {{ _(rhd[t.rhd]) }}</h3>
+  <p>{{ _("Issued %(t)s", t=t.issued_at) }}{% if t.started_at %}, {{ _("started %(t)s", t=t.started_at) }}{% endif %}{% if t.ended_at %}, {{ _("ended %(t)s", t=t.ended_at) }}{% endif %}.
+    <span class="pill {{ 'ok' if t.outcome == 'given' else 'bad' if t.outcome.startswith('stopped') else 'warn' }}">{{ _(outcomes[t.outcome]) if t.outcome else _(steps[t.step]) }}</span>
+    {% if t.over_limit %}<span class="pill bad">{{ _("More than four hours since the unit left the fridge") }}</span>{% endif %}
+    {% for m in t.missing %}<span class="pill bad">{{ _(missing_words[m]) }}</span> {% endfor %}</p>
+  {% if t.signs %}<p>{{ _("Signs") }}: {% for s2 in t.signs %}{{ _(signs[s2]) }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  {% if t.note %}<p>{{ t.note }}</p>{% endif %}
+  {% if t.observations %}<div class="tbl-wrap"><table><tr><th>{{ _("Time") }}</th><th>{{ _("Temperature") }}</th><th>{{ _("Pulse") }}</th><th>{{ _("Blood pressure") }}</th><th>{{ _("Breathing rate") }}</th></tr>
+    {% for o in t.observations %}<tr><td class="nw">{{ o.taken_at }}</td><td>{{ o.temperature }}</td><td>{{ o.pulse }}</td><td>{{ o.systolic }}/{{ o.diastolic }}</td><td>{{ o.resp_rate }}</td></tr>{% endfor %}</table></div>{% endif %}
+  {% if t.step == 'check' %}<form method="post" action="{{ url_for('blood.tx_check', tid=t.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="tc-n{{ t.id }}">{{ _("Unit number from the bag's label") }}</label><input id="tc-n{{ t.id }}" name="unit_number" maxlength="30" autocomplete="off" required>
+    <label for="tc-s{{ t.id }}">{{ _("Second checker") }}</label><select id="tc-s{{ t.id }}" name="second">{% for u in staff %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Record the bedside check") }}</button></form>{% endif %}
+  {% if t.step != 'done' %}<form method="post" action="{{ url_for('blood.tx_observe', tid=t.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="to-t{{ t.id }}">{{ _("Temperature") }}</label><input id="to-t{{ t.id }}" name="temperature" inputmode="decimal" size="4" required>
+    <label for="to-p{{ t.id }}">{{ _("Pulse") }}</label><input id="to-p{{ t.id }}" name="pulse" inputmode="numeric" size="3" required>
+    <label for="to-s{{ t.id }}">{{ _("Systolic") }}</label><input id="to-s{{ t.id }}" name="systolic" inputmode="numeric" size="3" required>
+    <label for="to-d{{ t.id }}">{{ _("Diastolic") }}</label><input id="to-d{{ t.id }}" name="diastolic" inputmode="numeric" size="3" required>
+    <label for="to-r{{ t.id }}">{{ _("Breathing rate") }}</label><input id="to-r{{ t.id }}" name="resp_rate" inputmode="numeric" size="3" required>
+    <button type="submit">{{ _("Record observations") }}</button></form>{% endif %}
+  {% if t.step == 'start' %}<form method="post" action="{{ url_for('blood.tx_start', tid=t.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Start the transfusion") }}</button></form>{% endif %}
+  {% if t.step == 'running' %}<form method="post" action="{{ url_for('blood.tx_finish', tid=t.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="tf-o{{ t.id }}">{{ _("How it ended") }}</label><select id="tf-o{{ t.id }}" name="outcome">{% for k in ('given', 'stopped_reaction', 'stopped_other') %}<option value="{{ k }}">{{ _(outcomes[k]) }}</option>{% endfor %}</select>
+    <fieldset><legend>{{ _("Signs of a reaction") }}</legend>{% for k, l in signs.items() %}<label><input type="checkbox" name="signs" value="{{ k }}"> {{ _(l) }}</label> {% endfor %}</fieldset>
+    <label for="tf-n{{ t.id }}">{{ _("Note") }}</label><input id="tf-n{{ t.id }}" name="note" maxlength="300">
+    <button type="submit">{{ _("End the transfusion") }}</button></form>{% endif %}
+  {% if t.step in ('check', 'start') %}<form method="post" action="{{ url_for('blood.tx_not_used', tid=t.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Not used: discard the unit") }}</button></form>{% endif %}
+</article>{% endfor %}</section>{% endif %}
 {% endblock %}

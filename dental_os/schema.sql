@@ -4310,3 +4310,49 @@ CREATE TABLE IF NOT EXISTS blood_units (
   CHECK ((status = 'discarded') = (discarded_on IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_blood_units_stock ON blood_units(clinic_id, status, expires_on);
+
+-- 0.142: transfusions. A unit is issued from stock for one person, checked at the bedside by two staff (the unit number typed from the bag must match),
+-- started after a baseline set of observations, observed again at about fifteen minutes and after the end, and finished or stopped (with any signs
+-- of a reaction). A unit that is issued and not used is discarded, never put back into stock.
+CREATE TABLE IF NOT EXISTS transfusions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  unit_id INTEGER NOT NULL REFERENCES blood_units(id),
+  issued_at TEXT NOT NULL,
+  issued_by INTEGER NOT NULL REFERENCES users(id),
+  checked_at TEXT,
+  checked_by INTEGER REFERENCES users(id),
+  second_checker INTEGER REFERENCES users(id),
+  started_at TEXT,
+  ended_at TEXT,
+  outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','given','stopped_reaction','stopped_other','not_used')),
+  reaction_signs TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, unit_id),
+  CHECK ((checked_at IS NULL) = (checked_by IS NULL) AND (checked_at IS NULL) = (second_checker IS NULL)),
+  CHECK (second_checker IS NULL OR second_checker != checked_by),
+  CHECK (started_at IS NULL OR checked_at IS NOT NULL),
+  CHECK (ended_at IS NULL OR started_at IS NOT NULL),
+  CHECK ((outcome IN ('given','stopped_reaction','stopped_other')) = (ended_at IS NOT NULL)),
+  CHECK (outcome != 'not_used' OR started_at IS NULL),
+  CHECK ((reaction_signs != '') <= (outcome = 'stopped_reaction'))
+);
+CREATE INDEX IF NOT EXISTS idx_transfusions_patient ON transfusions(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS transfusion_observations (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  transfusion_id INTEGER NOT NULL REFERENCES transfusions(id),
+  taken_at TEXT NOT NULL,
+  temperature REAL NOT NULL CHECK (temperature BETWEEN 30 AND 45),
+  pulse INTEGER NOT NULL CHECK (pulse BETWEEN 20 AND 250),
+  systolic INTEGER NOT NULL CHECK (systolic BETWEEN 40 AND 300),
+  diastolic INTEGER NOT NULL CHECK (diastolic BETWEEN 20 AND 200),
+  resp_rate INTEGER NOT NULL CHECK (resp_rate BETWEEN 4 AND 80),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (diastolic < systolic)
+);
+CREATE INDEX IF NOT EXISTS idx_transfusion_observations ON transfusion_observations(clinic_id, transfusion_id);

@@ -2,7 +2,7 @@
 {% block title %}{{ _("Blood fridge") }}{% endblock %}
 {% block body %}
 <h1>{{ _("Blood fridge") }}</h1>
-<p class="muted small">{{ _("Units of blood in stock, soonest expiry first. A unit leaves stock when it is given or discarded.") }}</p>
+<p class="muted small">{{ _("Units of blood in stock, soonest expiry first. A unit leaves stock when it is given or discarded.") }} <a href="{{ url_for('blood.transfusions') }}">{{ _("Transfusions") }}</a></p>
 {% if s.expired %}<p class="pill bad">{{ _("%(n)s expired units are still in stock. Discard them.", n=s.expired) }}</p>{% endif %}
 <section class="card"><h2>{{ _("In stock") }}</h2>
 {% if s.units %}<div class="tbl-wrap"><table><tr><th>{{ _("Unit number") }}</th><th>{{ _("Product") }}</th><th>{{ _("Group") }}</th><th>{{ _("Expires") }}</th><th></th></tr>
