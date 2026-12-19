@@ -17,7 +17,12 @@ Audit entries say what happened and never carry the words typed into the complai
 Warning Score 2, NEWS2, and its risk level), marks an adult waiting with no readings yet, and marks a person whose latest score is high (7 or more,
 an emergency response under NEWS2) while their triage level is 3, 4 or 5, as a prompt to look at the triage level again. NEWS2 is for adults
 (16 and over), so children get no score and no mark. The report adds how many arrivals had readings and the median time from arrival to the first
-set."""
+set.
+
+0.131, four-hour breaches: the board marks anyone who has been in the department for more than four hours, and a clinician records why a stay went
+past four hours, from the clinic's list of reasons (waiting for a bed, for a specialist, for test results, for transport, kept for a clinical
+reason, or other). The report counts stays over four hours by reason, and those with no reason yet. The list is this clinic's own, made for its
+reviews; it is not a national list."""
 import math
 import statistics
 
@@ -28,6 +33,8 @@ ARRIVAL_MODES = {"walk_in": "Walked in", "ambulance": "Ambulance", "police": "Br
                  "other": "Other"}
 ARRIVAL_WORDS = dict(ARRIVAL_MODES, unknown="Not recorded")          # 'unknown' is only for emergency visits made before 0.86
 RETRIAGE_REASONS = {"worse": "Got worse", "better": "Got better", "new_information": "New information", "error": "The first level was wrong"}
+BREACH_REASONS = {"bed": "Waiting for a bed", "specialist": "Waiting for a specialist", "results": "Waiting for test results",
+                  "transport": "Waiting for transport or a transfer", "clinical": "Kept for a clinical reason", "other": "Other"}
 DECISIONS = {"home": "Go home", "admit": "Admit", "refer": "Refer on", "transfer": "Transfer"}
 # The longest a person at each triage level should wait to see a clinician, in minutes (Manchester Triage System).
 TARGET_MINUTES = {1: 0, 2: 10, 3: 60, 4: 120, 5: 240}
@@ -164,9 +171,31 @@ def decide(db, clinic, user, vid, decision, at=None, now=None):
     audit.log(db, cid, user["id"], "ed.decide", "visit", vid, decision)
 
 
+def set_breach(db, clinic, user, vid, reason, now=None):
+    """Record why an emergency stay went past four hours. The stay must be over four hours: to its end, or to now while the person is here.
+    The reason can be changed."""
+    cid, now = clinic["id"], _now(clinic, now)
+    row = V.get(db, cid, vid)
+    if not row or row["visit_type"] != "emergency" or not row["arrived_at"]:
+        raise EmergencyError("That visit was not found.")
+    if not isinstance(reason, str) or reason not in BREACH_REASONS:
+        raise EmergencyError("Pick why the stay went past four hours, from the list.")
+    if row["status"] == "in":
+        end = now
+    elif row["status"] == "finished" and row["ended_at"]:
+        end = parse_dt(row["ended_at"])
+    else:
+        raise EmergencyError("That visit was not found.")
+    if _minutes(parse_dt(row["arrived_at"]), end) <= FOUR_HOURS:
+        raise EmergencyError("A reason is only for a stay of more than four hours.")
+    ep = _ensure(db, row)
+    db.execute("UPDATE ed_episodes SET breach_reason = ?, updated_at = datetime('now') WHERE id = ? AND clinic_id = ?", (reason, ep["id"], cid))
+    audit.log(db, cid, user["id"], "ed.breach", "visit", vid, reason)
+
+
 _BOARD = """SELECT v.id, v.patient_id, v.status, v.visit_type, v.reason, v.triage_level, v.arrived_at, p.first_name, p.last_name, p.dob,
                    COALESCE(e.arrival_mode, 'unknown') AS arrival_mode, e.seen_at, COALESCE(e.decision, '') AS decision, e.decision_at,
-                   sp.name AS seen_by, b.label AS bed, w.name AS ward
+                   COALESCE(e.breach_reason, '') AS breach_reason, sp.name AS seen_by, b.label AS bed, w.name AS ward
             FROM visits v JOIN patients p ON p.id = v.patient_id AND p.clinic_id = v.clinic_id
             LEFT JOIN ed_episodes e ON e.visit_id = v.id AND e.clinic_id = v.clinic_id
             LEFT JOIN providers sp ON sp.id = e.seen_by_provider_id
@@ -202,6 +231,7 @@ def board(db, clinic, now=None):
         r["news"] = dict(reading) if reading else None
         r["adult"] = nursing.is_adult(r, now.date())
         r["no_readings"] = r["adult"] and reading is None
+        r["over_4h"] = r["waiting_min"] > FOUR_HOURS
         r["news_check"] = bool(reading) and reading["news_level"] == HIGH_SCORE_LEVEL and r["triage_level"] >= 3
         if r["seen_at"]:
             r["seen_min"] = max(0, _minutes(arrived, parse_dt(r["seen_at"])))
@@ -213,7 +243,8 @@ def board(db, clinic, now=None):
             waiting.append(r)
     return {"waiting": waiting, "seen": seen, "total": len(waiting) + len(seen), "waiting_count": len(waiting), "seen_count": len(seen),
             "over_count": sum(1 for r in waiting if r["over_target"]),
-            "no_readings_count": sum(1 for r in waiting if r["no_readings"]), "check_count": sum(1 for r in waiting + seen if r["news_check"])}
+            "no_readings_count": sum(1 for r in waiting if r["no_readings"]), "check_count": sum(1 for r in waiting + seen if r["news_check"]),
+            "over_4h_count": sum(1 for r in waiting + seen if r["over_4h"])}
 
 
 def _day(text):
@@ -250,7 +281,7 @@ def report(db, clinic, start, end):
     if (last - first).days + 1 > MAX_DAYS:
         raise EmergencyError("Pick a range of one year or less.")
     rows = db.execute("""SELECT v.id, v.triage_level, v.arrived_at, v.ended_at, v.status, v.disposition, COALESCE(e.arrival_mode, 'unknown') AS arrival_mode,
-                                e.seen_at,
+                                e.seen_at, COALESCE(e.breach_reason, '') AS breach_reason,
                                 COALESCE((SELECT c.from_level FROM ed_triage_changes c WHERE c.visit_id = v.id ORDER BY c.id LIMIT 1), v.triage_level) AS first_level
                          FROM visits v LEFT JOIN ed_episodes e ON e.visit_id = v.id AND e.clinic_id = v.clinic_id
                          WHERE v.clinic_id = ? AND v.visit_type = 'emergency' AND v.arrived_at IS NOT NULL
@@ -259,6 +290,8 @@ def report(db, clinic, start, end):
     by_mode = {mode: 0 for mode in ARRIVAL_WORDS}
     waits, in_target, stays, within_4h, left_unseen, admitted = [], 0, [], 0, 0, 0
     to_first = []
+    breaches = {k: 0 for k in BREACH_REASONS}
+    breaches[""] = 0
     for r in rows:
         first = db.execute("SELECT MIN(taken_at) FROM nursing_observations WHERE clinic_id = ? AND visit_id = ? AND void_reason = ''",
                            (cid, r["id"])).fetchone()[0]
@@ -275,6 +308,8 @@ def report(db, clinic, start, end):
             stay = _minutes(arrived, parse_dt(r["ended_at"]))
             stays.append(stay)
             within_4h += stay <= FOUR_HOURS
+            if stay > FOUR_HOURS:
+                breaches[r["breach_reason"] if r["breach_reason"] in BREACH_REASONS else ""] += 1
             left_unseen += r["disposition"] == "left_without_being_seen"
             admitted += r["disposition"] == "admitted"
     arrivals, finished = len(rows), len(stays)
@@ -282,19 +317,25 @@ def report(db, clinic, start, end):
             "seen": len(waits), "door_to_seen_median": _median(waits), "door_to_seen_p90": _nearest_rank(waits, 0.9), "seen_in_target_pct": _pct(in_target, len(waits)),
             "finished": finished, "stay_median": _median(stays), "within_4h_pct": _pct(within_4h, finished),
             "left_unseen": left_unseen, "left_unseen_pct": _pct(left_unseen, arrivals), "admitted": admitted, "admitted_pct": _pct(admitted, finished),
-            "with_readings": len(to_first), "with_readings_pct": _pct(len(to_first), arrivals), "to_first_reading_median": _median(to_first)}
+            "with_readings": len(to_first), "with_readings_pct": _pct(len(to_first), arrivals), "to_first_reading_median": _median(to_first),
+            "over_4h": finished - within_4h, "breaches": {k: v for k, v in breaches.items() if k}, "breach_unexplained": breaches[""]}
 
 
 def for_patient(db, cid, pid, limit=100):
     """One person's emergency visits, newest first, with how they arrived, who saw them, the decision, and how many times the level changed."""
     rows = db.execute("""SELECT v.id, v.status, v.reason, v.triage_level, v.arrived_at, v.ended_at, v.disposition, COALESCE(e.arrival_mode, 'unknown') AS arrival_mode,
                                 e.seen_at, COALESCE(e.decision, '') AS decision, e.decision_at, sp.name AS seen_by,
+                                COALESCE(e.breach_reason, '') AS breach_reason,
                                 (SELECT COUNT(*) FROM ed_triage_changes c WHERE c.visit_id = v.id) AS changes
                          FROM visits v LEFT JOIN ed_episodes e ON e.visit_id = v.id AND e.clinic_id = v.clinic_id
                          LEFT JOIN providers sp ON sp.id = e.seen_by_provider_id
                          WHERE v.clinic_id = ? AND v.patient_id = ? AND v.visit_type = 'emergency' AND v.arrived_at IS NOT NULL
                          ORDER BY v.arrived_at DESC, v.id DESC LIMIT ?""", (cid, pid, limit)).fetchall()
-    return [dict(r) for r in rows]
+    out = [dict(r) for r in rows]
+    for r in out:
+        end = parse_dt(r["ended_at"]) if r["status"] == "finished" and r["ended_at"] else None
+        r["over_4h"] = bool(end) and _minutes(parse_dt(r["arrived_at"]), end) > FOUR_HOURS
+    return out
 
 
 def changes(db, cid, vid):

@@ -3147,6 +3147,7 @@ CREATE TABLE IF NOT EXISTS ed_episodes (
   seen_recorded_by INTEGER REFERENCES users(id),
   decision TEXT NOT NULL DEFAULT '' CHECK (decision IN ('','home','admit','refer','transfer')),
   decision_at TEXT,
+  breach_reason TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   CHECK (decision = '' OR (seen_at IS NOT NULL AND decision_at IS NOT NULL)),

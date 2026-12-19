@@ -55,7 +55,7 @@ def _back(default):
 
 def _words():
     return {"triage": VS.TRIAGE, "modes": E.ARRIVAL_MODES, "mode_words": E.ARRIVAL_WORDS, "reasons": E.RETRIAGE_REASONS, "decisions": E.DECISIONS,
-            "allowed": VS.ALLOWED, "dispositions": VS.DISPOSITIONS, "news_levels": _news_levels()}
+            "allowed": VS.ALLOWED, "dispositions": VS.DISPOSITIONS, "news_levels": _news_levels(), "breach_reasons": E.BREACH_REASONS}
 
 
 def _news_levels():
@@ -79,7 +79,7 @@ def report():
         data = E.report(get_db(), g.clinic, start, end)
     except E.EmergencyError as exc:
         flash(str(exc), "error")
-    return render_template("ed_report.html", r=data, start=start, end=end, triage=VS.TRIAGE, mode_words=E.ARRIVAL_WORDS, targets=E.TARGET_MINUTES)
+    return render_template("ed_report.html", r=data, start=start, end=end, triage=VS.TRIAGE, mode_words=E.ARRIVAL_WORDS, targets=E.TARGET_MINUTES, breach_reasons=E.BREACH_REASONS)
 
 
 @bp.get("/ed/patient/<int:pid>")
@@ -117,6 +117,14 @@ def see(vid):
     f = request.form
     return _do(lambda: E.see(get_db(), g.clinic, g.user, vid, _whole(f.get("provider_id")), (f.get("at") or "").strip() or None),
                "It is recorded that a clinician has seen the person.", _back(url_for("emergency.board")))
+
+
+@bp.post("/ed/<int:vid>/breach")
+@clinical_required
+def breach(vid):
+    _visit(vid)
+    return _do(lambda: E.set_breach(get_db(), g.clinic, g.user, vid, request.form.get("reason")), "The reason is recorded.",
+               _back(url_for("emergency.board")))
 
 
 @bp.post("/ed/<int:vid>/decide")

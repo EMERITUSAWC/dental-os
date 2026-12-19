@@ -22,6 +22,11 @@
     <tr><td>{{ _("Nine in ten were seen within (min)") }}</td><td>{{ num(r.door_to_seen_p90) }}</td></tr>
     <tr><td>{{ _("Seen within their target") }}</td><td>{{ num(r.seen_in_target_pct, '%') }}</td></tr></table>
 </section>
+<section class="card"><h2>{{ _("Stays over four hours") }}: {{ r.over_4h }}</h2>
+  <p class="muted small">{{ _("Finished stays longer than four hours, by the reason recorded. The reasons are this clinic's own list.") }}</p>
+  <table>{% for k, label in breach_reasons.items() %}<tr><td>{{ _(label) }}</td><td>{{ r.breaches[k] }}</td></tr>{% endfor %}
+    <tr><td>{{ _("No reason recorded") }}</td><td>{% if r.breach_unexplained %}<span class="pill warn">{{ r.breach_unexplained }}</span>{% else %}0{% endif %}</td></tr></table>
+</section>
 <section class="card"><h2>{{ _("Readings") }}</h2>
   <table><tr><td>{{ _("Arrivals with at least one set of readings") }}</td><td>{{ r.with_readings }} ({{ num(r.with_readings_pct, '%') }})</td></tr>
     <tr><td>{{ _("Median time from arrival to the first readings (min)") }}</td><td>{{ num(r.to_first_reading_median) }}</td></tr></table>
