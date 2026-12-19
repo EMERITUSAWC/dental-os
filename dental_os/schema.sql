@@ -3994,3 +3994,29 @@ CREATE TABLE IF NOT EXISTS iptp_doses (
 );
 CREATE INDEX IF NOT EXISTS idx_iptp_doses_pregnancy ON iptp_doses(clinic_id, pregnancy_id, given_on);
 CREATE INDEX IF NOT EXISTS idx_iptp_doses_patient ON iptp_doses(clinic_id, patient_id);
+
+-- 0.133: malaria supplies from stock. A manager links each kind of malaria supply (the RDT kit, each antimalarial, SP for IPTp) to a stock item
+-- and how many units one use takes. Recording a case or an SP dose then takes them from stock, soonest expiry first, and the moves are kept.
+CREATE TABLE IF NOT EXISTS malaria_stock_links (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  kind TEXT NOT NULL CHECK (kind IN ('rdt','act','artesunate_injection','artemether_injection','rectal_artesunate','sp')),
+  stock_item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 100),
+  UNIQUE (clinic_id, kind)
+);
+CREATE TABLE IF NOT EXISTS malaria_case_moves (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES malaria_cases(id),
+  move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  kind TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_malaria_case_moves_case ON malaria_case_moves(clinic_id, case_id);
+CREATE TABLE IF NOT EXISTS iptp_dose_moves (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  dose_id INTEGER NOT NULL REFERENCES iptp_doses(id),
+  move_id INTEGER NOT NULL REFERENCES stock_moves(id)
+);
+CREATE INDEX IF NOT EXISTS idx_iptp_dose_moves_dose ON iptp_dose_moves(clinic_id, dose_id);

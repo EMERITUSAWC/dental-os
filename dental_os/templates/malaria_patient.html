@@ -23,6 +23,7 @@
     <td>{% for m in r.marks %}<span class="pill warn">{{ _(marks[m]) }}</span> {% else %}-{% endfor %}</td>
     <td class="small">{% if r.void_reason %}{{ _("Struck out") }}: {{ _(strike_reasons[r.void_reason]) }}
       {% else %}<form method="post" action="{{ url_for('malaria.strike', case_id=r.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <label class="small"><input type="checkbox" name="used" value="1"> {{ _("Supplies were used") }}</label>
         <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for kk, label in strike_reasons.items() %}<option value="{{ kk }}">{{ _(label) }}</option>{% endfor %}</select>
         <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}
 </table></div>

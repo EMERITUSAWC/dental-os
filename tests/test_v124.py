@@ -169,7 +169,7 @@ class Recall(Svc):
         self.assertEqual([(r["patient_id"], r["what"], r["qty"]) for r in stock.supplied_from(self.conn, 1, p)], [(2, "pill_combined", 2)])
         self.assertEqual(stock.supplied_from(self.conn, 2, b), [])
         page = self.page(self.login("dent"), f"/stock/item/{self.vax}/batch/{b}")
-        self.assertIn("Vaccines and family planning given from it", page)
+        self.assertIn("Vaccines, family planning and malaria supplies given from it", page)
         self.assertIn("Kofi Young", page)
         self.assertIn("Combined pill", self.page(self.login("dent"), f"/stock/item/{self.pill}/batch/{p}"))
 

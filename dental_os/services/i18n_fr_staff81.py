@@ -9,7 +9,6 @@ STAFF81 = {
     'Not taken from stock': 'Non pris dans le stock',
     'Supplies from stock': 'Fournitures prises dans le stock',
     'Taken from stock item': 'Pris dans l’article en stock',
-    'Vaccines and family planning given from it': 'Vaccins et planification familiale fournis à partir de ce lot',
 }
 
 MESSAGES81 = {

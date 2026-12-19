@@ -57,11 +57,14 @@ def give(db, clinic, user, pregnancy_id, given_on=None, now=None):
             raise MaternityError("Doses must be at least one month apart.")
     did = db.execute("""INSERT INTO iptp_doses(clinic_id, patient_id, pregnancy_id, given_on, gestation_days, recorded_by) VALUES (?,?,?,?,?,?)""",
                      (cid, preg["patient_id"], pregnancy_id, day.isoformat(), days, user["id"])).lastrowid
+    from .malaria import take_supply
+    for move_id in take_supply(db, clinic, user, "sp", "IPTp"):      # 0.133: SP from stock when linked
+        db.execute("INSERT INTO iptp_dose_moves(clinic_id, dose_id, move_id) VALUES (?,?,?)", (cid, did, move_id))
     audit.log(db, cid, user["id"], "iptp.dose", "pregnancy", pregnancy_id, "sp")
     return did
 
 
-def strike(db, clinic, user, dose_id, reason, now=None):
+def strike(db, clinic, user, dose_id, reason, now=None, put_back=True):
     cid, today = clinic["id"], _today(clinic, now)
     row = db.execute("SELECT * FROM iptp_doses WHERE id = ? AND clinic_id = ?", (dose_id, cid)).fetchone() if _is_id(dose_id) else None
     if not row or row["void_reason"]:
@@ -72,6 +75,15 @@ def strike(db, clinic, user, dose_id, reason, now=None):
         raise MaternityError("Pick why it is struck out, from the list.")
     db.execute("UPDATE iptp_doses SET void_reason = ?, voided_at = ?, voided_by = ? WHERE id = ? AND clinic_id = ?",
                (reason, today.isoformat(), user["id"], dose_id, cid))
+    if not isinstance(put_back, bool):
+        raise MaternityError("Say whether the SP goes back into stock.")
+    if put_back:
+        from .malaria import MalariaError, put_back_move
+        for m in db.execute("SELECT move_id FROM iptp_dose_moves WHERE clinic_id = ? AND dose_id = ?", (cid, dose_id)).fetchall():
+            try:
+                put_back_move(db, clinic, user, m["move_id"], "IPTp dose struck out")
+            except MalariaError as exc:
+                raise MaternityError(str(exc))
     audit.log(db, cid, user["id"], "iptp.strike", "pregnancy", row["pregnancy_id"], reason)
 
 

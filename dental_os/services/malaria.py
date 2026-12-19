@@ -10,7 +10,13 @@ giving pre-referral artesunate by suppository or injection before a severely ill
 - a severe case got neither an injection of artesunate or artemether nor a referral.
 The marks are prompts for the clinic's own quality checks, not orders: the clinician decides. The report gives the counts a district return asks
 for: suspected, tested, positive (and under 5), the test positivity rate, severe cases, and the marks.
-Audit entries say what happened and the result code, never a note."""
+Audit entries say what happened and the result code, never a note.
+
+0.133, supplies from stock: a manager links each kind of supply (the RDT kit, each antimalarial in the list, and SP for IPTp) to a stock item and
+the units one use takes. Recording a case then takes an RDT kit for an RDT and the linked treatment, and an SP dose (services/iptp.py) takes the
+SP, each from batches in date and not recalled, soonest expiry first. A case is refused when the stock is short, so the count never goes below
+zero. Striking out a case or a dose puts the supplies back unless the person striking it says they were used. "Another antimalarial" and "No
+antimalarial" take nothing."""
 from datetime import date, timedelta
 
 from . import audit, patients as P, permissions
@@ -21,6 +27,8 @@ RESULTS = {"positive": "Positive", "negative": "Negative", "not_done": "Not test
 SEVERITY = {"uncomplicated": "Uncomplicated", "severe": "Severe"}
 TREATMENTS = {"act": "ACT (artemisinin-based combination)", "artesunate_injection": "Artesunate injection", "artemether_injection": "Artemether injection",
               "rectal_artesunate": "Rectal artesunate before referral", "other_antimalarial": "Another antimalarial", "none": "No antimalarial"}
+STOCK_KINDS = {"rdt": "RDT kit (one test)", "act": "ACT (one course)", "artesunate_injection": "Artesunate injection (one dose)",
+               "artemether_injection": "Artemether injection (one dose)", "rectal_artesunate": "Rectal artesunate (one dose)", "sp": "SP for IPTp (one dose)"}
 MARKS = {"untested": "Antimalarial without a test", "negative_treated": "Antimalarial after a negative test",
          "no_act": "Confirmed uncomplicated case without an ACT", "severe_unmanaged": "Severe case without an injection or a referral"}
 UNDER_FIVE = 5
@@ -89,11 +97,14 @@ def record(db, clinic, user, pid, test, result, treatment, severity="", referred
     mid = db.execute("""INSERT INTO malaria_cases(clinic_id, patient_id, seen_on, age_years, pregnant, test, result, severity, treatment, referred, note,
                         recorded_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                      (cid, pid, day.isoformat(), age, preg, test, result, severity, treatment, ref, text, user["id"])).lastrowid
+    for kind in (["rdt"] if test == "rdt" else []) + ([treatment] if treatment in STOCK_KINDS else []):
+        for move_id in take_supply(db, clinic, user, kind, "Malaria"):
+            db.execute("INSERT INTO malaria_case_moves(clinic_id, case_id, move_id, kind) VALUES (?,?,?,?)", (cid, mid, move_id, kind))
     audit.log(db, cid, user["id"], "malaria.case", "malaria_case", mid, result)
     return mid
 
 
-def strike(db, clinic, user, case_id, reason, now=None):
+def strike(db, clinic, user, case_id, reason, now=None, put_back=True):
     cid, today = clinic["id"], _today(clinic, now)
     row = db.execute("SELECT * FROM malaria_cases WHERE id = ? AND clinic_id = ?", (case_id, cid)).fetchone() if _is_id(case_id) else None
     if not row or row["void_reason"]:
@@ -104,7 +115,61 @@ def strike(db, clinic, user, case_id, reason, now=None):
         raise MalariaError("Pick why it is struck out, from the list.")
     db.execute("UPDATE malaria_cases SET void_reason = ?, voided_at = ?, voided_by = ? WHERE id = ? AND clinic_id = ?",
                (reason, today.isoformat(), user["id"], case_id, cid))
+    if not isinstance(put_back, bool):
+        raise MalariaError("Say whether the supplies go back into stock.")
+    if put_back:
+        for m in db.execute("SELECT move_id FROM malaria_case_moves WHERE clinic_id = ? AND case_id = ?", (cid, case_id)).fetchall():
+            put_back_move(db, clinic, user, m["move_id"], "Malaria case struck out")
     audit.log(db, cid, user["id"], "malaria.strike", "malaria_case", case_id, reason)
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- supplies from stock (0.133)
+def link_stock(db, clinic, user, kind, item_id, quantity=1):
+    """A manager links a kind of supply to a stock item and the units one use takes, or unlinks it (item_id None)."""
+    from . import stock
+    cid = clinic["id"]
+    if user["role"] != "manager":
+        raise MalariaError("Only a manager can link supplies to stock.")
+    if kind not in STOCK_KINDS:
+        raise MalariaError("Pick the supply, from the list.")
+    if item_id is None:
+        db.execute("DELETE FROM malaria_stock_links WHERE clinic_id = ? AND kind = ?", (cid, kind))
+        audit.log(db, cid, user["id"], "malaria.stock_link", "malaria_stock", None, f"{kind} unlinked")
+        return
+    item = stock.get_item(db, cid, item_id) if _is_id(item_id) else None
+    if not item or not item["active"]:
+        raise MalariaError("Pick a stock item that is in use.")
+    if isinstance(quantity, bool) or not isinstance(quantity, int) or not 1 <= quantity <= 100:
+        raise MalariaError("Give the units one use takes as a whole number from 1 to 100.")
+    db.execute("DELETE FROM malaria_stock_links WHERE clinic_id = ? AND kind = ?", (cid, kind))
+    db.execute("INSERT INTO malaria_stock_links(clinic_id, kind, stock_item_id, quantity) VALUES (?,?,?,?)", (cid, kind, item_id, quantity))
+    audit.log(db, cid, user["id"], "malaria.stock_link", "malaria_stock", None, f"{kind} linked")
+
+
+def stock_links(db, cid):
+    return {r["kind"]: dict(r) for r in db.execute("""SELECT l.*, i.name AS item_name, i.unit FROM malaria_stock_links l
+                                                       JOIN stock_items i ON i.id = l.stock_item_id AND i.clinic_id = l.clinic_id WHERE l.clinic_id = ?""", (cid,))}
+
+
+def take_supply(db, clinic, user, kind, note):
+    """Take one use of a linked supply from stock. Returns the stock move ids, or [] when the kind is not linked."""
+    from . import stock
+    link = db.execute("SELECT * FROM malaria_stock_links WHERE clinic_id = ? AND kind = ?", (clinic["id"], kind)).fetchone()
+    if not link:
+        return []
+    try:
+        return [t[0] for t in stock.take(db, clinic, user["id"], link["stock_item_id"], link["quantity"], note=note)]
+    except stock.StockError as exc:
+        raise MalariaError(f"{STOCK_KINDS[kind]}: {exc}")
+
+
+def put_back_move(db, clinic, user, move_id, note):
+    from . import stock
+    m = db.execute("SELECT * FROM stock_moves WHERE id = ? AND clinic_id = ?", (move_id, clinic["id"])).fetchone()
+    try:
+        stock.move(db, clinic, user["id"], m["item_id"], "adjust", -m["qty"], note=note, from_move_id=m["from_move_id"])
+    except stock.StockError as exc:
+        raise MalariaError(str(exc))
 
 
 # ----------------------------------------------------------------------------------------------------------------------------- what to show

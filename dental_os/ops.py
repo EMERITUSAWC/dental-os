@@ -283,7 +283,13 @@ def stock_batch(item_id, batch_id):
     except STK.StockError:
         abort(404)
     return render_template("stock_batch.html", i=item, b=batch, rows=STK.received_by(db, g.clinic["id"], batch_id), today=_today().isoformat(),
-                           given=STK.supplied_from(db, g.clinic["id"], batch_id), fp_methods=FPL.METHODS)
+                           given=STK.supplied_from(db, g.clinic["id"], batch_id), fp_methods=FPL.METHODS,
+                           malaria_kinds=_malaria_kinds())
+
+
+def _malaria_kinds():
+    from .services import malaria
+    return malaria.STOCK_KINDS
 
 
 @bp.route("/stock/items/new", methods=["GET", "POST"])

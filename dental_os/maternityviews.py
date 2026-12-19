@@ -128,7 +128,8 @@ def iptp_strike(did):
     row = get_db().execute("SELECT patient_id FROM iptp_doses WHERE id = ? AND clinic_id = ?", (did, g.clinic["id"])).fetchone()
     if not row:
         abort(404)
-    return _do(lambda: IPTP.strike(get_db(), g.clinic, g.user, did, request.form.get("reason")), "The dose is struck out.",
+    return _do(lambda: IPTP.strike(get_db(), g.clinic, g.user, did, request.form.get("reason"), put_back=request.form.get("used") != "1"),
+               "The dose is struck out.",
                url_for("maternity.patient", pid=row["patient_id"]))
 
 
