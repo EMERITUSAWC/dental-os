@@ -116,8 +116,11 @@ class Iptp(Svc):
         IP.strike(self.conn, self.clinic, self.user(), e, "duplicate", now=day(), put_back=False)
         self.conn.commit()
         self.assertEqual(self.left(self.sp), {"S1": 1})
-        with self.assertRaises(M_ERR):
-            IP.strike(self.conn, self.clinic, self.user(), self.give(g, on="2026-09-08") if False else e, "duplicate", now=day(), put_back="no")
+        self.receive(self.sp, 3, "S2")
+        f = self.give(g, on="2026-09-08")
+        with self.assertRaises(M_ERR) as cm:
+            IP.strike(self.conn, self.clinic, self.user(), f, "duplicate", now=day(), put_back="no")
+        self.assertIn("back into stock", str(cm.exception))
         self.conn.rollback()
 
 
@@ -138,6 +141,7 @@ class BatchAndPrivacy(Svc):
         page = self.page(self.login("dent"), f"/stock/item/{self.sp}/batch/{s}")
         for word in ("Vaccines, family planning and malaria supplies given from it", "SP for IPTp (one dose)", "Ama Mensah"):
             self.assertIn(word, page)
+        self.assertEqual((stock.supplied_from(self.conn, 2, b), stock.supplied_from(self.conn, 2, s)), ([], []))
         self.assertEqual((privacy.CHILD["malaria_case_moves"], privacy.CHILD["iptp_dose_moves"]), (("case_id", "malaria_cases"), ("dose_id", "iptp_doses")))
 
 

@@ -22,4 +22,4 @@ planning supplies already come off the shelf (0.124). This version does the same
 
 - No reorder alert specific to malaria supplies (the stock page's own low-stock levels still apply) and no consumption report by supply.
 
-Tests: `tests/test_v133.py`.
+Tests: `tests/test_v133.py` (7). Of 17 deliberate breaks of the new code, 16 are caught; the one that gets through drops a clinic check on a join where the ids already belong to one clinic.
