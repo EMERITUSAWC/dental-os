@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Births report") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Births report") }}</h1>
+<p class="muted small">{{ _("Deliveries recorded between two dates. Blood loss of 500 ml or more is the WHO's usual definition of postpartum haemorrhage; low birth weight is under 2500 g; a five-minute Apgar score of 7 to 10 is normal.") }}
+  <a href="{{ url_for('maternity.board') }}">{{ _("Antenatal care") }}</a></p>
+<form method="get" action="{{ url_for('maternity.births') }}" class="row inline-form">
+  <label for="br-s">{{ _("From") }}</label><input id="br-s" type="date" name="start" value="{{ start }}">
+  <label for="br-e">{{ _("To") }}</label><input id="br-e" type="date" name="end" value="{{ end }}">
+  <button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<section class="card"><div class="tbl-wrap"><table>
+  <tr><th>{{ _("Deliveries") }}</th><td>{{ r.deliveries }}</td></tr>
+  <tr><th>{{ _("Babies") }}</th><td>{{ r.babies }} ({{ _("%(l)s born alive, %(s)s stillbirths", l=r.live, s=r.stillbirths) }})</td></tr>
+  <tr><th>{{ _("Caesareans") }}</th><td>{{ r.caesareans }}{% if r.caesarean_pct is not none %} ({{ r.caesarean_pct }}%){% endif %}</td></tr>
+  <tr><th>{{ _("Blood loss of 500 ml or more") }}</th><td>{{ r.pph }}{% if r.pph_pct is not none %} ({{ r.pph_pct }}%){% endif %}</td></tr>
+  <tr><th>{{ _("Low birth weight") }}</th><td>{{ r.low_weight }}{% if r.low_weight_pct is not none %} ({{ r.low_weight_pct }}%){% endif %}</td></tr>
+  <tr><th>{{ _("Below 7 at 5 minutes") }}</th><td>{{ r.low_apgar }}{% if r.low_apgar_pct is not none %} ({{ r.low_apgar_pct }}%){% endif %}</td></tr>
+</table></div>
+<h2>{{ _("How babies were born") }}</h2>
+<div class="tbl-wrap"><table>{% for k, label in modes.items() %}<tr><th>{{ _(label) }}</th><td>{{ r.by_mode[k] }}</td></tr>{% endfor %}</table></div></section>{% endif %}
+{% endblock %}

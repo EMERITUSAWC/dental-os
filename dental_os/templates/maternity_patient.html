@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_patient_nav.html" import tabs with context %}
+{% from "_delivery.html" import delivery_view with context %}
 {% block title %}{{ _("Pregnancy") }}{% endblock %}
 {% block body %}
 <h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("pregnancy") }}</h1>
@@ -33,6 +34,26 @@
     <label for="mc-note">{{ _("Note") }}</label><textarea id="mc-note" name="note" rows="2" maxlength="500"></textarea>
     <p><button class="primary" type="submit">{{ _("Record the contact") }}</button></p></form>
 </section>
+{% if c.gestation and c.gestation.weeks >= 20 %}<section class="card"><h2>{{ _("Record the delivery") }}</h2>
+  <form method="post" action="{{ url_for('maternity.delivery', pid=p.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="md-at">{{ _("Time of birth (leave empty for now)") }}</label><input id="md-at" type="datetime-local" name="delivered_at">
+    <label for="md-mode">{{ _("How the baby was born") }}</label>
+    <select id="md-mode" name="mode" required>{% for k, label in modes.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <label for="md-loss">{{ _("Blood loss (ml)") }}</label><input id="md-loss" name="blood_loss" inputmode="numeric" required>
+    <label for="md-per">{{ _("Perineum") }}</label>
+    <select id="md-per" name="perineum"><option value="">{{ _("Not recorded") }}</option>{% for k, label in perineum.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <label for="md-att">{{ _("Attendant") }}</label>
+    <select id="md-att" name="attendant_id"><option value="">{{ _("Not recorded") }}</option>{% for pr in providers %}<option value="{{ pr.id }}">{{ pr.name }}</option>{% endfor %}</select>
+    {% for n in range(1, 4) %}<fieldset><legend>{{ _("Baby %(n)s", n=n) }}{% if n > 1 %} {{ _("(leave empty if none)") }}{% endif %}</legend>
+      <select name="b{{ n }}_sex" aria-label="{{ _('Sex') }}">{% for k, label in sexes.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+      <select name="b{{ n }}_outcome" aria-label="{{ _('Outcome') }}">{% for k, label in birth_outcomes.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+      <input name="b{{ n }}_weight" inputmode="numeric" placeholder="{{ _('Weight (g)') }}" aria-label="{{ _('Weight (g)') }}"{{ ' required' if n == 1 }}>
+      <input name="b{{ n }}_apgar1" inputmode="numeric" placeholder="{{ _('Apgar at 1 minute') }}" aria-label="{{ _('Apgar at 1 minute') }}" style="width:7em">
+      <input name="b{{ n }}_apgar5" inputmode="numeric" placeholder="{{ _('Apgar at 5 minutes') }}" aria-label="{{ _('Apgar at 5 minutes') }}" style="width:7em">
+      <label><input type="checkbox" name="b{{ n }}_resus" value="1"> {{ _("Needed help to breathe") }}</label></fieldset>{% endfor %}
+    <label for="md-note">{{ _("Note") }}</label><textarea id="md-note" name="note" rows="2" maxlength="500"></textarea>
+    <p><button class="primary" type="submit">{{ _("Record the delivery") }}</button></p></form>
+</section>{% endif %}
 <section class="card"><h2>{{ _("End this pregnancy") }}</h2>
   <form method="post" action="{{ url_for('maternity.end', gid=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <select name="outcome" aria-label="{{ _('Outcome') }}" required>{% for k, label in outcomes.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
@@ -52,6 +73,7 @@
 {% endif %}
 {% for preg in ([c] if c else []) + d.past %}
 <section class="card"><h2>{% if preg.status == 'ongoing' %}{{ _("Contacts") }}{% else %}{{ _("Earlier pregnancy, due %(d)s", d=preg.edd) }}: {{ _(outcomes[preg.outcome]) }} ({{ preg.ended_on }}){% endif %}</h2>
+{% if preg.delivery %}<h3>{{ _("Delivery") }}</h3>{{ delivery_view(preg.delivery) }}<h3>{{ _("Contacts") }}</h3>{% endif %}
 {% if preg.contacts %}<div class="tbl-wrap"><table><tr><th>{{ _("Date") }}</th><th>{{ _("Weeks") }}</th><th>{{ _("Blood pressure") }}</th><th>{{ _("Weight (kg)") }}</th><th>{{ _("Fundal height (cm)") }}</th><th>{{ _("Baby's heart rate") }}</th><th>{{ _("Protein in the urine") }}</th><th>{{ _("Actions") }}</th></tr>
   {% for k in preg.contacts %}<tr {% if k.struck %}class="muted"{% endif %}><td class="nw">{{ k.seen_on }}</td><td>{{ k.gestation.text }}</td>
     <td>{{ k.systolic }}/{{ k.diastolic }}{% if 'bp' in k.flags and not k.struck %} <span class="pill bad">{{ _("140/90 or more") }}</span>{% endif %}</td>
