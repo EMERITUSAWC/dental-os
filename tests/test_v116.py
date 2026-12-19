@@ -137,6 +137,8 @@ class Report(Svc):
                           r["low_weight_pct"], r["low_apgar"], r["low_apgar_pct"]), (1, 2, 2, 0, 1, 100.0, 1, 1, 50.0, 1, 50.0))
         r = M.births_report(self.conn, self.clinic, iso(-60), iso(0))
         self.assertEqual((r["deliveries"], r["babies"], r["stillbirths"], r["by_mode"]["caesarean_planned"], r["by_mode"]["vaginal"]), (2, 3, 1, 1, 1))
+        self.assertEqual((r["low_apgar"], r["low_apgar_pct"], r["low_weight_pct"]), (1, 50.0, 33.3))        # Apgar shares are of babies born alive
+        self.assertEqual(M.births_report(self.conn, self.clinic, iso(-40), iso(-40))["deliveries"], 1)          # both days are included
         empty = M.births_report(self.conn, self.other, iso(-60), iso(0))
         self.assertEqual((empty["deliveries"], empty["caesarean_pct"]), (0, None))
         with self.assertRaises(M.MaternityError):
