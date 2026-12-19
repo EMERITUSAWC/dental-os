@@ -51,7 +51,7 @@ def _back(default):
 
 
 def _words():
-    return {"outcomes": M.OUTCOMES, "not_given_reasons": M.NOT_GIVEN_REASONS, "stop_reasons": M.STOP_REASONS, "all_stops": M.ALL_STOPS,
+    return {"schedules": M.SCHEDULES, "prn_reasons": M.PRN_REASONS, "every_hours": M.EVERY_HOURS, "outcomes": M.OUTCOMES, "not_given_reasons": M.NOT_GIVEN_REASONS, "stop_reasons": M.STOP_REASONS, "all_stops": M.ALL_STOPS,
             "strike_reasons": M.STRIKE_REASONS, "states": M.STATES}
 
 
@@ -80,8 +80,19 @@ def patient(pid):
 def start(pid):
     _patient(pid)
     f = request.form
-    return _do(lambda: M.start(get_db(), g.clinic, g.user, pid, _id(f.get("item")), f.get("times") or "", at=(f.get("at") or "").strip() or None),
-               "The medicine is on the ward round.", url_for("wardmed.patient", pid=pid))
+
+    def work():
+        schedule = f.get("schedule") or "times"
+        times = f.get("times") or ""
+        if schedule == "times" and not times.strip() and (f.get("every") or "").strip():
+            times = M.times_every((f.get("first") or "").strip(), _id(f.get("every")))     # 0.108: every so many hours from a first time
+        if schedule == "prn":
+            gap = _id(f.get("gap_hours"))
+            M.start(get_db(), g.clinic, g.user, pid, _id(f.get("item")), None, at=(f.get("at") or "").strip() or None, schedule="prn",
+                    max_per_day=_id(f.get("max_per_day")), min_gap_minutes=gap * 60 if isinstance(gap, int) else gap)
+        else:
+            M.start(get_db(), g.clinic, g.user, pid, _id(f.get("item")), times, at=(f.get("at") or "").strip() or None, schedule=schedule)
+    return _do(work, "The medicine is on the ward round.", url_for("wardmed.patient", pid=pid))
 
 
 @bp.post("/ward-medicines/round/<int:oid>/stop")
@@ -99,6 +110,17 @@ def dose(oid):
     f = request.form
     return _do(lambda: M.record(get_db(), g.clinic, g.user, oid, (f.get("due") or "").strip(), f.get("outcome"), reason=f.get("reason") or None,
                                 at=(f.get("at") or "").strip() or None, witness_id=_id(f.get("witness"))),
+               "The dose is recorded.", _back(url_for("wardmed.patient", pid=row["patient_id"])))
+
+
+@bp.post("/ward-medicines/round/<int:oid>/give")
+@clinical_required
+def give(oid):
+    """0.108: a dose of a medicine given as needed."""
+    row = _owned("ward_med_orders", oid)
+    f = request.form
+    return _do(lambda: M.give_prn(get_db(), g.clinic, g.user, oid, f.get("prn_reason"), at=(f.get("at") or "").strip() or None,
+                                  witness_id=_id(f.get("witness"))),
                "The dose is recorded.", _back(url_for("wardmed.patient", pid=row["patient_id"])))
 
 

@@ -3500,7 +3500,10 @@ CREATE TABLE IF NOT EXISTS ward_med_orders (
   patient_id INTEGER NOT NULL REFERENCES patients(id),
   visit_id INTEGER NOT NULL REFERENCES visits(id),
   prescription_item_id INTEGER NOT NULL REFERENCES prescription_items(id),
-  times TEXT NOT NULL,
+  schedule TEXT NOT NULL DEFAULT 'times' CHECK (schedule IN ('times','prn')),   -- 0.108: at set times of day, or as needed
+  times TEXT NOT NULL DEFAULT '',
+  max_per_day INTEGER,                                    -- 0.108: as needed: the most doses in any 24 hours
+  min_gap_minutes INTEGER,                                -- 0.108: as needed: the least time between two doses
   starts_at TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','stopped')),
   started_by INTEGER REFERENCES users(id),
@@ -3508,7 +3511,9 @@ CREATE TABLE IF NOT EXISTS ward_med_orders (
   stopped_by INTEGER REFERENCES users(id),
   stop_reason TEXT NOT NULL DEFAULT '' CHECK (stop_reason IN ('','course_done','changed','doctor_stopped','reaction','entered_wrongly','visit_ended','rx_cancelled')),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  CHECK (length(times) BETWEEN 5 AND 35),
+  CHECK ((schedule = 'times' AND length(times) BETWEEN 5 AND 35 AND max_per_day IS NULL AND min_gap_minutes IS NULL)
+         OR (schedule = 'prn' AND times = '' AND max_per_day IS NOT NULL AND min_gap_minutes IS NOT NULL
+             AND max_per_day BETWEEN 1 AND 24 AND min_gap_minutes BETWEEN 15 AND 1440)),
   CHECK ((status = 'active' AND stopped_at IS NULL AND stop_reason = '')
          OR (status = 'stopped' AND stopped_at IS NOT NULL AND stopped_at >= starts_at AND stop_reason != ''))
 );
@@ -3525,6 +3530,7 @@ CREATE TABLE IF NOT EXISTS ward_med_doses (
   outcome TEXT NOT NULL CHECK (outcome IN ('given','held','refused','missed')),
   reason TEXT NOT NULL DEFAULT '' CHECK (reason IN ('','nil_by_mouth','asleep','away','unwell','not_available','clinical_hold','declined','other')),
   given_at TEXT NOT NULL,
+  prn_reason TEXT NOT NULL DEFAULT '' CHECK (prn_reason IN ('','pain','nausea','fever','agitation','breathlessness','sleep','other')),  -- 0.108
   recorded_by INTEGER REFERENCES users(id),
   witness_by INTEGER REFERENCES users(id),
   void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
@@ -3532,6 +3538,7 @@ CREATE TABLE IF NOT EXISTS ward_med_doses (
   voided_by INTEGER REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   CHECK ((outcome = 'given' AND reason = '') OR (outcome != 'given' AND reason != '')),
+  CHECK (prn_reason = '' OR outcome = 'given'),
   CHECK (witness_by IS NULL OR (outcome = 'given' AND witness_by != recorded_by)),
   CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
 );

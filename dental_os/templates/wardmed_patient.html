@@ -14,7 +14,15 @@
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <label for="wm-item">{{ _("Prescribed medicine") }}</label>
     <select id="wm-item" name="item" required>{% for i in d.can_start %}<option value="{{ i.id }}">{{ i.name }} {{ i.strength }} {{ i.form }}: {{ i.dose }} ({{ i.issued_on }})</option>{% endfor %}</select>
-    <label for="wm-times">{{ _("Times of day, for example 08:00 14:00 20:00") }}</label><input id="wm-times" name="times" required maxlength="40">
+    <label for="wm-schedule">{{ _("When it is given") }}</label>
+    <select id="wm-schedule" name="schedule">{% for k, label in schedules.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <label for="wm-times">{{ _("Times of day, for example 08:00 14:00 20:00") }}</label><input id="wm-times" name="times" maxlength="40">
+    <p class="muted small">{{ _("Or a dose every so many hours from a first time:") }}</p>
+    <div class="row"><label for="wm-every">{{ _("Every") }}</label><select id="wm-every" name="every"><option value="">-</option>{% for h in every_hours %}<option value="{{ h }}">{{ _("%(n)s hours", n=h) }}</option>{% endfor %}</select>
+      <label for="wm-first">{{ _("from") }}</label><input id="wm-first" name="first" placeholder="08:00" maxlength="5"></div>
+    <p class="muted small">{{ _("As needed: the most doses in 24 hours and the least time between doses.") }}</p>
+    <div class="row"><label for="wm-max">{{ _("Most doses in 24 hours") }}</label><input id="wm-max" name="max_per_day" inputmode="numeric" maxlength="2">
+      <label for="wm-gap">{{ _("Hours between doses") }}</label><input id="wm-gap" name="gap_hours" inputmode="numeric" maxlength="2"></div>
     <label for="wm-at">{{ _("Start (leave empty for now)") }}</label><input id="wm-at" type="datetime-local" name="at">
     <p><button class="primary" type="submit">{{ _("Put it on the round") }}</button></p>
   </form>
@@ -26,7 +34,7 @@
 {% if d.orders %}{% for o in d.orders %}
 <div class="card {% if o.status != 'active' %}muted{% endif %}">
   <h3>{{ o.name }} {{ o.strength }} {{ o.form }}{% if o.controlled %} <span class="badge">{{ _("Controlled") }}</span>{% endif %}</h3>
-  <p class="small">{{ o.dose }}. {{ _("Times") }}: {{ o.times|join(', ') }}. {{ _("From") }} {{ o.starts_at }}{% if o.started_name %}, {{ o.started_name }}{% endif %}.
+  <p class="small">{{ o.dose }}. {% if o.schedule == 'prn' %}{{ _("As needed") }}: {{ _("at most %(n)s in 24 hours, at least %(m)s minutes apart", n=o.max_per_day, m=o.min_gap_minutes) }}.{% else %}{{ _("Times") }}: {{ o.times|join(', ') }}.{% endif %} {{ _("From") }} {{ o.starts_at }}{% if o.started_name %}, {{ o.started_name }}{% endif %}.
     {% if o.status != 'active' %}{{ _("Stopped") }} {{ o.stopped_at }}: {{ _(all_stops[o.stop_reason]) }}.{% endif %}</p>
   {% if o.slots %}<div class="tbl-wrap"><table><tr><th>{{ _("Due") }}</th><th>{{ _("State") }}</th><th>{{ _("Record") }}</th></tr>
     {% for s in o.slots %}<tr><td class="nw">{{ s.due_at }}</td>
@@ -42,6 +50,15 @@
           <button type="submit">{{ _("Record") }}</button></form>
         {% else %}-{% endif %}</td></tr>{% endfor %}
   </table></div>{% endif %}
+  {% if o.prn and o.status == 'active' %}
+  <p class="small">{{ _("Given in the last 24 hours") }}: {{ o.prn.given_24h }} / {{ o.prn.max_per_day }}.{% if o.prn.last_given %} {{ _("Last given") }} {{ o.prn.last_given }}.{% endif %}
+    {% if not o.prn.allowed %}<span class="badge">{{ _("Next dose from %(t)s", t=o.prn.next_from) }}</span>{% endif %}</p>
+  {% if d.here %}<form method="post" action="{{ url_for('wardmed.give', oid=o.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+    <select name="prn_reason" aria-label="{{ _('Why it is given') }}">{% for k, label in prn_reasons.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <select name="witness" aria-label="{{ _('Witness') }}"><option value="">{{ _("No witness") }}</option>{% for w in d.witnesses if w.id != user.id %}<option value="{{ w.id }}">{{ w.display_name }}</option>{% endfor %}</select>
+    <input type="datetime-local" name="at" aria-label="{{ _('Time (leave empty for now)') }}">
+    <button type="submit">{{ _("Give a dose") }}</button></form>{% endif %}
+  {% endif %}
   {% if o.status == 'active' and user.role in ('dentist', 'manager') %}
   <form method="post" action="{{ url_for('wardmed.stop', oid=o.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
     <select name="reason" aria-label="{{ _('Why it is stopped') }}">{% for k, label in stop_reasons.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
@@ -53,7 +70,7 @@
 <section class="card"><h2>{{ _("Doses recorded") }}</h2>
 {% if d.doses %}<div class="tbl-wrap"><table><tr><th>{{ _("Due") }}</th><th>{{ _("Medicine") }}</th><th>{{ _("What happened") }}</th><th>{{ _("Time") }}</th><th>{{ _("Witness") }}</th><th>{{ _("Actions") }}</th></tr>
   {% for x in d.doses %}<tr {% if x.struck %}class="muted"{% endif %}><td class="nw">{{ x.due_at }}</td><td>{{ x.name }} {{ x.strength }}</td>
-    <td>{{ _(outcomes[x.outcome]) }}{% if x.reason %}: {{ _(not_given_reasons[x.reason]) }}{% endif %}</td>
+    <td>{{ _(outcomes[x.outcome]) }}{% if x.reason %}: {{ _(not_given_reasons[x.reason]) }}{% endif %}{% if x.prn_reason %}: {{ _(prn_reasons[x.prn_reason]) }}{% endif %}</td>
     <td class="nw">{{ x.given_at }}<br><span class="muted small">{{ x.recorded_name }}</span></td><td>{{ x.witness_name or '-' }}</td>
     <td class="small">{% if x.struck %}{{ _("Struck out") }}: {{ _(strike_reasons[x.void_reason]) }}
       {% else %}<form method="post" action="{{ url_for('wardmed.strike', did=x.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">

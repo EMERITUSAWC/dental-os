@@ -1,0 +1,42 @@
+"""French for version 0.108: medicines given as needed, and doses every so many hours, on the ward round."""
+
+STAFF65 = {
+    '%(n)s hours': '%(n)s heures',
+    'As needed': 'Si besoin',
+    'As needed: the most doses in 24 hours and the least time between doses.': 'Si besoin : le nombre maximal de doses sur 24 heures et le délai minimal entre deux doses.',
+    'Can be given': 'Peut être donnée',
+    'Every': 'Toutes les',
+    'From %(t)s': 'À partir de %(t)s',
+    'Give a dose': 'Donner une dose',
+    'Given in the last 24 hours': 'Données ces dernières 24 heures',
+    'Hours between doses': 'Heures entre les doses',
+    'Last given': 'Dernière dose',
+    'Most doses in 24 hours': 'Doses maximales sur 24 heures',
+    'Next dose': 'Prochaine dose',
+    'Next dose from %(t)s': 'Prochaine dose à partir de %(t)s',
+    'Or a dose every so many hours from a first time:': 'Ou une dose toutes les tant d’heures à partir d’une première heure :',
+    'When it is given': 'Quand il est donné',
+    'Why it is given': 'Pourquoi il est donné',
+    'at most %(n)s in 24 hours, at least %(m)s minutes apart': 'au plus %(n)s sur 24 heures, à au moins %(m)s minutes d’intervalle',
+    'At set times': 'À heures fixes',
+    'Feeling sick': 'Nausées',
+    'Fever': 'Fièvre',
+    'Agitation': 'Agitation',
+    'Breathlessness': 'Essoufflement',
+    'To help sleep': 'Pour aider à dormir',
+}
+
+MESSAGES65 = {
+    'Pick every 4, 6, 8, 12 or 24 hours.': 'Choisissez toutes les 4, 6, 8, 12 ou 24 heures.',
+    'A medicine given as needed has no set times.': 'Un médicament donné si besoin n’a pas d’heures fixes.',
+    'A limit per day and a gap belong to a medicine given as needed.': 'Une limite par jour et un délai concernent un médicament donné si besoin.',
+    'Pick set times or as needed.': 'Choisissez heures fixes ou si besoin.',
+    'This medicine is given as needed. Record it with Give a dose.': 'Ce médicament est donné si besoin. Enregistrez-le avec Donner une dose.',
+    'This medicine has set times. Record the dose against its time.': 'Ce médicament a des heures fixes. Enregistrez la dose à son heure.',
+    'Pick why the dose is given, from the list.': 'Choisissez dans la liste pourquoi la dose est donnée.',
+    'The time cannot be before the medicine was put on the round.': 'L’heure ne peut pas précéder l’ajout du médicament à la tournée.',
+    'That is too soon after another dose of this medicine.': 'C’est trop tôt après une autre dose de ce médicament.',
+    'That would be more doses in 24 hours than allowed.': 'Cela ferait plus de doses sur 24 heures que permis.',
+    'Give the most doses in 24 hours as a whole number from 1 to 24.': 'Indiquez le nombre maximal de doses sur 24 heures, un nombre entier de 1 à 24.',
+    'Give the least time between doses, from 15 minutes to 24 hours.': 'Indiquez le délai minimal entre les doses, de 15 minutes à 24 heures.',
+}

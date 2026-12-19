@@ -17,4 +17,10 @@
     <td>{% if x.state == 'overdue' %}<span class="badge">{{ _(states[x.state]) }}</span>{% elif x.state == 'due' %}<span class="pill warn">{{ _(states[x.state]) }}</span>{% else %}{{ _(states[x.state]) }}{% endif %}</td></tr>{% endfor %}
 </table></div></section>
 {% else %}<p class="muted">{{ _("No doses are on the round.") }}</p>{% endif %}
+{% if r.prn %}
+<section class="card"><h2>{{ _("As needed") }}</h2><div class="tbl-wrap"><table><tr><th>{{ _("Ward") }}</th><th>{{ _("Bed") }}</th><th>{{ _("Patient") }}</th><th>{{ _("Medicine") }}</th><th>{{ _("Given in the last 24 hours") }}</th><th>{{ _("Last given") }}</th><th>{{ _("Next dose") }}</th></tr>
+  {% for x in r.prn %}<tr><td>{{ x.ward or '-' }}</td><td>{{ x.bed or '-' }}</td><td><a href="{{ url_for('wardmed.patient', pid=x.patient_id) }}">{{ x.name }}</a></td>
+    <td>{{ x.medicine }} {{ x.strength }}{% if x.controlled %} <span class="badge">{{ _("Controlled") }}</span>{% endif %}</td><td>{{ x.given_24h }} / {{ x.max_per_day }}</td>
+    <td class="nw">{{ x.last_given or '-' }}</td><td class="nw">{% if x.allowed %}{{ _("Can be given") }}{% else %}{{ _("From %(t)s", t=x.next_from) }}{% endif %}</td></tr>{% endfor %}
+</table></div></section>{% endif %}
 {% endblock %}
