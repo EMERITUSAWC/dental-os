@@ -3902,3 +3902,21 @@ CREATE TABLE IF NOT EXISTS tb_tests (
   CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_tb_tests_case ON tb_tests(clinic_id, case_id, tested_on);
+
+-- 0.127: the TB treatment card. One row per day a dose was taken on a case, with how it was taken (seen by a health worker, by a treatment
+-- supporter, on video, or taken alone). One standing dose per case per day.
+CREATE TABLE IF NOT EXISTS tb_doses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES tb_cases(id),
+  given_on TEXT NOT NULL,
+  how TEXT NOT NULL CHECK (how IN ('staff','supporter','video','self')),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_tb_doses_case ON tb_doses(clinic_id, case_id, given_on);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_tb_doses_day ON tb_doses(clinic_id, case_id, given_on) WHERE void_reason = '';

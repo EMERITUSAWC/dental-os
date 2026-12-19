@@ -30,7 +30,7 @@ def _patient(pid):
 
 def _words():
     return {"sites": TB.SITES, "history": TB.HISTORY, "hiv": TB.HIV, "tests": TB.TESTS, "results": TB.RESULTS, "outcomes": TB.OUTCOMES,
-            "strike_reasons": M.STRIKE_REASONS}
+            "strike_reasons": M.STRIKE_REASONS, "how": TB.HOW}
 
 
 def _case_patient(case_id):
@@ -121,4 +121,41 @@ def strike_test(test_id):
     if not row:
         abort(404)
     return _do(lambda: TB.strike_test(get_db(), g.clinic, g.user, test_id, request.form.get("reason")), "The test is struck out.",
+               url_for("tb.patient", pid=row["patient_id"]))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- the treatment card (0.127)
+@bp.post("/tb/case/<int:case_id>/dose")
+@clinical_required
+def dose(case_id):
+    pid = _case_patient(case_id)
+    f = request.form
+    return _do(lambda: TB.record_dose(get_db(), g.clinic, g.user, case_id, f.get("how") or "", given_on=(f.get("given_on") or "").strip() or None),
+               "The dose is recorded.", url_for("tb.patient", pid=pid))
+
+
+@bp.post("/tb/doses")
+@clinical_required
+def doses_today():
+    ids = [int(x) for x in request.form.getlist("case_id") if x.isascii() and x.isdigit() and len(x) < 10]
+    db = get_db()
+    try:
+        n = TB.record_today(db, g.clinic, g.user, ids, request.form.get("how") or "")
+        db.commit()
+        flash("Today's dose is recorded." if n else "Everyone ticked already has today's dose.", "ok")
+    except TB.TBError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("tb.board"))
+
+
+
+@bp.post("/tb/dose/<int:dose_id>/strike")
+@clinical_required
+def strike_dose(dose_id):
+    row = get_db().execute("""SELECT c.patient_id FROM tb_doses d JOIN tb_cases c ON c.id = d.case_id AND c.clinic_id = d.clinic_id
+                              WHERE d.id = ? AND d.clinic_id = ?""", (dose_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return _do(lambda: TB.strike_dose(get_db(), g.clinic, g.user, dose_id, request.form.get("reason")), "The dose is struck out.",
                url_for("tb.patient", pid=row["patient_id"]))

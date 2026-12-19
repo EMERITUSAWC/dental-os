@@ -4,10 +4,16 @@
 <h1>{{ _("TB treatment register") }}</h1>
 <p class="muted small">{{ _("Everyone with a TB case that has no outcome yet, the longest on treatment first. Register a case from the person's TB tab.") }}
   <a href="{{ url_for('tb.report') }}">{{ _("TB cohort report") }}</a></p>
-{% if b.rows %}<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Treatment started") }}</th><th>{{ _("Months on treatment") }}</th><th>{{ _("Site") }}</th><th>{{ _("Confirmed by a test") }}</th><th>{{ _("Latest test") }}</th></tr>
-  {% for r in b.rows %}<tr><td><a href="{{ url_for('tb.patient', pid=r.patient_id) }}">{{ r.name }}</a></td><td class="nw">{{ r.started_on }}</td><td>{{ r.months }}</td>
+{% if b.possibly_lost %}<p><span class="pill bad">{{ _("Possibly lost to follow-up") }}: {{ b.possibly_lost }}</span> {{ _("2 months or more since the last dose recorded (or since the start, with none recorded). Trace the person; the outcome is the clinician's to record.") }}</p>{% endif %}
+{% if b.rows %}<section class="card"><form method="post" action="{{ url_for('tb.doses_today') }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+<div class="tbl-wrap"><table><tr><th>{{ _("Today's dose") }}</th><th>{{ _("Patient") }}</th><th>{{ _("Treatment started") }}</th><th>{{ _("Months on treatment") }}</th><th>{{ _("Site") }}</th><th>{{ _("Confirmed by a test") }}</th><th>{{ _("Latest test") }}</th><th>{{ _("Last dose") }}</th><th>{{ _("Doses in the last 28 days") }}</th></tr>
+  {% for r in b.rows %}<tr><td><input type="checkbox" name="case_id" value="{{ r.id }}" aria-label="{{ _("Today's dose") }}: {{ r.name }}"></td><td><a href="{{ url_for('tb.patient', pid=r.patient_id) }}">{{ r.name }}</a></td><td class="nw">{{ r.started_on }}</td><td>{{ r.months }}</td>
     <td>{{ _(sites[r.site]) }}</td><td>{{ _("Yes") if r.confirmed else _("No") }}</td>
-    <td class="small">{% if r.latest %}{{ r.latest.tested_on }}: {{ _(tests[r.latest.kind]) }}, {{ _(results[r.latest.result]) }}{% else %}-{% endif %}</td></tr>{% endfor %}
-</table></div></section>
+    <td class="small">{% if r.latest %}{{ r.latest.tested_on }}: {{ _(tests[r.latest.kind]) }}, {{ _(results[r.latest.result]) }}{% else %}-{% endif %}</td>
+    <td class="nw">{{ r.card.last or '-' }}{% if r.card.possibly_lost %} <span class="pill bad">{{ _("Possibly lost to follow-up") }}</span>{% endif %}</td>
+    <td>{{ r.card.in_28 }} ({{ _("%(n)s seen", n=r.card.seen_28) }})</td></tr>{% endfor %}
+</table></div>
+<p class="row"><label for="tb-how">{{ _("How it was taken") }}</label><select id="tb-how" name="how">{% for k, label in how.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+  <button class="primary" type="submit">{{ _("Record today's dose for those ticked") }}</button></p></form></section>
 {% else %}<p class="muted">{{ _("No TB case is open.") }}</p>{% endif %}
 {% endblock %}

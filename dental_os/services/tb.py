@@ -17,10 +17,15 @@ definitions, 2020):
 - not evaluated: no outcome assigned, for example moved to another treatment unit.
 Treatment success is cured plus completed.
 
+0.127, the treatment card: each day a dose is taken is recorded on the open case, with how it was taken (seen by a health worker, by a treatment
+supporter, on video, or taken alone). The register shows the last dose, how many doses are recorded in the last 28 days, and marks a case where
+2 months have passed since the last dose (or since the start, with no dose recorded) as possibly lost to follow-up. The mark is a prompt to trace
+the person; the outcome stays the clinician's to record.
+
 HIV status is kept on the case, never in the activity log. Audit entries say what happened and a code (the site, the test kind, the outcome),
 never a test result, the HIV status or a note."""
 import calendar
-from datetime import date
+from datetime import date, timedelta
 
 from . import audit, patients as P, permissions
 from .maternity import STRIKE_REASONS, MaternityError as TBError, _date, _is_id, _note, _today
@@ -32,6 +37,7 @@ HISTORY = {"new": "New (never treated, or TB drugs for less than one month)", "r
 HIV = {"positive": "Living with HIV", "negative": "HIV negative", "unknown": "HIV status not known"}
 TESTS = {"microscopy": "Microscopy", "molecular": "Molecular test", "culture": "Culture", "lf_lam": "Urine LF-LAM"}
 RESULTS = {"positive": "Positive", "negative": "Negative"}
+HOW = {"staff": "Seen by a health worker", "supporter": "Seen by a treatment supporter", "video": "Seen on video", "self": "Taken alone"}
 OUTCOMES = {"cured": "Cured", "completed": "Treatment completed", "failed": "Treatment failed", "died": "Died", "lost": "Lost to follow-up",
             "not_evaluated": "Not evaluated"}
 MAX_START_BACK_DAYS = 3 * 366
@@ -213,6 +219,78 @@ def strike_test(db, clinic, user, test_id, reason, now=None):
     audit.log(db, cid, user["id"], "tb.test_strike", "tb_case", row["case_id"], reason)
 
 
+# ----------------------------------------------------------------------------------------------------------------------------- the treatment card (0.127)
+def record_dose(db, clinic, user, case_id, how, given_on=None, now=None):
+    """Record that a dose was taken on a day. One standing dose per case per day. Returns the dose id."""
+    cid, today = clinic["id"], _today(clinic, now)
+    case = _case(db, cid, case_id)
+    if case["outcome"]:
+        raise TBError("This case has an outcome. Doses go on an open case.")
+    day = today if given_on in (None, "") else _date(given_on)
+    if day > today:
+        raise TBError("The date cannot be in the future.")
+    if day.isoformat() < case["started_on"]:
+        raise TBError("A dose cannot be before treatment started.")
+    if how not in HOW:
+        raise TBError("Pick how the dose was taken, from the list.")
+    if db.execute("SELECT 1 FROM tb_doses WHERE clinic_id = ? AND case_id = ? AND given_on = ? AND void_reason = ''",
+                  (cid, case_id, day.isoformat())).fetchone():
+        raise TBError("A dose is already recorded for that day.")
+    did = db.execute("INSERT INTO tb_doses(clinic_id, case_id, given_on, how, recorded_by) VALUES (?,?,?,?,?)",
+                     (cid, case_id, day.isoformat(), how, user["id"])).lastrowid
+    audit.log(db, cid, user["id"], "tb.dose", "tb_case", case_id, how)
+    return did
+
+
+def record_today(db, clinic, user, case_ids, how="staff", now=None):
+    """Record today's dose, taken as `how`, for each open case picked on the register. Cases that already have today's dose are skipped.
+    Returns how many were recorded."""
+    cid, today = clinic["id"], _today(clinic, now)
+    if not case_ids:
+        raise TBError("Tick at least one person.")
+    if how not in HOW:
+        raise TBError("Pick how the dose was taken, from the list.")
+    done = 0
+    for case_id in dict.fromkeys(case_ids):
+        case = _case(db, cid, case_id)
+        if case["outcome"]:
+            raise TBError("This case has an outcome. Doses go on an open case.")
+        if db.execute("SELECT 1 FROM tb_doses WHERE clinic_id = ? AND case_id = ? AND given_on = ? AND void_reason = ''",
+                      (cid, case_id, today.isoformat())).fetchone():
+            continue
+        record_dose(db, clinic, user, case_id, how, now=now)
+        done += 1
+    return done
+
+
+def strike_dose(db, clinic, user, dose_id, reason, now=None):
+    cid, today = clinic["id"], _today(clinic, now)
+    row = db.execute("SELECT * FROM tb_doses WHERE id = ? AND clinic_id = ?", (dose_id, cid)).fetchone() if _is_id(dose_id) else None
+    if not row or row["void_reason"]:
+        raise TBError("That dose was not found.")
+    case = _case(db, cid, row["case_id"])
+    if case["outcome"]:
+        raise TBError("This case has an outcome. Take the outcome off first.")
+    _strike_ok(user, row, reason)
+    db.execute("UPDATE tb_doses SET void_reason = ?, voided_at = ?, voided_by = ? WHERE id = ? AND clinic_id = ?",
+               (reason, today.isoformat(), user["id"], dose_id, cid))
+    audit.log(db, cid, user["id"], "tb.dose_strike", "tb_case", row["case_id"], reason)
+
+
+def card(db, cid, case, today):
+    """The treatment card of a case: its doses (newest first), the last standing dose, doses in the 28 days to today, how many of them a
+    health worker, supporter or video saw, and whether 2 months have passed since the last dose (or the start) on an open case."""
+    doses = [dict(d) for d in db.execute("SELECT * FROM tb_doses WHERE clinic_id = ? AND case_id = ? ORDER BY given_on DESC, id DESC", (cid, case["id"]))]
+    kept = [d for d in doses if not d["void_reason"]]
+    last = kept[0]["given_on"] if kept else None
+    since = (today - timedelta(days=27)).isoformat()
+    recent = [d for d in kept if since <= d["given_on"] <= today.isoformat()]
+    ref = date.fromisoformat(last or case["started_on"])
+    return {"doses": doses, "last": last, "days_since": (today - date.fromisoformat(last)).days if last else None,
+            "in_28": len(recent), "seen_28": sum(1 for d in recent if d["how"] != "self"),
+            "possibly_lost": not case["outcome"] and not case["void_reason"] and add_months(ref, 2) <= today}
+
+
 # ----------------------------------------------------------------------------------------------------------------------------- what to show
 def months_on(start_iso, day):
     start = date.fromisoformat(start_iso)
@@ -229,6 +307,7 @@ def for_patient(db, clinic, pid, now=None):
         c["tests"] = _tests(db, cid, c["id"])
         c["meets_cured"] = meets_cured(c, c["tests"])
         c["months"] = months_on(c["started_on"], today) if not c["outcome"] else None
+        c["card"] = card(db, cid, c, today)
         out.append(c)
     return {"cases": out, "open": next((c for c in out if not c["outcome"] and not c["void_reason"]), None)}
 
@@ -242,8 +321,8 @@ def board(db, clinic, now=None):
                            ORDER BY c.started_on, c.id""", (cid,)).fetchall():
         tests = [t for t in _tests(db, cid, c["id"]) if not t["void_reason"]]
         rows.append({**dict(c), "name": f"{c['first_name']} {c['last_name']}", "months": months_on(c["started_on"], today),
-                     "latest": tests[-1] if tests else None})
-    return {"rows": rows}
+                     "latest": tests[-1] if tests else None, "card": card(db, cid, c, today)})
+    return {"rows": rows, "possibly_lost": sum(1 for r in rows if r["card"]["possibly_lost"]), "today": today.isoformat()}
 
 
 def cohort(db, clinic, start, end):

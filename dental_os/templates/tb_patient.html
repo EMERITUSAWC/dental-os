@@ -33,6 +33,20 @@
         <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>
     {% else %}<tr><td colspan="4" class="muted">{{ _("No tests are recorded.") }}</td></tr>{% endfor %}
   </table></div>
+  <h3>{{ _("Treatment card") }}</h3>
+  <p>{{ _("Last dose") }}: {{ c.card.last or '-' }}; {{ _("Doses in the last 28 days") }}: {{ c.card.in_28 }} ({{ _("%(n)s seen", n=c.card.seen_28) }}).
+    {% if c.card.possibly_lost %}<span class="pill bad">{{ _("Possibly lost to follow-up") }}</span>{% endif %}</p>
+  {% if not c.outcome and not c.void_reason %}<form method="post" action="{{ url_for('tb.dose', case_id=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="date" name="given_on" aria-label="{{ _('Date (leave empty for today)') }}">
+    <select name="how" aria-label="{{ _('How it was taken') }}">{% for k, label in how.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Record the dose") }}</button></form>{% endif %}
+  {% if c.card.doses %}<details><summary>{{ _("Doses recorded") }} ({{ c.card.doses|length }})</summary><div class="tbl-wrap"><table><tr><th>{{ _("Date") }}</th><th>{{ _("How it was taken") }}</th><th>{{ _("Actions") }}</th></tr>
+    {% for d in c.card.doses %}<tr {% if d.void_reason %}class="muted"{% endif %}><td class="nw">{{ d.given_on }}</td><td>{{ _(how[d.how]) }}</td>
+      <td class="small">{% if d.void_reason %}{{ _("Struck out") }}: {{ _(strike_reasons[d.void_reason]) }}{% elif not c.outcome and not c.void_reason %}
+        <form method="post" action="{{ url_for('tb.strike_dose', dose_id=d.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for kk, label in strike_reasons.items() %}<option value="{{ kk }}">{{ _(label) }}</option>{% endfor %}</select>
+        <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}
+  </table></div></details>{% endif %}
   {% if not c.outcome and not c.void_reason %}
   <form method="post" action="{{ url_for('tb.test', case_id=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input type="date" name="tested_on" aria-label="{{ _('Date (leave empty for today)') }}">

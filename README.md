@@ -1,4 +1,4 @@
-# Dental OS, version 0.126
+# Dental OS, version 0.127
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.126: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.127: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -221,6 +221,7 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.124: vaccine doses and family planning supplies taken from stock by batch, put back when not given, and traced on the batch page.
 - 0.125: child welfare visits (weight, length, arm measurement, vitamin A, deworming) with the WHO severe acute malnutrition marks.
 - 0.126: the TB treatment register: cases, bacteriological tests, WHO outcomes, the open-case register and the cohort report.
+- 0.127: the TB treatment card: doses by day and how they were taken, today's doses for many people at once, and a mark after 2 months with no dose.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 
