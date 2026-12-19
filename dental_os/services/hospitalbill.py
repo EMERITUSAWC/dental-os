@@ -112,15 +112,19 @@ def schedule_price(db, clinic, user_id, code_id, price, effective_from):
         raise HospitalBillError("Pick a tariff group from the list.")
     day = _day(effective_from)
     fee = _price(price, clinic)
+    price_id, outcome = _put_price(db, cid, user_id, code_id, day, fee)
+    audit.log(db, cid, user_id, "tariff.price", "procedure_code", code_id, outcome)
+    return price_id
+
+
+def _put_price(db, cid, user_id, code_id, day, fee):
+    """Write one dated price: a new one, or a change to the one on the same day. Returns (id, 'new' or 'changed')."""
     row = db.execute("SELECT id FROM tariff_prices WHERE code_id = ? AND effective_from = ?", (code_id, day)).fetchone()
     if row:
         db.execute("UPDATE tariff_prices SET fee_p = ?, created_by = ? WHERE id = ?", (fee, user_id, row["id"]))
-        price_id, outcome = row["id"], "changed"
-    else:
-        price_id, outcome = db.execute("INSERT INTO tariff_prices(clinic_id, code_id, effective_from, fee_p, created_by) VALUES (?,?,?,?,?)",
-                                       (cid, code_id, day, fee, user_id)).lastrowid, "new"
-    audit.log(db, cid, user_id, "tariff.price", "procedure_code", code_id, outcome)
-    return price_id
+        return row["id"], "changed"
+    return db.execute("INSERT INTO tariff_prices(clinic_id, code_id, effective_from, fee_p, created_by) VALUES (?,?,?,?,?)",
+                      (cid, code_id, day, fee, user_id)).lastrowid, "new"
 
 
 def remove_price(db, clinic, user_id, price_id):
@@ -174,8 +178,10 @@ def _payer(db, cid, payer_id):
     return row["id"]
 
 
-def _save(db, clinic, code, name, applies_to, price, payer_id):
-    """Create or update one group. Returns 'new' or 'changed'. The price is the clinic's own, or the payer's when a payer is given."""
+def _save(db, clinic, code, name, applies_to, price, payer_id, starts_on=None, user_id=None):
+    """Create or update one group. Returns (outcome, code id, dated). The price is the clinic's own, or the payer's when a payer is given.
+    With a start day, a group already here gets a dated price and keeps its own price for earlier days (dated is then True); a new group
+    has no earlier price, so it takes the price straight away."""
     cid = clinic["id"]
     row = db.execute("SELECT c.id, t.id AS tid FROM procedure_codes c LEFT JOIN tariff_groups t ON t.code_id = c.id WHERE c.clinic_id = ? AND c.code = ?",
                      (cid, code)).fetchone()
@@ -189,17 +195,21 @@ def _save(db, clinic, code, name, applies_to, price, payer_id):
         code_id, outcome = db.execute("""INSERT INTO procedure_codes(clinic_id, code, name, category, fee_p, active) VALUES (?,?,?,?,?,0)""",
                                       (cid, code, name, CATEGORY, 0 if payer_id else price)).lastrowid, "new"
         db.execute("INSERT INTO tariff_groups(clinic_id, code_id, applies_to) VALUES (?,?,?)", (cid, code_id, applies_to))
+    dated = False
     if payer_id:
         db.execute("""INSERT INTO payer_fees(clinic_id, payer_id, code_id, fee_p) VALUES (?,?,?,?)
                       ON CONFLICT(payer_id, code_id) DO UPDATE SET fee_p = excluded.fee_p""", (cid, payer_id, code_id, price))
+    elif starts_on and outcome == "changed":
+        _put_price(db, cid, user_id, code_id, starts_on, price)
+        dated = True
     else:
         db.execute("UPDATE procedure_codes SET fee_p = ? WHERE id = ?", (price, code_id))
-    return outcome, code_id
+    return outcome, code_id, dated
 
 
 def save_group(db, clinic, user_id, code, name, applies_to, price, payer_id=None):
     payer_id = _payer(db, clinic["id"], payer_id)
-    outcome, code_id = _save(db, clinic, _code_text(code), _name_text(name), _applies(applies_to), _price(price, clinic), payer_id)
+    outcome, code_id, _ = _save(db, clinic, _code_text(code), _name_text(name), _applies(applies_to), _price(price, clinic), payer_id)
     audit.log(db, clinic["id"], user_id, "tariff.save", "procedure_code", code_id, outcome)
     return code_id
 
@@ -214,11 +224,20 @@ def _columns(header):
     return found
 
 
-def import_list(db, clinic, user_id, file_name, data, payer_id=None, keep=False):
+def import_list(db, clinic, user_id, file_name, data, payer_id=None, keep=False, starts_on=None):
     """Bring a tariff list in from a CSV or Excel file. Without keep, everything is undone at the end, so the result is a true preview.
-    Returns {"new", "changed", "rows", "problems": [{"file", "line", "text"}]}. The file itself is not kept."""
+    With starts_on (0.133), the prices on the list start on that day: each group already here gets a dated price, and a new group takes its
+    price straight away. A payer's price has no start day yet, so a day with a payer is refused.
+    Returns {"new", "changed", "dated", "rows", "problems": [{"file", "line", "text"}], "starts_on"}. The file itself is not kept."""
     cid = clinic["id"]
     payer_id = _payer(db, cid, payer_id)
+    starts_on = starts_on.strip() if isinstance(starts_on, str) else starts_on
+    if starts_on:
+        starts_on = _day(starts_on)
+        if payer_id:
+            raise HospitalBillError("A start day works for the clinic's own prices only. A payer's price has no start day yet.")
+    else:
+        starts_on = None
     try:
         files = migrate.files_in(file_name, data)
     except migrate.MigrateError as exc:
@@ -230,7 +249,7 @@ def import_list(db, clinic, user_id, file_name, data, payer_id=None, keep=False)
     if sum(len(u[2]) for u in usable) > MAX_ROWS:
         raise HospitalBillError("That list has more than 5,000 rows. Split it into smaller files.")
     _begin(db)
-    out = {"new": 0, "changed": 0, "rows": 0, "problems": []}
+    out = {"new": 0, "changed": 0, "dated": 0, "rows": 0, "problems": [], "starts_on": starts_on}
     seen = set()
     try:
         for name, header, rows, cols in usable:
@@ -244,8 +263,10 @@ def import_list(db, clinic, user_id, file_name, data, payer_id=None, keep=False)
                     if code in seen:
                         raise HospitalBillError("This code is on the list twice. Only the first is used.")
                     seen.add(code)
-                    outcome, _ = _save(db, clinic, code, _name_text(get("name")), _applies(get("applies_to")), _price(get("price"), clinic), payer_id)
+                    outcome, _, dated = _save(db, clinic, code, _name_text(get("name")), _applies(get("applies_to")), _price(get("price"), clinic),
+                                              payer_id, starts_on, user_id)
                     out[outcome] += 1
+                    out["dated"] += dated
                 except HospitalBillError as exc:
                     out["problems"].append({"file": name, "line": line, "text": str(exc)})
     except Exception:
@@ -253,7 +274,7 @@ def import_list(db, clinic, user_id, file_name, data, payer_id=None, keep=False)
         raise
     if keep:
         audit.log(db, cid, user_id, "tariff.import", "payer" if payer_id else None, payer_id,
-                  f"{out['new']} new, {out['changed']} changed, {len(out['problems'])} not read")
+                  f"{out['new']} new, {out['changed']} changed, {len(out['problems'])} not read" + (f", starts {starts_on}" if starts_on else ""))
         db.commit()
     else:
         db.rollback()
