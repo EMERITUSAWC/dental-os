@@ -211,3 +211,24 @@ class Pages(Svc):
         self.assertNotEqual(self.login("desk").get("/malaria").status_code, 200)
         self.assertEqual(self.post(dent, "/malaria/case/9999/strike", {"reason": "duplicate"}).status_code, 404)
         self.assertEqual(dent.get("/malaria/patient/9999").status_code, 404)
+
+
+class Edges(Svc):
+    def test_report_edges(self):
+        self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, phone, dob) VALUES (1,'Yaw','Five','+233201112299','2021-12-01')")
+        self.case(pid=4, on=iso(-2))                                                            # positive, aged exactly 5
+        self.case(pid=1, on=iso(-2), result="negative", severity="", treatment="none", pregnant=True)
+        self.case(pid=2, on=iso(-2), test="none", result="not_done", severity="severe", treatment="artesunate_injection")
+        r = MAL.report(self.conn, self.clinic, iso(-30), iso(0))
+        self.assertEqual((r["positive"], r["positive_under_5"], r["positive_pregnant"], r["severe"]), (1, 0, 0, 1))
+
+    def test_same_day_cases_newest_first(self):
+        self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, phone) VALUES (1,'Esi','Four','+233201112299')")
+        a = self.case(pid=4, on=iso(-1))
+        b = self.case(pid=1, on=iso(-1))
+        self.assertEqual([r["id"] for r in MAL.recent(self.conn, self.clinic, now=day())["rows"]], [b, a])
+
+    def test_recent_goes_by_date_not_by_when_typed(self):
+        a = self.case(pid=1, on=iso(-1))
+        b = self.case(pid=2, on=iso(-3))
+        self.assertEqual([r["id"] for r in MAL.recent(self.conn, self.clinic, now=day())["rows"]], [a, b])

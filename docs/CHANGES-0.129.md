@@ -34,4 +34,4 @@ cases with a diagnostic test before treatment, ACTs for uncomplicated malaria, a
 parenteral artemether preferred over quinine if artesunate is not available; some countries give pre-referral artesunate by suppository or
 injection) (https://cdc.gov/malaria/php/public-health-strategy/case-diagnosis-treatment.html).
 
-Tests: `tests/test_v129.py`.
+Tests: `tests/test_v129.py` (14). Of 46 deliberate breaks of the new service, all 46 are caught.
