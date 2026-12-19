@@ -164,6 +164,7 @@ def merge(db, clinic, user_id, keep_id, dup_id, confirm):
         if n:
             moved[t] = n
     db.execute("UPDATE births SET baby_patient_id = ? WHERE baby_patient_id = ? AND clinic_id = ?", (keep_id, dup_id, cid))     # 0.118
+    db.execute("UPDATE tb_contacts SET contact_patient_id = ? WHERE contact_patient_id = ? AND clinic_id = ?", (keep_id, dup_id, cid))     # 0.128
     db.execute("UPDATE patients SET guarantor_id = ? WHERE guarantor_id = ? AND clinic_id = ? AND id != ?", (keep_id, dup_id, cid, keep_id))
     if keep["guarantor_id"] == dup_id:
         db.execute("UPDATE patients SET guarantor_id = NULL WHERE id = ?", (keep_id,))

@@ -3920,3 +3920,29 @@ CREATE TABLE IF NOT EXISTS tb_doses (
 );
 CREATE INDEX IF NOT EXISTS idx_tb_doses_case ON tb_doses(clinic_id, case_id, given_on);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_tb_doses_day ON tb_doses(clinic_id, case_id, given_on) WHERE void_reason = '';
+
+-- 0.128: TB contact tracing. The household contacts of a TB case: name, age in years, the screening result, and TB preventive treatment.
+-- A contact may also be linked to a patient record here.
+CREATE TABLE IF NOT EXISTS tb_contacts (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES tb_cases(id),
+  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
+  age_years INTEGER NOT NULL CHECK (age_years BETWEEN 0 AND 120),
+  contact_patient_id INTEGER REFERENCES patients(id),
+  screened_on TEXT,
+  screen TEXT NOT NULL DEFAULT '' CHECK (screen IN ('','no_signs','signs_referred','active_tb')),
+  preventive TEXT NOT NULL DEFAULT '' CHECK (preventive IN ('','started','completed','declined','contraindicated','not_given')),
+  preventive_on TEXT,
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((screen = '' AND screened_on IS NULL) OR (screen != '' AND screened_on IS NOT NULL)),
+  CHECK ((preventive = '' AND preventive_on IS NULL) OR (preventive != '' AND preventive_on IS NOT NULL)),
+  CHECK (preventive = '' OR screen != ''),
+  CHECK (preventive NOT IN ('started','completed') OR screen = 'no_signs'),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_tb_contacts_case ON tb_contacts(clinic_id, case_id);

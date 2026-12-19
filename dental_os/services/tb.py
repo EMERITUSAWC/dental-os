@@ -22,6 +22,14 @@ supporter, on video, or taken alone). The register shows the last dose, how many
 2 months have passed since the last dose (or since the start, with no dose recorded) as possibly lost to follow-up. The mark is a prompt to trace
 the person; the outcome stays the clinician's to record.
 
+0.128, contact tracing, following the MSF Tuberculosis guideline 16.5 (household contacts): a household contact shared the same enclosed living
+space as the person with TB. Each contact is recorded with a name and age, then screened (no signs of TB, signs and referred for assessment, or
+active TB), and TB preventive treatment is recorded as started, completed, declined, not possible (contraindicated) or not given. Children under 5
+should receive preventive treatment once active TB is excluded, whatever their HIV and BCG status, so a screened child under 5 with no
+preventive treatment recorded is marked as due. A child under 5 who cannot take it (declined or contraindicated) should be watched closely for a
+year, so the list shows the date that year ends. For older contacts preventive treatment is an option, and the page leaves it to the clinician.
+Contact names are other people's details: anonymising the person with TB clears them, and the activity log never holds them.
+
 HIV status is kept on the case, never in the activity log. Audit entries say what happened and a code (the site, the test kind, the outcome),
 never a test result, the HIV status or a note."""
 import calendar
@@ -38,6 +46,10 @@ HIV = {"positive": "Living with HIV", "negative": "HIV negative", "unknown": "HI
 TESTS = {"microscopy": "Microscopy", "molecular": "Molecular test", "culture": "Culture", "lf_lam": "Urine LF-LAM"}
 RESULTS = {"positive": "Positive", "negative": "Negative"}
 HOW = {"staff": "Seen by a health worker", "supporter": "Seen by a treatment supporter", "video": "Seen on video", "self": "Taken alone"}
+SCREENS = {"no_signs": "No signs of TB", "signs_referred": "Signs of TB, referred for assessment", "active_tb": "Active TB found"}
+PREVENTIVE = {"started": "Preventive treatment started", "completed": "Preventive treatment completed", "declined": "Declined",
+              "contraindicated": "Not possible (contraindicated)", "not_given": "Not given"}
+UNDER_FIVE = 5
 OUTCOMES = {"cured": "Cured", "completed": "Treatment completed", "failed": "Treatment failed", "died": "Died", "lost": "Lost to follow-up",
             "not_evaluated": "Not evaluated"}
 MAX_START_BACK_DAYS = 3 * 366
@@ -291,6 +303,111 @@ def card(db, cid, case, today):
             "possibly_lost": not case["outcome"] and not case["void_reason"] and add_months(ref, 2) <= today}
 
 
+# ----------------------------------------------------------------------------------------------------------------------------- contact tracing (0.128)
+def add_contact(db, clinic, user, case_id, name, age_years, contact_patient_id=None, now=None):
+    """Add a household contact to a case. Returns the contact id."""
+    cid = clinic["id"]
+    case = _case(db, cid, case_id)
+    if not isinstance(name, str) or not name.strip():
+        raise TBError("Give the contact's name.")
+    name = " ".join(name.split())
+    if len(name) > 100:
+        raise TBError("Keep the name to 100 characters.")
+    if isinstance(age_years, bool) or not isinstance(age_years, int) or not 0 <= age_years <= 120:
+        raise TBError("Give the age as a whole number of years from 0 to 120.")
+    if contact_patient_id is not None:
+        other = P.get(db, cid, contact_patient_id) if _is_id(contact_patient_id) else None
+        if not other or other["anonymised_on"]:
+            raise TBError("That person was not found.")
+        if contact_patient_id == case["patient_id"]:
+            raise TBError("A person cannot be their own contact.")
+    xid = db.execute("INSERT INTO tb_contacts(clinic_id, case_id, name, age_years, contact_patient_id, recorded_by) VALUES (?,?,?,?,?,?)",
+                     (cid, case_id, name, age_years, contact_patient_id, user["id"])).lastrowid
+    audit.log(db, cid, user["id"], "tb.contact", "tb_case", case_id, "under_5" if age_years < UNDER_FIVE else "5_up")
+    return xid
+
+
+def _contact(db, cid, contact_id):
+    row = db.execute("SELECT * FROM tb_contacts WHERE id = ? AND clinic_id = ?", (contact_id, cid)).fetchone() if _is_id(contact_id) else None
+    if not row or row["void_reason"]:
+        raise TBError("That contact was not found.")
+    _case(db, cid, row["case_id"])
+    return row
+
+
+def screen_contact(db, clinic, user, contact_id, screen, screened_on=None, now=None):
+    cid, today = clinic["id"], _today(clinic, now)
+    row = _contact(db, cid, contact_id)
+    if row["screen"]:
+        raise TBError("This contact is already screened.")
+    if screen not in SCREENS:
+        raise TBError("Pick the screening result, from the list.")
+    day = today if screened_on in (None, "") else _date(screened_on)
+    if day > today:
+        raise TBError("The date cannot be in the future.")
+    db.execute("UPDATE tb_contacts SET screen = ?, screened_on = ? WHERE id = ? AND clinic_id = ?", (screen, day.isoformat(), contact_id, cid))
+    audit.log(db, cid, user["id"], "tb.contact_screen", "tb_case", row["case_id"], screen)
+
+
+def set_preventive(db, clinic, user, contact_id, preventive, on=None, now=None):
+    cid, today = clinic["id"], _today(clinic, now)
+    row = _contact(db, cid, contact_id)
+    if not row["screen"]:
+        raise TBError("Screen the contact first.")
+    if preventive not in PREVENTIVE:
+        raise TBError("Pick the preventive treatment, from the list.")
+    if preventive in ("started", "completed") and row["screen"] != "no_signs":
+        raise TBError("Preventive treatment is only for a contact with no signs of TB.")
+    if row["preventive"] and not (row["preventive"] == "started" and preventive == "completed"):
+        raise TBError("Preventive treatment can only move from started to completed.")
+    day = today if on in (None, "") else _date(on)
+    if day > today:
+        raise TBError("The date cannot be in the future.")
+    if day.isoformat() < row["screened_on"]:
+        raise TBError("The date cannot be before the screening.")
+    db.execute("UPDATE tb_contacts SET preventive = ?, preventive_on = ? WHERE id = ? AND clinic_id = ?", (preventive, day.isoformat(), contact_id, cid))
+    audit.log(db, cid, user["id"], "tb.contact_preventive", "tb_case", row["case_id"], preventive)
+
+
+def strike_contact(db, clinic, user, contact_id, reason, now=None):
+    cid, today = clinic["id"], _today(clinic, now)
+    row = _contact(db, cid, contact_id)
+    _strike_ok(user, row, reason)
+    db.execute("UPDATE tb_contacts SET void_reason = ?, voided_at = ?, voided_by = ? WHERE id = ? AND clinic_id = ?",
+               (reason, today.isoformat(), user["id"], contact_id, cid))
+    audit.log(db, cid, user["id"], "tb.contact_strike", "tb_case", row["case_id"], reason)
+
+
+def contact_marks(row, today):
+    """What a contact still needs: 'screen' (not screened), 'preventive' (a screened child under 5 with no signs and nothing recorded), or
+    'watch' with the date a year after the screening, for a child under 5 who could not take preventive treatment."""
+    if row["void_reason"]:
+        return None, None
+    if not row["screen"]:
+        return "screen", None
+    if row["age_years"] < UNDER_FIVE and row["screen"] == "no_signs":
+        if not row["preventive"]:
+            return "preventive", None
+        if row["preventive"] in ("declined", "contraindicated", "not_given"):
+            until = add_months(date.fromisoformat(row["screened_on"]), 12)
+            if until >= today:
+                return "watch", until.isoformat()
+    return None, None
+
+
+def contacts(db, cid, case_id, today):
+    out = []
+    for r in db.execute("SELECT * FROM tb_contacts WHERE clinic_id = ? AND case_id = ? ORDER BY id", (cid, case_id)):
+        r = dict(r)
+        r["mark"], r["watch_until"] = contact_marks(r, today)
+        out.append(r)
+    kept = [r for r in out if not r["void_reason"]]
+    return {"rows": out, "count": len(kept), "screened": sum(1 for r in kept if r["screen"]),
+            "under_5": sum(1 for r in kept if r["age_years"] < UNDER_FIVE),
+            "under_5_preventive": sum(1 for r in kept if r["age_years"] < UNDER_FIVE and r["preventive"] in ("started", "completed")),
+            "to_do": sum(1 for r in kept if r["mark"] in ("screen", "preventive"))}
+
+
 # ----------------------------------------------------------------------------------------------------------------------------- what to show
 def months_on(start_iso, day):
     start = date.fromisoformat(start_iso)
@@ -308,6 +425,7 @@ def for_patient(db, clinic, pid, now=None):
         c["meets_cured"] = meets_cured(c, c["tests"])
         c["months"] = months_on(c["started_on"], today) if not c["outcome"] else None
         c["card"] = card(db, cid, c, today)
+        c["contacts"] = contacts(db, cid, c["id"], today)
         out.append(c)
     return {"cases": out, "open": next((c for c in out if not c["outcome"] and not c["void_reason"]), None)}
 
@@ -321,7 +439,8 @@ def board(db, clinic, now=None):
                            ORDER BY c.started_on, c.id""", (cid,)).fetchall():
         tests = [t for t in _tests(db, cid, c["id"]) if not t["void_reason"]]
         rows.append({**dict(c), "name": f"{c['first_name']} {c['last_name']}", "months": months_on(c["started_on"], today),
-                     "latest": tests[-1] if tests else None, "card": card(db, cid, c, today)})
+                     "latest": tests[-1] if tests else None, "card": card(db, cid, c, today),
+                     "contacts": contacts(db, cid, c["id"], today)})
     return {"rows": rows, "possibly_lost": sum(1 for r in rows if r["card"]["possibly_lost"]), "today": today.isoformat()}
 
 

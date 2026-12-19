@@ -30,7 +30,7 @@ def _patient(pid):
 
 def _words():
     return {"sites": TB.SITES, "history": TB.HISTORY, "hiv": TB.HIV, "tests": TB.TESTS, "results": TB.RESULTS, "outcomes": TB.OUTCOMES,
-            "strike_reasons": M.STRIKE_REASONS, "how": TB.HOW}
+            "strike_reasons": M.STRIKE_REASONS, "how": TB.HOW, "screens": TB.SCREENS, "preventive": TB.PREVENTIVE}
 
 
 def _case_patient(case_id):
@@ -159,3 +159,56 @@ def strike_dose(dose_id):
         abort(404)
     return _do(lambda: TB.strike_dose(get_db(), g.clinic, g.user, dose_id, request.form.get("reason")), "The dose is struck out.",
                url_for("tb.patient", pid=row["patient_id"]))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- contact tracing (0.128)
+def _contact_patient(contact_id):
+    row = get_db().execute("""SELECT c.patient_id FROM tb_contacts x JOIN tb_cases c ON c.id = x.case_id AND c.clinic_id = x.clinic_id
+                              WHERE x.id = ? AND x.clinic_id = ?""", (contact_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return row["patient_id"]
+
+
+def _int(text):
+    text = (text or "").strip()
+    if not text:
+        return None
+    return int(text) if text.isascii() and text.isdigit() and len(text) < 10 else -1
+
+
+@bp.post("/tb/case/<int:case_id>/contact")
+@clinical_required
+def contact(case_id):
+    pid = _case_patient(case_id)
+    f = request.form
+    age = _int(f.get("age"))
+    return _do(lambda: TB.add_contact(get_db(), g.clinic, g.user, case_id, f.get("name") or "", -1 if age is None else age,
+                                      contact_patient_id=_int(f.get("contact_patient_id"))),
+               "The contact is added.", url_for("tb.patient", pid=pid))
+
+
+@bp.post("/tb/contact/<int:contact_id>/screen")
+@clinical_required
+def contact_screen(contact_id):
+    pid = _contact_patient(contact_id)
+    f = request.form
+    return _do(lambda: TB.screen_contact(get_db(), g.clinic, g.user, contact_id, f.get("screen") or "", screened_on=(f.get("screened_on") or "").strip() or None),
+               "The screening is recorded.", url_for("tb.patient", pid=pid))
+
+
+@bp.post("/tb/contact/<int:contact_id>/preventive")
+@clinical_required
+def contact_preventive(contact_id):
+    pid = _contact_patient(contact_id)
+    f = request.form
+    return _do(lambda: TB.set_preventive(get_db(), g.clinic, g.user, contact_id, f.get("preventive") or "", on=(f.get("on") or "").strip() or None),
+               "The preventive treatment is recorded.", url_for("tb.patient", pid=pid))
+
+
+@bp.post("/tb/contact/<int:contact_id>/strike")
+@clinical_required
+def contact_strike(contact_id):
+    pid = _contact_patient(contact_id)
+    return _do(lambda: TB.strike_contact(get_db(), g.clinic, g.user, contact_id, request.form.get("reason")), "The contact is struck out.",
+               url_for("tb.patient", pid=pid))
