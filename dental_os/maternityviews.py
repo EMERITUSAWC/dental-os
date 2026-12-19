@@ -37,7 +37,8 @@ def _patient(pid):
 
 
 def _words():
-    return {"outcomes": M.OUTCOMES, "protein": M.PROTEIN, "strike_reasons": M.STRIKE_REASONS}
+    return {"outcomes": M.OUTCOMES, "protein": M.PROTEIN, "strike_reasons": M.STRIKE_REASONS, "modes": M.MODES, "perineum": M.PERINEUM,
+            "sexes": M.SEXES, "birth_outcomes": M.BIRTH_OUTCOMES}
 
 
 @bp.get("/antenatal")
@@ -50,7 +51,8 @@ def board():
 @clinical_required
 def patient(pid):
     p = _patient(pid)
-    return render_template("maternity_patient.html", p=p, d=M.for_patient(get_db(), g.clinic, pid), **_words())
+    providers = get_db().execute("SELECT id, name FROM providers WHERE clinic_id = ? AND active = 1 ORDER BY name", (g.clinic["id"],)).fetchall()
+    return render_template("maternity_patient.html", p=p, d=M.for_patient(get_db(), g.clinic, pid), providers=providers, **_words())
 
 
 @bp.post("/antenatal/patient/<int:pid>/book")
@@ -94,3 +96,46 @@ def end(gid):
     f = request.form
     return _do(lambda: M.end(get_db(), g.clinic, g.user, gid, f.get("outcome"), ended_on=(f.get("ended_on") or "").strip() or None),
                "The pregnancy is ended.", url_for("maternity.patient", pid=row["patient_id"]))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- delivery and birth (0.116)
+FORM_BABIES = 3
+
+
+def _babies(f):
+    """The babies typed on the form: a row counts when its weight box is filled."""
+    out = []
+    for n in range(1, FORM_BABIES + 1):
+        if not (f.get(f"b{n}_weight") or "").strip():
+            continue
+        live = f.get(f"b{n}_outcome") == "live"
+        out.append({"sex": f.get(f"b{n}_sex"), "outcome": f.get(f"b{n}_outcome"), "weight_g": _whole(f.get(f"b{n}_weight"), -1),
+                    "apgar1": _whole(f.get(f"b{n}_apgar1"), -1) if live else _whole(f.get(f"b{n}_apgar1")),
+                    "apgar5": _whole(f.get(f"b{n}_apgar5"), -1) if live else _whole(f.get(f"b{n}_apgar5")),
+                    "resuscitated": f.get(f"b{n}_resus") == "1"})
+    return out
+
+
+@bp.post("/antenatal/patient/<int:pid>/delivery")
+@clinical_required
+def delivery(pid):
+    _patient(pid)
+    f = request.form
+    return _do(lambda: M.record_delivery(get_db(), g.clinic, g.user, pid, f.get("mode"), _whole(f.get("blood_loss"), -1), _babies(f),
+                                         delivered_at=(f.get("delivered_at") or "").strip() or None, perineum=f.get("perineum") or "",
+                                         attendant_id=_whole(f.get("attendant_id")), note=f.get("note")),
+               "The delivery is recorded and the pregnancy is ended.", url_for("maternity.patient", pid=pid))
+
+
+@bp.get("/antenatal/births")
+@clinical_required
+def births():
+    from .services.timeutil import now_local
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = M.births_report(get_db(), g.clinic, start, end)
+    except M.MaternityError as exc:
+        flash(str(exc), "error")
+    return render_template("maternity_births.html", r=data, start=start, end=end, modes=M.MODES)

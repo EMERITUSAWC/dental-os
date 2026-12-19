@@ -261,6 +261,7 @@ def _summary(db, cid, preg, today):
     days = gestation(preg["edd"], today) if preg["status"] == "ongoing" else None
     kept = [c for c in contacts if not c["struck"]]
     return {**dict(preg), "gestation": weeks_days(days) if days is not None and days >= 0 else None, "contacts": contacts,
+            "delivery": delivery_for(db, cid, preg["id"]),
             "schedule": schedule(preg, contacts, today), "latest": kept[0] if kept else None,
             "past_delivery_week": days is not None and days >= DELIVERY_WEEKS * 7}
 
@@ -283,3 +284,155 @@ def board(db, clinic, now=None):
         rows.append(s)
     return {"rows": rows, "missed": sum(1 for r in rows if r["schedule"]["missed"]), "flagged": sum(1 for r in rows if r["latest"] and r["latest"]["flags"]),
             "past_delivery": sum(1 for r in rows if r["past_delivery_week"]), "today": today.isoformat()}
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- delivery and birth (0.116)
+MODES = {"vaginal": "Vaginal birth", "vacuum": "Vacuum (ventouse)", "forceps": "Forceps", "breech": "Vaginal breech",
+         "caesarean_planned": "Planned caesarean", "caesarean_emergency": "Emergency caesarean"}
+CAESAREAN = ("caesarean_planned", "caesarean_emergency")
+PERINEUM = {"intact": "Intact", "first": "First-degree tear", "second": "Second-degree tear", "third": "Third-degree tear",
+            "fourth": "Fourth-degree tear", "episiotomy": "Episiotomy"}
+SEXES = {"female": "Girl", "male": "Boy", "unknown": "Not known"}
+BIRTH_OUTCOMES = {"live": "Born alive", "stillbirth": "Stillbirth"}
+PPH_ML = 500                       # WHO: blood loss of 500 ml or more within 24 hours of birth
+LOW_WEIGHT_G = 2500                # WHO: low birth weight is under 2500 g
+LOW_APGAR5 = 7                     # a five-minute Apgar score of 7 to 10 is normal; below 7 is marked
+MIN_DELIVERY_DAYS = 140            # 20 weeks; an earlier loss is ended as a miscarriage instead
+MAX_BABIES = 6
+TIME_HELP = "Give the time as 2026-12-31 14:30."
+
+
+def _when(text, now):
+    from .timeutil import parse_dt, to_str
+    if text in (None, ""):
+        return now.replace(second=0, microsecond=0)
+    if not isinstance(text, str):
+        raise MaternityError(TIME_HELP)
+    text = text.strip().replace("T", " ")
+    try:
+        when = parse_dt(text)
+    except ValueError:
+        raise MaternityError(TIME_HELP)
+    if to_str(when) != text:
+        raise MaternityError(TIME_HELP)
+    return when
+
+
+def _baby(b, n):
+    """One baby's details, checked. `b` is a dict: sex, outcome, weight_g, apgar1, apgar5, resuscitated."""
+    if not isinstance(b, dict):
+        raise MaternityError("Give the details of each baby.")
+    if b.get("sex") not in SEXES:
+        raise MaternityError("Pick the baby's sex, from the list.")
+    if b.get("outcome") not in BIRTH_OUTCOMES:
+        raise MaternityError("Say whether the baby was born alive.")
+    if not _whole(b.get("weight_g"), 300, 7000):
+        raise MaternityError("Give the baby's weight as a whole number of grams from 300 to 7000.")
+    resus = b.get("resuscitated", False)
+    if not isinstance(resus, bool):
+        raise MaternityError("Say whether the baby needed help to breathe.")
+    if b["outcome"] == "live":
+        for key in ("apgar1", "apgar5"):
+            if not _whole(b.get(key), 0, 10):
+                raise MaternityError("Give both Apgar scores, at one and five minutes, as whole numbers from 0 to 10.")
+        apgar1, apgar5 = b["apgar1"], b["apgar5"]
+    else:
+        if b.get("apgar1") is not None or b.get("apgar5") is not None:
+            raise MaternityError("A stillborn baby has no Apgar score.")
+        apgar1 = apgar5 = None
+    return (n, b["sex"], b["outcome"], b["weight_g"], apgar1, apgar5, 1 if resus else 0)
+
+
+def record_delivery(db, clinic, user, pid, mode, blood_loss_ml, babies, delivered_at=None, perineum="", attendant_id=None, note="", now=None):
+    """Record the delivery of the pregnancy that is going on, with each baby born, and end the pregnancy (a live birth if any baby was born
+    alive, otherwise a stillbirth). Returns the delivery's id. Nothing is stored when it is refused."""
+    from .timeutil import now_local as _nl, to_str
+    cid = clinic["id"]
+    now = now or _nl(clinic["timezone"])
+    _woman(db, clinic, pid)
+    preg = current(db, cid, pid)
+    if not preg:
+        raise MaternityError("This person has no pregnancy that is going on. Book it first.")
+    when = _when(delivered_at, now)
+    if when > now:
+        raise MaternityError("The time cannot be in the future.")
+    days = gestation(preg["edd"], when.date())
+    if days < MIN_DELIVERY_DAYS:
+        raise MaternityError("Before 20 weeks, end the pregnancy as a miscarriage instead.")
+    if days > 315:
+        raise MaternityError("That date is more than 45 weeks into the pregnancy. Check the dates.")
+    if mode not in MODES:
+        raise MaternityError("Pick how the baby was born, from the list.")
+    if not _whole(blood_loss_ml, 0, 10000):
+        raise MaternityError("Give the blood loss as a whole number of millilitres from 0 to 10000.")
+    perineum = perineum or ""
+    if perineum and perineum not in PERINEUM:
+        raise MaternityError("Pick the state of the perineum, from the list.")
+    if mode in CAESAREAN and perineum not in ("", "intact"):
+        raise MaternityError("A caesarean birth leaves the perineum intact.")
+    if attendant_id is not None and not (_is_id(attendant_id) and db.execute(
+            "SELECT 1 FROM providers WHERE id = ? AND clinic_id = ? AND active = 1", (attendant_id, cid)).fetchone()):
+        raise MaternityError("That attendant was not found in this clinic.")
+    if not isinstance(babies, (list, tuple)) or not 1 <= len(babies) <= MAX_BABIES:
+        raise MaternityError("Give between one and six babies.")
+    rows = [_baby(b, n) for n, b in enumerate(babies, 1)]
+    text = _note(note)
+    did = db.execute("""INSERT INTO deliveries(clinic_id, patient_id, pregnancy_id, delivered_at, gestation_days, mode, blood_loss_ml, perineum,
+                        attendant_provider_id, note, recorded_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                     (cid, pid, preg["id"], to_str(when), days, mode, blood_loss_ml, perineum, attendant_id, text, user["id"])).lastrowid
+    for r in rows:
+        db.execute("""INSERT INTO births(clinic_id, patient_id, delivery_id, baby_order, sex, outcome, weight_g, apgar1, apgar5, resuscitated)
+                      VALUES (?,?,?,?,?,?,?,?,?,?)""", (cid, pid, did, *r))
+    outcome = "live_birth" if any(r[2] == "live" for r in rows) else "stillbirth"
+    n = db.execute("UPDATE pregnancies SET status = 'ended', outcome = ?, ended_on = ?, ended_by = ? WHERE id = ? AND clinic_id = ? AND status = 'ongoing'",
+                   (outcome, when.date().isoformat(), user["id"], preg["id"], cid)).rowcount
+    if n != 1:
+        raise MaternityError("That pregnancy has just changed. Look at it again.")
+    audit.log(db, cid, user["id"], "maternity.delivery", "delivery", did, f"{mode}:{len(rows)}")
+    return did
+
+
+def delivery_flags(delivery, babies):
+    """Marks for a clinician: blood loss of 500 ml or more, a baby under 2500 g, a five-minute Apgar score below 7, a stillbirth."""
+    flags = []
+    if delivery["blood_loss_ml"] >= PPH_ML:
+        flags.append("pph")
+    if any(b["weight_g"] < LOW_WEIGHT_G for b in babies):
+        flags.append("low_weight")
+    if any(b["apgar5"] is not None and b["apgar5"] < LOW_APGAR5 for b in babies):
+        flags.append("low_apgar")
+    if any(b["outcome"] == "stillbirth" for b in babies):
+        flags.append("stillbirth")
+    return flags
+
+
+def delivery_for(db, cid, pregnancy_id):
+    d = db.execute("""SELECT d.*, pr.name AS attendant FROM deliveries d LEFT JOIN providers pr ON pr.id = d.attendant_provider_id
+                      WHERE d.clinic_id = ? AND d.pregnancy_id = ?""", (cid, pregnancy_id)).fetchone()
+    if not d:
+        return None
+    babies = [dict(b) for b in db.execute("SELECT * FROM births WHERE clinic_id = ? AND delivery_id = ? ORDER BY baby_order", (cid, d["id"])).fetchall()]
+    return {**dict(d), "babies": babies, "flags": delivery_flags(d, babies), "gestation": weeks_days(d["gestation_days"])}
+
+
+def births_report(db, clinic, start, end):
+    """Figures for deliveries from the first day to the last, both included: deliveries, babies, live births, stillbirths, caesareans, blood loss
+    of 500 ml or more, low birth weight, and a five-minute Apgar below 7. Shares are of deliveries or of babies, as fits."""
+    cid = clinic["id"]
+    first, last = _date(start), _date(end)
+    if first > last:
+        raise MaternityError("The first date comes after the last.")
+    ds = db.execute("SELECT * FROM deliveries WHERE clinic_id = ? AND substr(delivered_at, 1, 10) BETWEEN ? AND ?",
+                    (cid, first.isoformat(), last.isoformat())).fetchall()
+    ids = [d["id"] for d in ds]
+    bs = db.execute(f"SELECT * FROM births WHERE clinic_id = ? AND delivery_id IN ({','.join('?' for _ in ids) or 'NULL'})", (cid, *ids)).fetchall()
+    live = [b for b in bs if b["outcome"] == "live"]
+    pct = lambda a, b: round(a * 100.0 / b, 1) if b else None
+    by_mode = {k: sum(1 for d in ds if d["mode"] == k) for k in MODES}
+    caes = sum(by_mode[k] for k in CAESAREAN)
+    pph = sum(1 for d in ds if d["blood_loss_ml"] >= PPH_ML)
+    low = sum(1 for b in bs if b["weight_g"] < LOW_WEIGHT_G)
+    apgar = sum(1 for b in live if b["apgar5"] < LOW_APGAR5)
+    return {"start": first.isoformat(), "end": last.isoformat(), "deliveries": len(ds), "babies": len(bs), "live": len(live),
+            "stillbirths": len(bs) - len(live), "by_mode": by_mode, "caesareans": caes, "caesarean_pct": pct(caes, len(ds)), "pph": pph,
+            "pph_pct": pct(pph, len(ds)), "low_weight": low, "low_weight_pct": pct(low, len(bs)), "low_apgar": apgar, "low_apgar_pct": pct(apgar, len(live))}

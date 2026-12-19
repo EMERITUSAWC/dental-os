@@ -40,7 +40,7 @@ DIRECT = ["erx_sends", "xray_ai_reads", "aftercare_given", "refunds", "reactivat
           "tooth_conditions", "perio_charts", "clinical_notes", "consents", "patient_files", "treatment_plans", "memberships",
           "payment_plans", "patient_cover", "claims", "invoices", "outbox", "booking_requests", "intake_submissions", "lab_cases",
           "data_requests", "prescriptions", "referrals_out", "vitals", "letters", "contact_log", "image_mounts", "tasks", "pay_links",
-          "calls", "steri_packs", "nhs_courses", "imaging_requests", "ortho_cases", "statement_items", "staff_messages", "saved_cards", "card_charges", "form_responses", "external_results", "external_orders", "visits", "dispenses", "lab_orders", "imaging_orders", "ed_episodes", "theatre_cases", "nursing_observations", "nursing_notes", "nursing_care_items", "nursing_fluids", "surgery_waiting", "pregnancies", "anc_contacts", "lab_alerts", "clinic_referrals", "patient_problems", "register_reviews", "ward_med_orders", "ward_med_doses"]
+          "calls", "steri_packs", "nhs_courses", "imaging_requests", "ortho_cases", "statement_items", "staff_messages", "saved_cards", "card_charges", "form_responses", "external_results", "external_orders", "visits", "dispenses", "lab_orders", "imaging_orders", "ed_episodes", "theatre_cases", "nursing_observations", "nursing_notes", "nursing_care_items", "nursing_fluids", "surgery_waiting", "pregnancies", "anc_contacts", "deliveries", "births", "lab_alerts", "clinic_referrals", "patient_problems", "register_reviews", "ward_med_orders", "ward_med_doses"]
 # child table -> (column that points at the parent, parent table). Rows are found through the parent.
 CHILD = {"rx_links": ("prescription_id", "prescriptions"), "xray_checks": ("file_id", "patient_files"), "xray_ai_findings": ("read_id", "xray_ai_reads"), "kit_uses": ("procedure_id", "procedures"), "complaint_steps": ("complaint_id", "complaints"), "perio_readings": ("chart_id", "perio_charts"), "plan_items": ("plan_id", "treatment_plans"),
          "plan_events": ("plan_id", "treatment_plans"), "membership_charges": ("membership_id", "memberships"),
@@ -262,6 +262,7 @@ def anonymise(db, clinic, user_id, pid, reason, confirm, request_id=None):
     db.execute("UPDATE surgery_waiting SET note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE pregnancies SET risk_note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE anc_contacts SET note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
+    db.execute("UPDATE deliveries SET note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE imaging_report_changes SET reason = '' WHERE clinic_id = ? AND order_id IN (SELECT id FROM imaging_orders WHERE clinic_id = ? AND patient_id = ?)",
                (cid, cid, pid))
     db.execute("UPDATE dispenses SET safety_reason = '' WHERE clinic_id = ? AND patient_id = ? AND safety_reason IS NOT NULL", (cid, pid))

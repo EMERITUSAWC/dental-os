@@ -3670,3 +3670,41 @@ CREATE TABLE IF NOT EXISTS anc_contacts (
 );
 CREATE INDEX IF NOT EXISTS idx_anc_contacts_patient ON anc_contacts(clinic_id, patient_id);
 CREATE INDEX IF NOT EXISTS idx_anc_contacts_pregnancy ON anc_contacts(clinic_id, pregnancy_id, seen_on);
+
+-- 0.116: the delivery and birth record. One delivery per pregnancy, with the babies born at it. Recording it ends the pregnancy.
+CREATE TABLE IF NOT EXISTS deliveries (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  pregnancy_id INTEGER NOT NULL UNIQUE REFERENCES pregnancies(id),
+  delivered_at TEXT NOT NULL,
+  gestation_days INTEGER NOT NULL CHECK (gestation_days BETWEEN 140 AND 315),
+  mode TEXT NOT NULL CHECK (mode IN ('vaginal','vacuum','forceps','breech','caesarean_planned','caesarean_emergency')),
+  blood_loss_ml INTEGER NOT NULL CHECK (blood_loss_ml BETWEEN 0 AND 10000),
+  perineum TEXT NOT NULL DEFAULT '' CHECK (perineum IN ('','intact','first','second','third','fourth','episiotomy')),
+  attendant_provider_id INTEGER REFERENCES providers(id),
+  note TEXT NOT NULL DEFAULT '',
+  recorded_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (mode NOT IN ('caesarean_planned','caesarean_emergency') OR perineum IN ('','intact'))
+);
+CREATE INDEX IF NOT EXISTS idx_deliveries_patient ON deliveries(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_deliveries_clinic ON deliveries(clinic_id, delivered_at);
+CREATE TABLE IF NOT EXISTS births (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  delivery_id INTEGER NOT NULL REFERENCES deliveries(id),
+  baby_order INTEGER NOT NULL CHECK (baby_order BETWEEN 1 AND 6),
+  sex TEXT NOT NULL CHECK (sex IN ('female','male','unknown')),
+  outcome TEXT NOT NULL CHECK (outcome IN ('live','stillbirth')),
+  weight_g INTEGER NOT NULL CHECK (weight_g BETWEEN 300 AND 7000),
+  apgar1 INTEGER CHECK (apgar1 IS NULL OR apgar1 BETWEEN 0 AND 10),
+  apgar5 INTEGER CHECK (apgar5 IS NULL OR apgar5 BETWEEN 0 AND 10),
+  resuscitated INTEGER NOT NULL DEFAULT 0 CHECK (resuscitated IN (0,1)),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (delivery_id, baby_order),
+  CHECK ((outcome = 'live' AND apgar1 IS NOT NULL AND apgar5 IS NOT NULL) OR (outcome = 'stillbirth' AND apgar1 IS NULL AND apgar5 IS NULL AND resuscitated IN (0,1)))
+);
+CREATE INDEX IF NOT EXISTS idx_births_patient ON births(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_births_delivery ON births(clinic_id, delivery_id);
