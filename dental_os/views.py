@@ -174,8 +174,8 @@ def patient_view(pid):
         """SELECT a.*, pr.name AS provider_name FROM appointments a LEFT JOIN providers pr ON pr.id = a.provider_id
            WHERE a.clinic_id = ? AND a.patient_id = ? ORDER BY COALESCE(a.start_at, a.created_at) DESC LIMIT 30""",
         (cid, pid)).fetchall()
-    from .services import referrals as _ref, team as _team
-    return render_template("patient.html", p=patient, head=head, dependants=dependants, appts=appts,
+    from .services import deaths as _deaths, referrals as _ref, team as _team
+    return render_template("patient.html", p=patient, head=head, dependants=dependants, appts=appts, died=_deaths.died(db, cid, pid),
                            msgs=messaging.history(db, cid, pid), bal=billing.totals(db, cid, pid),
                            referrers=_ref.list_referrers(db, cid, active_only=True), sources=_ref.SOURCES,
                            ptasks=_patient_tasks(db, pid), staff=db.execute("SELECT id, display_name FROM users WHERE clinic_id = ? AND active = 1 ORDER BY display_name", (cid,)).fetchall(),

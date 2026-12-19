@@ -62,7 +62,26 @@ def patient(pid):
     p = _patient(pid)
     d = D.for_patient(get_db(), g.clinic, pid)
     review = DR.for_death(get_db(), g.clinic, d["standing"]["id"]) if d["standing"] else None
-    return render_template("deaths_patient.html", p=p, d=d, review=review, **_words())
+    from .services.timeutil import now_local
+    still = len(D.open_visits(get_db(), g.clinic["id"], pid, now_local(g.clinic["timezone"]))) if d["standing"] else 0
+    waiting = get_db().execute("SELECT COUNT(*) FROM outbox WHERE clinic_id = ? AND patient_id = ? AND status = 'queued'", (g.clinic["id"], pid)).fetchone()[0]
+    recalls_on = get_db().execute("SELECT COUNT(*) FROM recalls WHERE clinic_id = ? AND patient_id = ? AND status != 'disabled'", (g.clinic["id"], pid)).fetchone()[0]
+    return render_template("deaths_patient.html", p=p, d=d, review=review, still=still, waiting=waiting, recalls_on=recalls_on, **_words())
+
+
+@bp.post("/deaths/patient/<int:pid>/close")
+@clinical_required
+def close(pid):
+    _patient(pid)
+    db = get_db()
+    try:
+        n = D.close_after_death(db, g.clinic, g.user, pid)
+        db.commit()
+        flash("The visits still to come are cancelled, recalls are switched off and waiting messages are skipped.", "ok")
+    except D.DeathError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("deaths.patient", pid=pid))
 
 
 @bp.post("/deaths/patient/<int:pid>")

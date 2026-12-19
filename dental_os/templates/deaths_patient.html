@@ -7,7 +7,11 @@
 {% set s = d.standing %}
 {% if s %}<section class="card"><h2>{{ _("Died") }} {{ s.died_at }}</h2>
   <p>{{ _(places[s.place]) }}. {{ _("Manner of death") }}: {{ _(manners[s.manner]) }}.{% for m in s.marks %} <span class="pill bad">{{ _(death_marks[m]) }}</span>{% endfor %}</p>
-  <p><a href="{{ url_for('deaths.certificate', death_id=s.id) }}">{{ _("Print the medical certificate of cause of death") }}</a></p></section>
+  <p><a href="{{ url_for('deaths.certificate', death_id=s.id) }}">{{ _("Print the medical certificate of cause of death") }}</a></p>
+  <p class="small">{{ _("No message is sent to a person who has died.") }}</p>
+  {% if still or waiting or recalls_on %}<form method="post" action="{{ url_for('deaths.close', pid=p.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <p>{{ _("Still open: %(v)s visits to come, %(r)s check-up recalls, %(m)s messages waiting.", v=still, r=recalls_on, m=waiting) }}</p>
+    <p><button type="submit">{{ _("Cancel the visits, switch off the recalls and skip the messages") }}</button></p></form>{% endif %}</section>
 {% set rv = review.standing %}
 <section class="card"><h2>{{ _("Death review") }}</h2>
 {% if rv %}<p>{{ _("Reviewed on %(d)s.", d=rv.reviewed_on) }} {{ _("Avoidable") }}: {{ _(answers[rv.avoidable]) }}.

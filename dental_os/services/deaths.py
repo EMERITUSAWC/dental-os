@@ -225,6 +225,42 @@ def record(db, clinic, user, pid, died_at, place, causes, manner, surgery, autop
     return did
 
 
+def died(db, cid, pid):
+    """The standing death record of a person, or None. Messages are never sent to a person who has died (0.138)."""
+    return db.execute("SELECT * FROM deaths WHERE clinic_id = ? AND patient_id = ? AND void_reason = ''", (cid, pid)).fetchone()
+
+
+DIED_MESSAGE = "This person has died. No message is sent."
+OPEN_VISITS = ("planned", "unscheduled", "asap", "scheduled")
+
+
+def open_visits(db, cid, pid, now):
+    """Visits still to come for the person: booked from now on, or on the waiting list."""
+    marks = ",".join("?" * len(OPEN_VISITS))
+    return db.execute(f"""SELECT * FROM appointments WHERE clinic_id = ? AND patient_id = ? AND status IN ({marks})
+                          AND (start_at IS NULL OR start_at >= ?) ORDER BY start_at IS NULL, start_at, id""", (cid, pid, *OPEN_VISITS, to_str(now))).fetchall()
+
+
+def close_after_death(db, clinic, user, pid, now=None):
+    """After a death is recorded: cancel the visits still to come, switch off check-up recalls and skip messages waiting to go. Returns the counts.
+    It is a step of its own, so that a death recorded for the wrong person changes nothing else until someone checks it."""
+    cid = clinic["id"]
+    now = (now or now_local(clinic["timezone"])).replace(second=0, microsecond=0)
+    if not permissions.can_sign(user):
+        raise DeathError("Only a dentist or a manager can close the record after a death.")
+    if not _is_id(pid) or not died(db, cid, pid):
+        raise DeathError("No death is recorded for this person.")
+    visits = open_visits(db, cid, pid, now)
+    for a in visits:
+        db.execute("""UPDATE appointments SET status = 'broken', break_reason = 'cancelled', updated_at = datetime('now')
+                      WHERE id = ? AND clinic_id = ?""", (a["id"], cid))
+    recalls_off = db.execute("UPDATE recalls SET status = 'disabled' WHERE clinic_id = ? AND patient_id = ? AND status != 'disabled'", (cid, pid)).rowcount
+    skipped = db.execute("""UPDATE outbox SET status = 'skipped', skip_reason = 'The person has died', done_at = datetime('now'), done_by = ?
+                            WHERE clinic_id = ? AND patient_id = ? AND status = 'queued'""", (user["id"], cid, pid)).rowcount
+    audit.log(db, cid, user["id"], "death.close", "patient", pid, f"{len(visits)} visits, {recalls_off} recalls, {skipped} messages")
+    return {"visits": len(visits), "recalls": recalls_off, "messages": skipped}
+
+
 def strike(db, clinic, user, death_id, reason, now=None):
     cid = clinic["id"]
     now = now or now_local(clinic["timezone"])
