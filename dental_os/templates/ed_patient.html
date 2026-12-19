@@ -14,13 +14,23 @@
 </section>
 <section class="card"><h2>{{ _("Emergency visits") }}</h2>
 {% if rows %}<div class="tbl-wrap"><table>
-  <tr><th>{{ _("Arrived") }}</th><th>{{ _("Triage") }}</th><th>{{ _("How they arrived") }}</th><th>{{ _("Complaint") }}</th><th>{{ _("Seen") }}</th><th>{{ _("Decision") }}</th><th>{{ _("Ended") }}</th></tr>
+  <tr><th>{{ _("Arrived") }}</th><th>{{ _("Triage") }}</th><th>{{ _("How they arrived") }}</th><th>{{ _("Complaint") }}</th><th>{{ _("Seen") }}</th><th>{{ _("Decision") }}</th><th>{{ _("Senior review") }}</th><th>{{ _("Bed requested") }}</th><th>{{ _("Ended") }}</th></tr>
   {% for r in rows %}<tr><td class="nw">{{ r.arrived_at }}</td><td>{{ r.triage_level }}: {{ _(triage[r.triage_level]) }}{% if r.changes %}<br><span class="muted small">{{ _("Level changed %(n)s times", n=r.changes) }}</span>{% endif %}</td>
     <td>{{ _(mode_words[r.arrival_mode]) }}</td><td>{{ r.reason }}</td>
     <td class="nw">{% if r.seen_at %}{{ r.seen_at }}{% if r.seen_by %}<br><span class="muted small">{{ r.seen_by }}</span>{% endif %}{% else %}<span class="muted">-</span>{% endif %}</td>
     <td>{% if r.decision %}{{ _(decisions[r.decision]) }}{% else %}<span class="muted">-</span>{% endif %}</td>
-    <td class="nw">{% if r.status == 'finished' %}{{ r.ended_at }}<br><span class="muted small">{{ _(dispositions[r.disposition]) }}</span>{% else %}<span class="muted">{{ _("Here now") }}</span>{% endif %}</td></tr>
-  {% if changes[r.id] %}<tr><td></td><td colspan="6"><ul class="small">{% for c in changes[r.id] %}<li>{{ c.changed_at }}: {{ c.from_level }} &rarr; {{ c.to_level }} ({{ _(reasons[c.reason_code]) }})</li>{% endfor %}</ul></td></tr>{% endif %}
+    <td class="nw">{% if r.senior_review_at %}{{ r.senior_review_at }}{% else %}<span class="muted">-</span>{% endif %}</td>
+    <td class="nw">{% if r.bed_requested_at %}{{ r.bed_requested_at }}{% else %}<span class="muted">-</span>{% endif %}</td>
+    <td class="nw">{% if r.status == 'finished' %}{{ r.ended_at }}<br><span class="muted small">{{ _(dispositions[r.disposition]) }}</span>
+      {% if r.over_4h %}<br><span class="badge">{{ _("Over four hours") }}</span> <span class="muted small">{{ _("%(n)s min", n=r.stay_min) }}</span>{% endif %}
+      {% else %}<span class="muted">{{ _("Here now") }}</span>{% endif %}</td></tr>
+  {% if r.over_4h %}<tr><td></td><td colspan="8">
+    <form method="post" action="{{ url_for('emergency.breach', vid=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <label>{{ _("Reason for the long stay") }}
+        <select name="reason_code" required><option value="">{{ _("Pick a reason") }}</option>{% for k, label in breach_words.items() %}<option value="{{ k }}"{% if k == r.breach_reason %} selected{% endif %}>{{ _(label) }}</option>{% endfor %}</select></label>
+      <button type="submit">{{ _("Record reason") }}</button>{% if r.breach_reason %} <span class="muted small">{{ _("Recorded") }}: {{ _(breach_words[r.breach_reason]) }}</span>{% endif %}</form>
+  </td></tr>{% endif %}
+  {% if changes[r.id] %}<tr><td></td><td colspan="8"><ul class="small">{% for c in changes[r.id] %}<li>{{ c.changed_at }}: {{ c.from_level }} &rarr; {{ c.to_level }} ({{ _(reasons[c.reason_code]) }})</li>{% endfor %}</ul></td></tr>{% endif %}
   {% endfor %}
 </table></div>
 {% else %}<p class="muted">{{ _("This person has no emergency visits.") }}</p>{% endif %}

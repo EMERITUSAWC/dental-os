@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Waiting targets") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Waiting targets") }}</h1>
+<p class="muted small">{{ _("The longest a person at each triage level should wait to see a clinician, in minutes. The emergency department board and the waiting time report use these. A less urgent level cannot have a shorter target than a more urgent one. Until you save your own, the Manchester Triage targets are used.") }}
+  <a href="{{ url_for('emergency.board') }}">{{ _("Back to the emergency department") }}</a></p>
+<section class="card">
+  <form method="post" action="{{ url_for('emergency.save_targets') }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="tbl-wrap"><table><tr><th>{{ _("Triage") }}</th><th>{{ _("Target to be seen (min)") }}</th><th>{{ _("Manchester target (min)") }}</th></tr>
+      {% for k, label in triage.items() %}<tr><td>{{ k }}: {{ _(label) }}</td>
+        <td><input type="number" name="t{{ k }}" value="{{ t[k] }}" min="0" max="1440" step="1" required aria-label="{{ _('Target in minutes for level %(n)s', n=k) }}"></td>
+        <td class="muted">{{ manchester[k] }}</td></tr>{% endfor %}
+    </table></div>
+    <button class="primary" type="submit">{{ _("Save the targets") }}</button></form>
+  <form method="post" action="{{ url_for('emergency.reset_targets') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <button type="submit">{{ _("Go back to the Manchester targets") }}</button></form>
+</section>
+{% endblock %}
