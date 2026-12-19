@@ -4046,3 +4046,54 @@ CREATE TABLE IF NOT EXISTS mews_readings (
   CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_mews_readings_patient ON mews_readings(clinic_id, patient_id, taken_at);
+
+-- 0.135: the death register. One standing record of a death per person, laid out as the WHO international form of medical certificate of cause of
+-- death (the fields of WHO's DORIS exchange format): Part 1, the chain of conditions from the immediate cause (line a) down to the underlying cause,
+-- each with the time from onset to death; Part 2, other conditions that contributed; the manner of death; external causes; surgery; autopsy;
+-- pregnancy for women of reproductive age; and details for a baby who died before age one.
+CREATE TABLE IF NOT EXISTS deaths (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  died_at TEXT NOT NULL,
+  place TEXT NOT NULL CHECK (place IN ('here','other_facility','home','other')),
+  cause_a TEXT NOT NULL CHECK (cause_a != ''),
+  interval_a TEXT NOT NULL DEFAULT '',
+  cause_b TEXT NOT NULL DEFAULT '',
+  interval_b TEXT NOT NULL DEFAULT '',
+  cause_c TEXT NOT NULL DEFAULT '',
+  interval_c TEXT NOT NULL DEFAULT '',
+  cause_d TEXT NOT NULL DEFAULT '',
+  interval_d TEXT NOT NULL DEFAULT '',
+  other_conditions TEXT NOT NULL DEFAULT '',
+  manner TEXT NOT NULL CHECK (manner IN ('disease','accident','self_harm','assault','legal_intervention','war','undetermined','pending','unknown')),
+  external_on TEXT,
+  external_how TEXT NOT NULL DEFAULT '',
+  external_place TEXT NOT NULL DEFAULT '' CHECK (external_place IN ('','home','residential','school','sports','street','trade','industrial','farm','other','unknown')),
+  surgery TEXT NOT NULL CHECK (surgery IN ('no','yes','unknown')),
+  surgery_on TEXT,
+  surgery_reason TEXT NOT NULL DEFAULT '',
+  autopsy TEXT NOT NULL CHECK (autopsy IN ('no','yes','unknown')),
+  autopsy_used TEXT NOT NULL DEFAULT '' CHECK (autopsy_used IN ('','no','yes','unknown')),
+  was_pregnant TEXT NOT NULL DEFAULT '' CHECK (was_pregnant IN ('','no','yes','unknown')),
+  pregnancy_timing TEXT NOT NULL DEFAULT '' CHECK (pregnancy_timing IN ('','at_death','within_42_days','43_days_to_1_year','over_1_year','unknown')),
+  pregnancy_contributed TEXT NOT NULL DEFAULT '' CHECK (pregnancy_contributed IN ('','no','yes','unknown')),
+  multiple_birth TEXT NOT NULL DEFAULT '' CHECK (multiple_birth IN ('','no','yes','unknown')),
+  birth_weight_g INTEGER CHECK (birth_weight_g IS NULL OR birth_weight_g BETWEEN 200 AND 7000),
+  birth_weeks INTEGER CHECK (birth_weeks IS NULL OR birth_weeks BETWEEN 20 AND 45),
+  mother_age INTEGER CHECK (mother_age IS NULL OR mother_age BETWEEN 10 AND 70),
+  age_days INTEGER CHECK (age_days IS NULL OR age_days >= 0),
+  certified_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL)),
+  CHECK ((was_pregnant = 'yes') = (pregnancy_timing != '')),
+  CHECK (pregnancy_contributed = '' OR was_pregnant = 'yes'),
+  CHECK (surgery = 'yes' OR (surgery_on IS NULL AND surgery_reason = '')),
+  CHECK (autopsy = 'yes' OR autopsy_used = ''),
+  CHECK (manner IN ('accident','self_harm','assault','legal_intervention','war') OR (external_on IS NULL AND external_how = '' AND external_place = ''))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_deaths_standing ON deaths(clinic_id, patient_id) WHERE void_reason = '';
+CREATE INDEX IF NOT EXISTS idx_deaths_died ON deaths(clinic_id, died_at);
