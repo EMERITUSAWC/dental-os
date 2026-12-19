@@ -3708,3 +3708,34 @@ CREATE TABLE IF NOT EXISTS births (
 );
 CREATE INDEX IF NOT EXISTS idx_births_patient ON births(clinic_id, patient_id);
 CREATE INDEX IF NOT EXISTS idx_births_delivery ON births(clinic_id, delivery_id);
+
+-- 0.117: immunisations. A clinic keeps its own schedule (each dose of each vaccine and the age it is due at), because national schedules differ and
+-- change; nothing is shipped. Each dose given is recorded with its batch, and a wrong one is struck out and kept.
+CREATE TABLE IF NOT EXISTS vaccine_doses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  vaccine TEXT NOT NULL CHECK (length(vaccine) BETWEEN 1 AND 60),
+  dose_label TEXT NOT NULL CHECK (length(dose_label) BETWEEN 1 AND 30),
+  due_age_days INTEGER NOT NULL CHECK (due_age_days BETWEEN 0 AND 36500),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, vaccine, dose_label)
+);
+CREATE TABLE IF NOT EXISTS immunisations (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  dose_id INTEGER NOT NULL REFERENCES vaccine_doses(id),
+  given_on TEXT NOT NULL,
+  batch_no TEXT NOT NULL DEFAULT '' CHECK (length(batch_no) <= 40),
+  site TEXT NOT NULL DEFAULT '' CHECK (site IN ('','left_arm','right_arm','left_thigh','right_thigh','oral','other')),
+  given_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_immunisations_patient ON immunisations(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_immunisations_dose ON immunisations(clinic_id, dose_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_immunisations_live ON immunisations(clinic_id, patient_id, dose_id) WHERE void_reason = '';
