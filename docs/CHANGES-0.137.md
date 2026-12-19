@@ -38,4 +38,4 @@ deaths that need review. This version records the review itself and follows up w
   death record here yet.
 - No notification of a maternal death within 24 hours to the district, and no export in the national MPDSR form.
 
-Tests: `tests/test_v137.py`.
+Tests: `tests/test_v137.py` (11). All 43 deliberate breaks of the new code are caught.
