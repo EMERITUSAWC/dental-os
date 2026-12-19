@@ -163,3 +163,17 @@ class Pages(Svc):
         for url in ("/tb/case/9999/dose", "/tb/dose/9999/strike"):
             self.assertEqual(self.post(dent, url, {"reason": "duplicate", "how": "staff"}).status_code, 404)
         self.assertNotEqual(self.post(self.login("desk"), "/tb/doses", {"case_id": [str(a)], "how": "staff"}).status_code, 302)
+
+
+class MoreEdges(Svc):
+    def test_doses_are_listed_by_day_not_by_when_typed(self):
+        c = self.case(start=iso(-30))
+        self.dose(c, on=iso(-2))
+        self.dose(c, on=iso(-20))
+        k = self.card()
+        self.assertEqual(([d["given_on"] for d in k["doses"]], k["last"]), ([iso(-2), iso(-20)], iso(-2)))
+
+    def test_a_closed_old_case_is_not_marked(self):
+        c = self.case(start="2026-09-01")
+        self.close(c, "died", on=iso(0))
+        self.assertEqual(self.card()["possibly_lost"], False)
