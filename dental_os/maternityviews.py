@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required
 from .db import get_db
 from .safeurl import local_path
-from .services import familyplanning as FP, maternity as M, mchreport as MCH, newborn as NB, patients as P, postnatal as PN
+from .services import childwelfare as CW, familyplanning as FP, maternity as M, mchreport as MCH, newborn as NB, patients as P, postnatal as PN
 
 bp = Blueprint("maternity", __name__)
 
@@ -293,3 +293,41 @@ def fp_strike(vid):
     return _do(lambda: FP.strike(get_db(), g.clinic, g.user, vid, request.form.get("reason"), put_back=request.form.get("put_back") == "1"),
                "The visit is struck out.",
                url_for("maternity.fp_patient", pid=row["patient_id"]))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- child welfare (0.125)
+CW_MARKS = CW.MARK_WORDS
+
+
+@bp.get("/child-welfare")
+@clinical_required
+def cwc_board():
+    return render_template("cwc_board.html", d=CW.marked(get_db(), g.clinic), cw_marks=CW_MARKS)
+
+
+@bp.get("/child-welfare/patient/<int:pid>")
+@clinical_required
+def cwc_patient(pid):
+    p = _patient(pid)
+    return render_template("cwc_patient.html", p=p, c=CW.for_child(get_db(), g.clinic, pid), cw_marks=CW_MARKS, strike_reasons=M.STRIKE_REASONS)
+
+
+@bp.post("/child-welfare/patient/<int:pid>/visit")
+@clinical_required
+def cwc_visit(pid):
+    _patient(pid)
+    f = request.form
+    return _do(lambda: CW.record(get_db(), g.clinic, g.user, pid, seen_on=(f.get("seen_on") or "").strip() or None, weight_g=_whole(f.get("weight")),
+                                 length_mm=_whole(f.get("length")), muac_mm=_whole(f.get("muac")), oedema=f.get("oedema") == "1",
+                                 vitamin_a=f.get("vitamin_a") == "1", deworming=f.get("deworming") == "1", note=f.get("note")),
+               "The child welfare visit is recorded.", url_for("maternity.cwc_patient", pid=pid))
+
+
+@bp.post("/child-welfare/visit/<int:vid>/strike")
+@clinical_required
+def cwc_strike(vid):
+    row = get_db().execute("SELECT patient_id FROM cwc_visits WHERE id = ? AND clinic_id = ?", (vid, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return _do(lambda: CW.strike(get_db(), g.clinic, g.user, vid, request.form.get("reason")), "The visit is struck out.",
+               url_for("maternity.cwc_patient", pid=row["patient_id"]))

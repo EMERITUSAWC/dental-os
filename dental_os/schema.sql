@@ -3834,3 +3834,26 @@ CREATE TABLE IF NOT EXISTS fp_visit_moves (
   UNIQUE (move_id)
 );
 CREATE INDEX IF NOT EXISTS idx_fp_visit_moves_visit ON fp_visit_moves(clinic_id, visit_id);
+
+-- 0.125: child welfare (under-five) visits: weight, length or height, arm circumference (MUAC) for 6 to 59 months, oedema, vitamin A, deworming.
+CREATE TABLE IF NOT EXISTS cwc_visits (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  seen_on TEXT NOT NULL,
+  age_days INTEGER NOT NULL CHECK (age_days BETWEEN 0 AND 1825),
+  weight_g INTEGER CHECK (weight_g IS NULL OR weight_g BETWEEN 300 AND 40000),
+  length_mm INTEGER CHECK (length_mm IS NULL OR length_mm BETWEEN 300 AND 1300),
+  muac_mm INTEGER CHECK (muac_mm IS NULL OR muac_mm BETWEEN 50 AND 250),
+  oedema INTEGER NOT NULL DEFAULT 0 CHECK (oedema IN (0,1)),
+  vitamin_a INTEGER NOT NULL DEFAULT 0 CHECK (vitamin_a IN (0,1)),
+  deworming INTEGER NOT NULL DEFAULT 0 CHECK (deworming IN (0,1)),
+  note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_cwc_visits_patient ON cwc_visits(clinic_id, patient_id, seen_on);
