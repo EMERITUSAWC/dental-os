@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required
 from .db import get_db
 from .safeurl import local_path
-from .services import maternity as M, patients as P
+from .services import maternity as M, patients as P, postnatal as PN
 
 bp = Blueprint("maternity", __name__)
 
@@ -38,7 +38,7 @@ def _patient(pid):
 
 def _words():
     return {"outcomes": M.OUTCOMES, "protein": M.PROTEIN, "strike_reasons": M.STRIKE_REASONS, "modes": M.MODES, "perineum": M.PERINEUM,
-            "sexes": M.SEXES, "birth_outcomes": M.BIRTH_OUTCOMES}
+            "sexes": M.SEXES, "birth_outcomes": M.BIRTH_OUTCOMES, "bleeding": PN.BLEEDING, "feeding": PN.FEEDING, "windows": PN.WINDOWS}
 
 
 @bp.get("/antenatal")
@@ -52,7 +52,10 @@ def board():
 def patient(pid):
     p = _patient(pid)
     providers = get_db().execute("SELECT id, name FROM providers WHERE clinic_id = ? AND active = 1 ORDER BY name", (g.clinic["id"],)).fetchall()
-    return render_template("maternity_patient.html", p=p, d=M.for_patient(get_db(), g.clinic, pid), providers=providers, **_words())
+    from .services.timeutil import now_local
+    last = PN._delivery(get_db(), g.clinic["id"], pid)
+    pn = PN.for_delivery(get_db(), g.clinic["id"], last, now_local(g.clinic["timezone"]).date()) if last else None
+    return render_template("maternity_patient.html", p=p, d=M.for_patient(get_db(), g.clinic, pid), providers=providers, pn=pn, **_words())
 
 
 @bp.post("/antenatal/patient/<int:pid>/book")
@@ -157,3 +160,31 @@ def births():
     except M.MaternityError as exc:
         flash(str(exc), "error")
     return render_template("maternity_births.html", r=data, start=start, end=end, modes=M.MODES)
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- postnatal care (0.119)
+@bp.get("/antenatal/postnatal")
+@clinical_required
+def postnatal_board():
+    return render_template("maternity_postnatal.html", b=PN.board(get_db(), g.clinic), **_words())
+
+
+@bp.post("/antenatal/patient/<int:pid>/postnatal")
+@clinical_required
+def postnatal(pid):
+    _patient(pid)
+    f = request.form
+    return _do(lambda: PN.record(get_db(), g.clinic, g.user, pid, _whole(f.get("systolic"), -1), _whole(f.get("diastolic"), -1),
+                                 seen_on=(f.get("seen_on") or "").strip() or None, temp=(f.get("temp") or "").strip(), bleeding=f.get("bleeding") or "",
+                                 feeding=f.get("feeding") or "", mood_concern=f.get("mood") == "1", note=f.get("note")),
+               "The postnatal contact is recorded.", url_for("maternity.patient", pid=pid))
+
+
+@bp.post("/antenatal/postnatal/<int:kid>/strike")
+@clinical_required
+def postnatal_strike(kid):
+    row = get_db().execute("SELECT patient_id FROM postnatal_contacts WHERE id = ? AND clinic_id = ?", (kid, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return _do(lambda: PN.strike(get_db(), g.clinic, g.user, kid, request.form.get("reason")), "The contact is struck out.",
+               url_for("maternity.patient", pid=row["patient_id"]))

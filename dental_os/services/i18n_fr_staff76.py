@@ -1,0 +1,46 @@
+"""French for version 0.119: postnatal care."""
+
+STAFF76 = {
+    '%(n)s marked at the latest check': '%(n)s signalée(s) au dernier contrôle',
+    '%(n)s with a missed check': '%(n)s avec un contrôle manqué',
+    '38.0 or more': '38,0 ou plus',
+    '48 to 72 hours': '48 à 72 heures',
+    '7 to 14 days': '7 à 14 jours',
+    'A concern about her mood': 'Une inquiétude sur son humeur',
+    'Birth': 'Naissance',
+    'Birth on %(d)s, day %(n)s after birth.': 'Naissance le %(d)s, jour %(n)s après la naissance.',
+    'Breast milk and formula': 'Lait maternel et lait infantile',
+    'Breast milk only': 'Lait maternel seulement',
+    'Checks kept': 'Contrôles faits',
+    'Checks kept: %(m)s of 4.': 'Contrôles faits : %(m)s sur 4.',
+    'Dates': 'Dates',
+    'Everyone who gave birth here in the last six weeks, the most recent first. WHO 2022 asks for a check in the first 24 hours, then between 48 and 72 hours, between 7 and 14 days, and in week six.':
+        'Toutes les femmes ayant accouché ici dans les six dernières semaines, la plus récente d’abord. L’OMS (2022) demande un contrôle dans les 24 premières heures, puis entre 48 et 72 heures, entre 7 et 14 jours, et pendant la sixième semaine.',
+    'First 24 hours': '24 premières heures',
+    'Formula only': 'Lait infantile seulement',
+    'Heavy': 'Abondant',
+    'How the baby is fed': 'Alimentation du bébé',
+    'Latest check': 'Dernier contrôle',
+    'Mood concern': 'Inquiétude sur l’humeur',
+    'Next check': 'Prochain contrôle',
+    'Next check: %(w)s, %(a)s to %(b)s.': 'Prochain contrôle : %(w)s, du %(a)s au %(b)s.',
+    'Nobody gave birth here in the last six weeks.': 'Personne n’a accouché ici dans les six dernières semaines.',
+    'Not feeding': 'Ne s’alimente pas',
+    'Postnatal care': 'Soins postnatals',
+    'Record a postnatal check': 'Enregistrer un contrôle postnatal',
+    'Record the check': 'Enregistrer le contrôle',
+    'Temperature (C)': 'Température (°C)',
+    'Week six': 'Sixième semaine',
+    'day %(n)s': 'jour %(n)s',
+}
+
+MESSAGES76 = {
+    'Give the temperature in degrees with one decimal, from 34.0 to 43.0.': 'Indiquez la température en degrés avec une décimale, de 34.0 à 43.0.',
+    'No delivery is recorded for this person. Record the delivery first.': 'Aucun accouchement n’est enregistré pour cette personne. Enregistrez d’abord l’accouchement.',
+    'Pick how the baby is fed, from the list.': 'Choisissez l’alimentation du bébé dans la liste.',
+    'Pick the bleeding, from the list.': 'Choisissez le saignement dans la liste.',
+    'Postnatal contacts are for the six weeks after birth.': 'Les contrôles postnatals concernent les six semaines après la naissance.',
+    'Say whether there is a concern about mood.': 'Indiquez s’il y a une inquiétude sur l’humeur.',
+    'The date cannot be before the birth.': 'La date ne peut pas être antérieure à la naissance.',
+    'The postnatal contact is recorded.': 'Le contrôle postnatal est enregistré.',
+}

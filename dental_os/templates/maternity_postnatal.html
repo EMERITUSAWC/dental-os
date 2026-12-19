@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Postnatal care") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Postnatal care") }}</h1>
+<p class="muted small">{{ _("Everyone who gave birth here in the last six weeks, the most recent first. WHO 2022 asks for a check in the first 24 hours, then between 48 and 72 hours, between 7 and 14 days, and in week six.") }}
+  <a href="{{ url_for('maternity.board') }}">{{ _("Antenatal care") }}</a></p>
+<div class="row"><span class="badge">{{ _("%(n)s with a missed check", n=b.missed) }}</span> <span class="badge">{{ _("%(n)s marked at the latest check", n=b.flagged) }}</span></div>
+{% if b.rows %}<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Birth") }}</th><th>{{ _("Checks kept") }}</th><th>{{ _("Next check") }}</th><th>{{ _("Latest check") }}</th></tr>
+  {% for r in b.rows %}<tr><td><a href="{{ url_for('maternity.patient', pid=r.patient_id) }}">{{ r.name }}</a></td><td class="nw">{{ r.delivered_at }}<br><span class="small">{{ _("day %(n)s", n=r.day) }}</span></td>
+    <td>{{ r.schedule.met }}{% if r.schedule.missed %} <span class="pill bad">{{ _("%(n)s missed", n=r.schedule.missed) }}</span>{% endif %}</td>
+    <td>{% if r.schedule.next %}{{ _(r.schedule.next.label) }}, {{ r.schedule.next['from'] }}{% else %}-{% endif %}</td>
+    <td>{% if r.latest %}{{ r.latest.seen_on }}{% for f in r.latest.flags %} <span class="pill bad">{{ {'bp': _("140/90 or more"), 'fever': _("38.0 or more"), 'bleeding': _("Heavy"), 'mood': _("Mood concern")}[f] }}</span>{% endfor %}{% else %}-{% endif %}</td></tr>{% endfor %}
+</table></div></section>
+{% else %}<p class="muted">{{ _("Nobody gave birth here in the last six weeks.") }}</p>{% endif %}
+{% endblock %}
