@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Immunisation schedule") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Immunisation schedule") }}</h1>
+<p class="muted small">{{ _("The doses this clinic gives and the age each is due at. No schedule is shipped, because national schedules differ and change: enter the one your health service publishes. A month counts as 30 days and a year as 365.") }}
+  <a href="{{ url_for('immunise.due') }}">{{ _("Immunisations due") }}</a></p>
+<section class="card"><h2>{{ _("Add a dose") }}</h2>
+<form method="post" action="{{ url_for('immunise.save') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input name="vaccine" maxlength="60" required placeholder="{{ _('Vaccine') }}" aria-label="{{ _('Vaccine') }}">
+  <input name="dose_label" maxlength="30" required placeholder="{{ _('Dose') }}" aria-label="{{ _('Dose') }}" style="width:8em">
+  <input name="age" inputmode="numeric" required value="0" aria-label="{{ _('Age') }}" style="width:4em">
+  <select name="unit" aria-label="{{ _('Unit') }}"><option value="days">{{ _("days") }}</option><option value="weeks">{{ _("weeks") }}</option><option value="months">{{ _("months") }}</option><option value="years">{{ _("years") }}</option></select>
+  <button class="primary" type="submit">{{ _("Add") }}</button></form></section>
+<section class="card"><h2>{{ _("Import from a file") }}</h2>
+<p class="small">{{ _("A CSV file with three columns: vaccine, dose and age, such as 6 weeks, 9 months or birth. The check saves nothing; tick the box to import.") }}</p>
+<form method="post" action="{{ url_for('immunise.import_schedule') }}" enctype="multipart/form-data" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input type="file" name="file" accept=".csv,text/csv" required aria-label="{{ _('File') }}">
+  <label><input type="checkbox" name="for_real" value="1"> {{ _("Import for real") }}</label>
+  <button type="submit">{{ _("Check the file") }}</button></form>
+{% if check %}<p>{{ _("%(n)s doses read.", n=check.rows|length) }}</p>
+  {% for n, msg in check.problems %}<p class="small"><span class="pill bad">{{ _("Line %(n)s", n=n) }}</span> {{ _(msg) }}</p>{% endfor %}{% endif %}
+</section>
+<section class="card"><h2>{{ _("Doses") }}</h2>
+{% if doses %}{% for d in doses %}<form method="post" action="{{ url_for('immunise.save') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="dose_id" value="{{ d.id }}">
+  <input name="vaccine" value="{{ d.vaccine }}" maxlength="60" required aria-label="{{ _('Vaccine') }}">
+  <input name="dose_label" value="{{ d.dose_label }}" maxlength="30" required aria-label="{{ _('Dose') }}" style="width:8em">
+  <input name="age" value="{{ d.due_age_days }}" inputmode="numeric" required aria-label="{{ _('Age') }}" style="width:5em"><input type="hidden" name="unit" value="days"><span class="small">{{ _("days") }} ({{ age_text(d.due_age_days) }})</span>
+  <label><input type="checkbox" name="active" value="1"{{ ' checked' if d.active }}> {{ _("In use") }}</label> <button type="submit">{{ _("Save") }}</button></form>{% endfor %}
+{% else %}<p class="muted">{{ _("The clinic has no immunisation schedule yet.") }}</p>{% endif %}
+</section>
+{% endblock %}

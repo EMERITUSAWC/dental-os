@@ -135,6 +135,9 @@ def merge(db, clinic, user_id, keep_id, dup_id, confirm):
     if db.execute("""SELECT 1 FROM pregnancies a JOIN pregnancies b ON b.clinic_id = a.clinic_id WHERE a.clinic_id = ? AND a.patient_id = ? AND b.patient_id = ?
                      AND a.status = 'ongoing' AND b.status = 'ongoing'""", (cid, keep_id, dup_id)).fetchone():
         raise MergeError("Both records have a pregnancy that is going on. End the wrong one first, then merge.")     # 0.115: one pregnancy at a time
+    if db.execute("""SELECT 1 FROM immunisations a JOIN immunisations b ON b.clinic_id = a.clinic_id AND b.dose_id = a.dose_id WHERE a.clinic_id = ?
+                     AND a.patient_id = ? AND b.patient_id = ? AND a.void_reason = '' AND b.void_reason = ''""", (cid, keep_id, dup_id)).fetchone():
+        raise MergeError("Both records have the same immunisation dose recorded. Strike out the wrong one first, then merge.")     # 0.117
     moved, left = {}, []
     for t in TABLES:
         where = "patient_id = ? AND clinic_id = ?" if _has_clinic(t) else "patient_id = ?"

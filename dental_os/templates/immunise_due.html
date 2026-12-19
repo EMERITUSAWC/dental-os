@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Immunisations due") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Immunisations due") }}</h1>
+<p class="muted small">{{ _("Everyone with a dose of the clinic's schedule that is due and not recorded, the longest due first. A dose is due on the date of birth plus its age.") }}
+  {% if user.role == 'manager' %}<a href="{{ url_for('immunise.schedule') }}">{{ _("Immunisation schedule") }}</a>{% endif %}</p>
+{% if not has_schedule %}<p class="muted">{{ _("The clinic has no immunisation schedule yet.") }}</p>{% else %}
+<form method="get" action="{{ url_for('immunise.due') }}" class="row inline-form"><label for="id-y">{{ _("Up to this age in years") }}</label>
+  <input id="id-y" name="years" value="{{ years }}" inputmode="numeric" style="width:5em"><button type="submit">{{ _("Show") }}</button></form>
+{% if d.rows %}<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Date of birth") }}</th><th>{{ _("Doses due") }}</th><th>{{ _("Longest due") }}</th></tr>
+  {% for r in d.rows %}<tr><td><a href="{{ url_for('immunise.patient', pid=r.patient_id) }}">{{ r.name }}</a></td><td class="nw">{{ r.dob }}</td><td>{{ r.due }}</td><td>{{ _("%(n)s days", n=r.longest) }}</td></tr>{% endfor %}
+</table></div></section>
+{% else %}<p class="muted">{{ _("Nobody has a dose due.") }}</p>{% endif %}{% endif %}
+{% endblock %}
