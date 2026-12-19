@@ -51,6 +51,10 @@ class Review(Svc):
         r = self.preview(death_id=d, timing="neonatal", group="N9", maternal="M5")
         self.assertEqual(self.conn.execute("SELECT death_id, icd_pm FROM perinatal_reviews WHERE id = ?", (r,)).fetchone()[:], (d, "N9"))
         self.assertEqual(PN.for_case(self.conn, self.clinic, death_id=d)["standing"]["id"], r)
+        PN.strike_review(self.conn, self.clinic, self.user(), r, "wrong_value", now=day())
+        self.conn.commit()
+        r2 = self.preview(death_id=d, timing="neonatal", group="N6", maternal="M5")           # a struck review can be done again
+        self.assertEqual(PN.for_case(self.conn, self.clinic, death_id=d)["standing"]["id"], r2)
 
     def test_the_rules(self):
         b = self.stillbirth()
