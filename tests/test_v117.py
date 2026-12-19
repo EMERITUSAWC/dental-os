@@ -40,7 +40,7 @@ class Svc(Base115):
 class Schedule(Svc):
     def test_ages_in_days(self):
         self.assertEqual([I.age_days(n, u) for n, u in ((0, "days"), (6, "weeks"), (9, "months"), (1, "years"))], [0, 42, 270, 365])
-        for bad in ((-1, "days"), (1, "fortnights"), (True, "days"), ("6", "weeks"), (101, "years")):
+        for bad in ((-1, "days"), (1, "fortnights"), (True, "days"), ("6", "weeks"), (101, "years"), (36501, "days")):
             with self.assertRaises(I.ImmuniseError):
                 I.age_days(*bad)
         self.assertEqual(I.age_days(100, "years"), 36500)
@@ -206,6 +206,12 @@ class DueList(Svc):
         for bad in (0, -1, 36501, "5", None):
             with self.assertRaises(I.ImmuniseError):
                 I.due_list(self.conn, self.clinic, max_age_days=bad, now=day())
+
+    def test_a_dose_due_today_counts(self):
+        ids = self.sched()
+        self.set_dob(1, iso(-42))
+        self.give(ids[("BCG", "dose 1")])
+        self.assertEqual([(r["patient_id"], r["due"], r["longest"]) for r in I.due_list(self.conn, self.clinic, now=day())["rows"]], [(1, 1, 0)])
 
     def test_nothing_without_a_schedule_and_no_one_from_another_clinic(self):
         self.assertEqual(I.due_list(self.conn, self.clinic, now=day())["rows"], [])
