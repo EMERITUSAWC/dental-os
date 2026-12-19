@@ -54,6 +54,11 @@ class Recording(Svc):
         self.deliver([baby(outcome="stillbirth", apgar1=None, apgar5=None), baby()])
         self.assertEqual(M.get(self.conn, 1, g)["outcome"], "live_birth")
 
+    def test_a_delivery_typed_in_later_ends_the_pregnancy_on_its_own_day(self):
+        g = self.book(weeks=39)
+        self.deliver(at="2026-12-06 22:15")
+        self.assertEqual(M.get(self.conn, 1, g)["ended_on"], "2026-12-06")
+
     def test_without_a_time_it_is_now(self):
         self.book(weeks=39)
         d = self.deliver()
