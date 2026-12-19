@@ -44,7 +44,8 @@ class Review(Svc):
         d = self.maternal()
         u = self.user()
         for args, kw, words in (((u, d, "S", "yes", NO), {}, "cause group for a maternal death"), ((u, d, "S", "yes", NO), {"icd_mm_group": 10}, "from the list"),
-                                ((u, d, "S", "yes", NO), {"icd_mm_group": "3"}, "from the list"), ((u, d, " ", "yes", NO), {"icd_mm_group": 3}, "summary"),
+                                ((u, d, "S", "yes", NO), {"icd_mm_group": "3"}, "from the list"),
+                                ((u, d, "S", "yes", NO), {"icd_mm_group": True}, "from the list"), ((u, d, " ", "yes", NO), {"icd_mm_group": 3}, "summary"),
                                 ((u, d, "x" * 1001, "yes", NO), {"icd_mm_group": 3}, "1000 characters"), ((u, d, "S", "maybe", NO), {"icd_mm_group": 3}, "avoidable"),
                                 ((u, d, "S", "yes", {"delay_seeking": "no"}), {"icd_mm_group": 3}, "three delays"),
                                 ((u, d, "S", "yes", {**NO, "delay_reaching": "x"}), {"icd_mm_group": 3}, "three delays"),
