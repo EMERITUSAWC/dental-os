@@ -1,8 +1,21 @@
 {% extends "base.html" %}
 {% block title %}{{ _("Not yet charged") }}{% endblock %}
 {% block body %}
+{% macro kind_word(k) %}{% if k == 'visit' %}{{ _("Visit") }}{% elif k == 'case' %}{{ _("Theatre case") }}{% else %}{{ _("Bed stay") }}{% endif %}{% endmacro %}
 <div class="row spread"><h1>{{ _("Not yet charged") }}</h1><a class="btn" href="{{ url_for('hospitalbill.tariffs') }}">{{ _("Tariff groups") }}</a></div>
 <p class="muted small">{{ _("Finished visits, theatre cases and bed stays with nothing on the account for them yet, oldest first. Open the person to charge them.") }}</p>
+<form method="post" action="{{ url_for('hospitalbill.charge_clear') }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><h2>{{ _("Charge what is clear") }}</h2>
+  <p class="muted small">{{ _("Charges the finished visits and theatre cases where the clinic's diagnosis rules point to exactly one tariff group, with that group and the person's diagnosis, and the bed stays whose ward has a rate. Everything else is left for a person to choose. Check first, then tick Charge for real.") }}</p>
+  <div class="grid three"><div><label for="cc_limit">{{ _("Most to charge of each kind") }}</label><input id="cc_limit" name="limit" type="number" min="1" max="1000" value="200"></div>
+  <div><label><input type="checkbox" name="keep" value="1"> {{ _("Charge for real") }}</label></div></div>
+  <button class="primary" type="submit">{{ _("Check the list") }}</button></form>
+{% if result %}<section class="card"><h2>{% if result.kept %}{{ _("Charged") }}{% else %}{{ _("Preview: nothing has been charged") }}{% endif %}</h2>
+  <p>{{ _("Charged") }}: {{ result.charged|length }}. {{ _("Left for a person to choose") }}: {{ result.left|length }}.</p>
+  {% if result.charged %}<div class="tbl-wrap"><table><tr><th>{{ _("For") }}</th><th>{{ _("Person") }}</th><th>{{ _("Group") }}</th><th>{{ _("Diagnosis") }}</th><th>{{ _("Amount") }}</th></tr>
+  {% for c in result.charged %}<tr><td>{{ kind_word(c.kind) }}</td><td>{{ c.name }}</td><td class="nw">{{ c.code or "" }}</td><td class="nw">{{ c.dx or "" }}</td><td class="nw">{{ c.amount_p|money }}</td></tr>{% endfor %}</table></div>{% endif %}
+  {% if result.left %}<h3>{{ _("Left for a person to choose") }}</h3>{% for c in result.left %}<p class="small">{{ kind_word(c.kind) }}: {{ c.name }}. {{ _(c.why) }}</p>{% endfor %}{% endif %}
+  {% if result.more %}<p class="muted small">{{ _("More are waiting. Run it again to carry on.") }}</p>{% endif %}
+  {% if not result.kept %}<p class="muted small">{{ _("To charge, tick Charge for real and check the list again.") }}</p>{% endif %}</section>{% endif %}
 <section class="card"><h2>{{ _("Visits") }} ({{ u.visits|length }})</h2>
 {% for v in u.visits %}<p><a href="{{ url_for('hospitalbill.patient', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a> {{ _(types[v.visit_type]) }}, {{ _("left") }} {{ v.ended_at }}</p>{% else %}<p class="muted">{{ _("None.") }}</p>{% endfor %}</section>
 <section class="card"><h2>{{ _("Theatre cases") }} ({{ u.cases|length }})</h2>

@@ -21,7 +21,7 @@ import datetime
 import io
 import re
 
-from . import audit, ghclaims, insurance, migrate, periodlock, treatment
+from . import audit, bedcharges, drg, ghclaims, insurance, migrate, periodlock, treatment
 from .billing import _begin
 from .money import parse_money
 
@@ -509,3 +509,83 @@ def unbilled(db, clinic, limit=500):
              SELECT 1 FROM bed_stay_charges c JOIN procedures p ON p.id = c.procedure_id WHERE c.bed_stay_id = s.id AND p.status = 'done')
            ORDER BY s.ended_at, s.id LIMIT ?""", (cid, limit)).fetchall()
     return {"visits": visits, "cases": cases, "stays": stays}
+
+
+# ------------------------------------------------------------------------------------------------------------ charge what is clear (0.135)
+NO_RULE = "No diagnosis rule points to a group for this one."
+SEVERAL = "More than one group fits. Choose one on the person's page."
+MAX_CLEAR = 1000
+
+
+def _limit(value):
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_CLEAR:
+        raise HospitalBillError(f"Give a number from 1 to {MAX_CLEAR}.")
+    return value
+
+
+def _clear_group(groups):
+    """From the suggestions, the one group that is clear and the diagnosis to charge it with, or (None, why). A group is clear only when a
+    diagnosis rule points to it, exactly one group is pointed to, and the choice is not just what was charged before."""
+    ruled = [x for x in groups if x["rule_for"] or x["category_for"]]
+    if not ruled:
+        return None, NO_RULE
+    if len(ruled) > 1:
+        return None, SEVERAL
+    return ruled[0], (ruled[0]["rule_for"] or ruled[0]["category_for"])[0]
+
+
+def _try(db, out, kind, row, work):
+    """Do one charge on its own savepoint. A refusal undoes just that item and says why; nothing it half-wrote stays."""
+    db.execute("SAVEPOINT charge_clear_one")
+    who = {"kind": kind, "id": row["id"], "patient_id": row["patient_id"], "name": f"{row['first_name']} {row['last_name']}"}
+    try:
+        got = work()
+    except (HospitalBillError, bedcharges.BedChargeError) as exc:
+        db.execute("ROLLBACK TO SAVEPOINT charge_clear_one")
+        db.execute("RELEASE SAVEPOINT charge_clear_one")
+        out["left"].append({**who, "why": str(exc)})
+        return
+    db.execute("RELEASE SAVEPOINT charge_clear_one")
+    out["charged"].append({**who, **got})
+
+
+def charge_clear(db, clinic, user_id, keep=False, limit=200):
+    """Charge, in one go, the finished work that has one clear answer: a visit or a theatre case where exactly one tariff group is pointed to by
+    the clinic's diagnosis rules (charged with that group and the person's own diagnosis), and a bed stay whose ward has a rate. The rest is
+    listed with the reason. Without keep nothing is saved, so the result is a true preview. Oldest first, at most `limit` of each kind.
+    Returns {"charged": [...], "left": [...], "kept": bool, "more": bool}. Each charged item has kind, id, patient_id, name, code, dx, amount_p."""
+    limit = _limit(limit)
+    cid = clinic["id"]
+    _begin(db)
+    todo = unbilled(db, clinic, limit + 1)
+    out = {"charged": [], "left": [], "kept": bool(keep), "more": any(len(rows) > limit for rows in todo.values())}
+    try:
+        for v in todo["visits"][:limit]:
+            visit = db.execute("SELECT * FROM visits WHERE id = ?", (v["id"],)).fetchone()
+            group, dx = _clear_group(drg.for_visit(db, cid, v["patient_id"], visit)["groups"])
+            if not group:
+                out["left"].append({"kind": "visit", "id": v["id"], "patient_id": v["patient_id"], "name": f"{v['first_name']} {v['last_name']}", "why": dx})
+                continue
+            _try(db, out, "visit", v, lambda v=v, group=group, dx=dx: _done(db, "visit_charges", charge_visit(db, clinic, user_id, v["id"], group["code_id"], dx), group, dx))
+        for c in todo["cases"][:limit]:
+            group, dx = _clear_group(drg.for_case(db, cid, c["patient_id"], c)["groups"])
+            if not group:
+                out["left"].append({"kind": "case", "id": c["id"], "patient_id": c["patient_id"], "name": f"{c['first_name']} {c['last_name']}", "why": dx})
+                continue
+            _try(db, out, "case", c, lambda c=c, group=group, dx=dx: _done(db, "theatre_case_charges", charge_case(db, clinic, user_id, c["id"], group["code_id"], dx), group, dx))
+        for s in todo["stays"][:limit]:
+            _try(db, out, "stay", s, lambda s=s: _done(db, "bed_stay_charges", bedcharges.charge(db, clinic, user_id, s["id"]), None, None))
+    except Exception:
+        db.rollback()
+        raise
+    if keep:
+        audit.log(db, cid, user_id, "hospital.charge_clear", None, None, f"{len(out['charged'])} charged, {len(out['left'])} left")
+        db.commit()
+    else:
+        db.rollback()
+    return out
+
+
+def _done(db, table, proc_id, group, dx):
+    amount = db.execute(f"SELECT amount_p FROM {table} WHERE procedure_id = ?", (proc_id,)).fetchone()[0]
+    return {"code": group["code"] if group else None, "dx": dx, "amount_p": amount}
