@@ -8,6 +8,34 @@
 {% if s %}<section class="card"><h2>{{ _("Died") }} {{ s.died_at }}</h2>
   <p>{{ _(places[s.place]) }}. {{ _("Manner of death") }}: {{ _(manners[s.manner]) }}.{% for m in s.marks %} <span class="pill bad">{{ _(death_marks[m]) }}</span>{% endfor %}</p>
   <p><a href="{{ url_for('deaths.certificate', death_id=s.id) }}">{{ _("Print the medical certificate of cause of death") }}</a></p></section>
+{% set rv = review.standing %}
+<section class="card"><h2>{{ _("Death review") }}</h2>
+{% if rv %}<p>{{ _("Reviewed on %(d)s.", d=rv.reviewed_on) }} {{ _("Avoidable") }}: {{ _(answers[rv.avoidable]) }}.
+    {% if rv.icd_mm_group %}{{ _("Cause group") }}: {{ rv.icd_mm_group }}. {{ _(icd_mm[rv.icd_mm_group]) }} ({{ _(type_words[rv.type]) }}).{% endif %}</p>
+  <p>{% for k in rv.delays %}<span class="pill warn">{{ _(delays[k]) }}</span> {% else %}<span class="muted small">{{ _("No delay found.") }}</span>{% endfor %}</p>
+  <p class="small">{{ rv.summary }}</p>{% if rv.factors %}<p class="small">{{ _("Factors that contributed") }}: {{ rv.factors }}</p>{% endif %}
+  {% if rv.actions %}<div class="tbl-wrap"><table><tr><th>{{ _("Action") }}</th><th>{{ _("Owner") }}</th><th>{{ _("Due") }}</th><th>{{ _("Status") }}</th></tr>
+    {% for a in rv.actions %}<tr><td>{{ a.action }}</td><td>{{ a.owner }}</td><td class="nw">{{ a.due_on }}{% if a.overdue %} <span class="pill bad">{{ _("Overdue") }}</span>{% endif %}</td>
+      <td>{% if a.status == 'open' %}<form method="post" action="{{ url_for('deaths.action_close', action_id=a.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <button type="submit" name="status" value="done">{{ _("Done") }}</button> <button type="submit" name="status" value="dropped">{{ _("Drop") }}</button></form>
+        {% else %}{{ _(action_states[a.status]) }} {{ a.closed_on }}{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
+  <form method="post" action="{{ url_for('deaths.review_action', review_id=rv.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="ra-a">{{ _("Action agreed") }}</label><input id="ra-a" name="action" maxlength="200" required>
+    <label for="ra-o">{{ _("Who owns it") }}</label><input id="ra-o" name="owner" maxlength="100" required>
+    <label for="ra-d">{{ _("Due") }}</label><input id="ra-d" type="date" name="due_on" required>
+    <p><button type="submit">{{ _("Add the action") }}</button></p></form>
+  <form method="post" action="{{ url_for('deaths.review_strike', review_id=rv.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for kk, label in strike_reasons.items() %}<option value="{{ kk }}">{{ _(label) }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Strike out the review") }}</button></form>
+{% else %}<form method="post" action="{{ url_for('deaths.review', death_id=s.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="rv-on">{{ _("Date of the review meeting (leave empty for today)") }}</label><input id="rv-on" type="date" name="reviewed_on">
+    <label for="rv-s">{{ _("What happened") }}</label><textarea id="rv-s" name="summary" rows="4" maxlength="1000" required></textarea>
+    {% if s.was_pregnant == 'yes' %}<label for="rv-g">{{ _("Cause group (ICD-MM)") }}</label><select id="rv-g" name="icd_mm_group"><option value="">-</option>{% for k, label in icd_mm.items() %}<option value="{{ k }}">{{ k }}. {{ _(label) }}</option>{% endfor %}</select>{% endif %}
+    {% for k, label in delays.items() %}<label for="rv-{{ k }}">{{ _(label) }}</label><select id="rv-{{ k }}" name="{{ k }}">{% for c, w in answers.items() %}<option value="{{ c }}">{{ _(w) }}</option>{% endfor %}</select>{% endfor %}
+    <label for="rv-av">{{ _("Was the death avoidable?") }}</label><select id="rv-av" name="avoidable">{% for c, w in answers.items() %}<option value="{{ c }}">{{ _(w) }}</option>{% endfor %}</select>
+    <label for="rv-f">{{ _("Factors that contributed") }}</label><textarea id="rv-f" name="factors" rows="2" maxlength="500"></textarea>
+    <p><button class="primary" type="submit">{{ _("Record the review") }}</button></p></form>{% endif %}
+</section>
 {% else %}<section class="card"><h2>{{ _("Record a death") }}</h2>
   <p class="muted small">{{ _("Laid out as the WHO international form of medical certificate of cause of death. Part 1 runs from the immediate cause on line a down to the underlying cause on the lowest line filled. A dentist or a manager certifies.") }}</p>
   <form method="post" action="{{ url_for('deaths.record', pid=p.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">

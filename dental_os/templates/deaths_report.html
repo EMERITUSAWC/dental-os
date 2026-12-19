@@ -2,6 +2,7 @@
 {% block title %}{{ _("Death register") }}{% endblock %}
 {% block body %}
 <h1>{{ _("Death register") }}</h1>
+<p><a href="{{ url_for('deaths.reviews') }}">{{ _("Death reviews") }}</a></p>
 <form method="get" class="row inline-form"><label for="dr-s">{{ _("From") }}</label><input id="dr-s" type="date" name="start" value="{{ start }}">
   <label for="dr-e">{{ _("To") }}</label><input id="dr-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
 {% if r %}<p>{{ _("%(n)s deaths: %(m)s possible maternal, %(l)s possible late maternal, %(b)s in the first 28 days of life, %(u)s under five.", n=r.total, m=r.marks.maternal, l=r.marks.late_maternal, b=r.marks.neonatal, u=r.under_five) }}</p>

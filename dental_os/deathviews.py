@@ -5,14 +5,15 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required
 from .db import get_db
-from .services import deaths as D, maternity as M, patients as P
+from .services import deathreview as DR, deaths as D, maternity as M, patients as P
 
 bp = Blueprint("deaths", __name__)
 
 
 def _words():
     return {"places": D.PLACES, "manners": D.MANNERS, "external": D.EXTERNAL, "external_places": D.EXTERNAL_PLACES, "yes_no": D.YES_NO,
-            "timings": D.TIMINGS, "death_marks": D.MARKS, "strike_reasons": M.STRIKE_REASONS}
+            "timings": D.TIMINGS, "death_marks": D.MARKS, "strike_reasons": M.STRIKE_REASONS, "icd_mm": DR.ICD_MM, "icd_mm_types": DR.ICD_MM_TYPES,
+            "type_words": DR.TYPE_WORDS, "answers": DR.ANSWERS, "delays": DR.DELAYS, "action_states": DR.ACTION_STATES}
 
 
 def _patient(pid):
@@ -59,7 +60,9 @@ def report():
 @clinical_required
 def patient(pid):
     p = _patient(pid)
-    return render_template("deaths_patient.html", p=p, d=D.for_patient(get_db(), g.clinic, pid), **_words())
+    d = D.for_patient(get_db(), g.clinic, pid)
+    review = DR.for_death(get_db(), g.clinic, d["standing"]["id"]) if d["standing"] else None
+    return render_template("deaths_patient.html", p=p, d=d, review=review, **_words())
 
 
 @bp.post("/deaths/patient/<int:pid>")
@@ -99,3 +102,75 @@ def certificate(death_id):
         abort(404)
     certifier = db.execute("SELECT * FROM users WHERE id = ?", (row["certified_by"],)).fetchone()
     return render_template("deaths_certificate.html", p=_patient(row["patient_id"]), r=D._show(row), certifier=certifier, **_words())
+
+
+# ------------------------------------------------------------------------------------------------------------------- 0.137 death review
+def _death_patient(death_id):
+    row = get_db().execute("SELECT patient_id FROM deaths WHERE id = ? AND clinic_id = ?", (death_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return row["patient_id"]
+
+
+def _review_patient(review_id):
+    row = get_db().execute("""SELECT d.patient_id FROM death_reviews r JOIN deaths d ON d.id = r.death_id AND d.clinic_id = r.clinic_id
+                              WHERE r.id = ? AND r.clinic_id = ?""", (review_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return row["patient_id"]
+
+
+@bp.get("/deaths/reviews")
+@clinical_required
+def reviews():
+    from .services.timeutil import now_local
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(month=1, day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = DR.summary(get_db(), g.clinic, start, end)
+    except D.DeathError as exc:
+        flash(str(exc), "error")
+    return render_template("deaths_reviews.html", w=DR.worklist(get_db(), g.clinic), s=data, start=start, end=end, **_words())
+
+
+@bp.post("/deaths/<int:death_id>/review")
+@clinical_required
+def review(death_id):
+    pid = _death_patient(death_id)
+    f = request.form
+    group = (f.get("icd_mm_group") or "").strip()
+    return _do(lambda: DR.add_review(get_db(), g.clinic, g.user, death_id, f.get("summary") or "", f.get("avoidable") or "",
+                                     {k: f.get(k) or "" for k in DR.DELAYS}, reviewed_on=(f.get("reviewed_on") or "").strip() or None,
+                                     icd_mm_group=_whole(group) if group else None, factors=f.get("factors") or ""),
+               "The review is recorded.", url_for("deaths.patient", pid=pid))
+
+
+@bp.post("/deaths/review/<int:review_id>/strike")
+@clinical_required
+def review_strike(review_id):
+    pid = _review_patient(review_id)
+    return _do(lambda: DR.strike_review(get_db(), g.clinic, g.user, review_id, request.form.get("reason")), "The review is struck out.",
+               url_for("deaths.patient", pid=pid))
+
+
+@bp.post("/deaths/review/<int:review_id>/action")
+@clinical_required
+def review_action(review_id):
+    pid = _review_patient(review_id)
+    f = request.form
+    return _do(lambda: DR.add_action(get_db(), g.clinic, g.user, review_id, f.get("action") or "", f.get("owner") or "", (f.get("due_on") or "").strip()),
+               "The action is added.", url_for("deaths.patient", pid=pid))
+
+
+@bp.post("/deaths/action/<int:action_id>/close")
+@clinical_required
+def action_close(action_id):
+    row = get_db().execute("""SELECT d.patient_id FROM death_review_actions a JOIN death_reviews r ON r.id = a.review_id AND r.clinic_id = a.clinic_id
+                              JOIN deaths d ON d.id = r.death_id AND d.clinic_id = r.clinic_id WHERE a.id = ? AND a.clinic_id = ?""",
+                           (action_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    back = request.form.get("back") == "list"
+    return _do(lambda: DR.close_action(get_db(), g.clinic, g.user, action_id, request.form.get("status") or ""), "The action is closed.",
+               url_for("deaths.reviews") if back else url_for("deaths.patient", pid=row["patient_id"]))

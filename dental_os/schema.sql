@@ -4156,3 +4156,43 @@ CREATE TABLE IF NOT EXISTS labour_observations (
   CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_labour_observations_labour ON labour_observations(clinic_id, labour_id, taken_at);
+
+-- 0.137: maternal and perinatal death review. A review of a death in the register (0.135): when the review meeting sat, a short summary, the cause
+-- group of a death in pregnancy (WHO ICD-MM groups 1 to 9), the three delays (seeking care, reaching care, receiving care), whether the death was
+-- avoidable and the factors that contributed; and the actions agreed, each with who owns it, when it is due and whether it is done.
+CREATE TABLE IF NOT EXISTS death_reviews (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  death_id INTEGER NOT NULL REFERENCES deaths(id),
+  reviewed_on TEXT NOT NULL,
+  summary TEXT NOT NULL CHECK (summary != ''),
+  icd_mm_group INTEGER CHECK (icd_mm_group IS NULL OR icd_mm_group BETWEEN 1 AND 9),
+  delay_seeking TEXT NOT NULL CHECK (delay_seeking IN ('no','yes','unknown')),
+  delay_reaching TEXT NOT NULL CHECK (delay_reaching IN ('no','yes','unknown')),
+  delay_receiving TEXT NOT NULL CHECK (delay_receiving IN ('no','yes','unknown')),
+  avoidable TEXT NOT NULL CHECK (avoidable IN ('no','yes','unknown')),
+  factors TEXT NOT NULL DEFAULT '',
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_death_reviews_standing ON death_reviews(clinic_id, death_id) WHERE void_reason = '';
+
+CREATE TABLE IF NOT EXISTS death_review_actions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  review_id INTEGER NOT NULL REFERENCES death_reviews(id),
+  action TEXT NOT NULL CHECK (action != ''),
+  owner TEXT NOT NULL CHECK (owner != ''),
+  due_on TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done','dropped')),
+  closed_on TEXT,
+  closed_by INTEGER REFERENCES users(id),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((status = 'open') = (closed_on IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_death_review_actions_review ON death_review_actions(clinic_id, review_id);
