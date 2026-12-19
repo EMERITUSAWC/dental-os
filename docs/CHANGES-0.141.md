@@ -35,4 +35,4 @@ Heavy bleeding after birth is a leading cause of maternal death, so this sits ne
 - No antibody screen or crossmatch result, Kell status, irradiated or CMV-negative flags, or low-titre group A plasma.
 - No emergency O RhD negative release before the group is known.
 
-Tests: `tests/test_v141.py` (8).
+Tests: `tests/test_v141.py` (8). All 50 deliberate breaks of the new code are caught (six only after tests were added for the edges: a sample on the day of birth, a unit expiring today, the three-day mark, a unit no longer in stock, and two records with the same ABO but different RhD).

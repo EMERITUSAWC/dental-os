@@ -80,6 +80,7 @@ class Groups(Svc):
                                 ((u, 1, "A", "pos", "today"), {}, "2026-12-31"), ((u, 1, "A", "pos", iso(0), "x" * 41), {}, "40 characters")):
             self.assertIn(words, self.brefused(BB.add_grouping, *args, **kw), args[1:])
         self.grp(pid=1, on=0)
+        BB.add_grouping(self.conn, self.clinic, u, 1, "A", "pos", "1990-05-01", now=day())          # on the day of birth
         self.conn.execute("UPDATE patients SET dob = NULL WHERE id = 2")
         self.conn.commit()
         self.grp(pid=2, on=-9000)
@@ -114,6 +115,13 @@ class Stock(Svc):
         self.assertEqual(BB.stock(self.conn, self.other, now=day())["units"], [])
         self.unit("001x")
         self.assertTrue(u3)
+        self.unit("today", expires=0)
+        self.unit("three", expires=3)
+        s = {u["unit_number"]: u for u in BB.stock(self.conn, self.clinic, now=day())["units"]}
+        self.assertEqual((s["today"]["expired"], s["today"]["soon"], s["three"]["soon"]), (False, True, True))
+        self.conn.execute("UPDATE blood_units SET status = 'transfused' WHERE unit_number = 'three'")
+        self.conn.commit()
+        self.assertNotIn("three", [u["unit_number"] for u in BB.stock(self.conn, self.clinic, now=day())["units"]])
 
     def test_matching(self):
         self.unit("O-neg", abo="O", rhd="neg", expires=20)
@@ -123,6 +131,7 @@ class Stock(Svc):
         self.unit("B-pos", abo="B", rhd="pos", expires=20)
         self.unit("A-pos-old", abo="A", rhd="pos", expires=-1, received=-3)
         self.unit("FFP-AB", product="plasma", abo="AB", rhd="pos", expires=20)
+        self.unit("FFP-today", product="plasma", abo="A", rhd="neg", expires=0)
         u = self.unit("A-pos-gone", abo="A", rhd="pos", expires=20)
         BB.discard_unit(self.conn, self.clinic, self.user(), u, "expired", now=day())
         self.conn.commit()
@@ -130,7 +139,7 @@ class Stock(Svc):
         self.assertIn("two samples", self.brefused(BB.matching_units, 1, "red_cells"))
         self.grp(on=0)
         self.assertEqual([x["unit_number"] for x in BB.matching_units(self.conn, self.clinic, 1, "red_cells", now=day())], ["A-pos-soon", "A-pos", "A-neg", "O-neg"])
-        self.assertEqual([x["unit_number"] for x in BB.matching_units(self.conn, self.clinic, 1, "plasma", now=day())], ["FFP-AB"])
+        self.assertEqual([x["unit_number"] for x in BB.matching_units(self.conn, self.clinic, 1, "plasma", now=day())], ["FFP-today", "FFP-AB"])
         self.grp(pid=2, abo="A", rhd="neg", on=-3)
         self.grp(pid=2, abo="A", rhd="neg", on=-1)
         self.assertEqual([x["unit_number"] for x in BB.matching_units(self.conn, self.clinic, 2, "red_cells", now=day())], ["A-neg", "O-neg"])
@@ -166,7 +175,7 @@ class Database(Svc):
 
     def test_merge(self):
         self.grp(pid=1, abo="A")
-        g2 = self.grp(pid=2, abo="B")
+        g2 = self.grp(pid=2, abo="A", rhd="neg")                         # same ABO, different RhD
         with self.assertRaises(merge.MergeError) as cm:
             merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
         self.assertIn("different blood groups", str(cm.exception))
