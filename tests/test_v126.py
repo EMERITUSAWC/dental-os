@@ -46,7 +46,7 @@ class Register(Svc):
 
     def test_bad_cases_are_refused(self):
         cases = (({"started_on": iso(1)}, "future"), ({"registered_on": iso(1)}, "future"), ({"started_on": iso(-5), "registered_on": iso(-6)}, "after the case"),
-                 ({"started_on": iso(-1100)}, "three years"), ({"site": "lung"}, "site"), ({"confirmed": 1}, "test confirmed"),
+                 ({"started_on": iso(-1099)}, "three years"), ({"site": "lung"}, "site"), ({"confirmed": 1}, "test confirmed"),
                  ({"history": "old"}, "history"), ({"hiv": "maybe"}, "HIV"), ({"note": "x" * 301}, "300"), ({"pid": 9999}, "was not found"),
                  ({"pid": 3}, "was not found"), ({"started_on": "soon"}, "2026-12-31"))
         for kw, words in cases:
@@ -78,7 +78,9 @@ class Tests(Svc):
                          ["tb.register", "tb.confirm", "tb.test"])
         self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'tb.test'").fetchone()[0], "molecular")
         d = self.case(pid=2, start=iso(-100), confirmed=False)
+        self.lab(d, "culture", "negative", on=iso(-101))           # negative: does not confirm
         self.lab(d, "culture", "positive", on=iso(-99))            # after the start: does not confirm
+        self.assertEqual(self.conn.execute("SELECT confirmed FROM tb_cases WHERE id = ?", (d,)).fetchone()[0], 0)
         self.lab(d, "culture", "positive", on=iso(-100))           # on the start day: confirms
         self.assertEqual(self.conn.execute("SELECT confirmed FROM tb_cases WHERE id = ?", (d,)).fetchone()[0], 1)
 
@@ -294,3 +296,18 @@ class Pages(Svc):
         for url in ("/tb/case/9999/test", "/tb/case/9999/outcome", "/tb/case/9999/strike", "/tb/case/9999/reopen", "/tb/test/9999/strike"):
             self.assertEqual(self.post(self.login("dent"), url, {"reason": "duplicate"}).status_code, 404)
         self.assertEqual(self.login("dent").get("/tb/patient/9999").status_code, 404)
+
+
+class MoreEdges(Svc):
+    def test_a_positive_after_a_negative_on_the_same_day(self):
+        c = self.case(start=iso(-100))
+        self.lab(c, result="negative", on=iso(-20))
+        self.lab(c, result="positive", on=iso(-20))
+        self.assertEqual(TB.for_patient(self.conn, self.clinic, 1, now=day())["cases"][0]["meets_cured"], False)
+
+    def test_a_struck_case_is_not_open(self):
+        c = self.case(start=iso(-100))
+        TB.strike_case(self.conn, self.clinic, self.user(), c, "duplicate", now=day())
+        self.conn.commit()
+        self.assertIsNone(TB.for_patient(self.conn, self.clinic, 1, now=day())["open"])
+        self.assertEqual(TB.board(self.conn, self.clinic, now=day())["rows"], [])

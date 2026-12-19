@@ -38,4 +38,4 @@ treatment: https://medicalguidelines.msf.org/en/viewport/TUB/english/chapter-7-c
 treatment outcome definitions adapted from the WHO expert consultation on drug-resistant TB treatment outcome definitions, 2020
 (https://medicalguidelines.msf.org/viewport/TUB/english/17-4-reporting-20323664.html). Treatment success as cured plus completed is from the same page.
 
-Tests: `tests/test_v126.py`.
+Tests: `tests/test_v126.py` (18). Of 64 deliberate breaks of the new service, 63 are caught; the one that gets through counts "HIV status not known" as "not negative", which gives the same number because a person living with HIV is counted first.
