@@ -127,6 +127,17 @@ class Schedule(Svc):
         self.born(ago=42, pid=2)
         self.assertEqual([r["patient_id"] for r in PN.board(self.conn, self.clinic, now=day())["rows"]], [1, 2])
         self.assertEqual(PN.board(self.conn, self.clinic, now=day())["missed"], 1)
+        self.check(pid=2, on=iso(-1))                                   # a check with no marks is not counted as marked
+        self.assertEqual(PN.board(self.conn, self.clinic, now=day())["flagged"], 1)
+
+    def test_in_care_to_day_42_and_one_row_per_woman(self):
+        d = self.born(ago=40)
+        row = lambda: self.conn.execute("SELECT * FROM deliveries WHERE id = ?", (d,)).fetchone()
+        self.assertTrue(PN.for_delivery(self.conn, 1, row(), datetime.date(2026, 12, 10))["in_care"])
+        self.assertFalse(PN.for_delivery(self.conn, 1, row(), datetime.date(2026, 12, 11))["in_care"])
+        self.born(ago=2)
+        b = PN.board(self.conn, self.clinic, now=day())
+        self.assertEqual([(r["patient_id"], r["day"]) for r in b["rows"]], [(1, 2)])
 
 
 class DatabasePrivacy(Svc):
