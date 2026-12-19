@@ -4244,3 +4244,27 @@ CREATE TABLE IF NOT EXISTS perinatal_review_actions (
   CHECK ((status = 'open') = (closed_on IS NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_perinatal_review_actions_review ON perinatal_review_actions(clinic_id, review_id);
+
+-- 0.140: notices to the civil registry. Ghana's Registration of Births and Deaths Act, 2020 (Act 1027) asks the person in charge of a health facility
+-- to notify the District Registrar of each birth (s.16) and each death (s.23) in the facility within seven days, and a foetal death is registered
+-- on a certificate signed by a medical practitioner or midwife (s.24, s.25). One standing notice per birth or death; a wrong one is struck out and kept.
+CREATE TABLE IF NOT EXISTS civil_notices (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  kind TEXT NOT NULL CHECK (kind IN ('birth','foetal_death','death')),
+  birth_id INTEGER REFERENCES births(id),
+  death_id INTEGER REFERENCES deaths(id),
+  notified_on TEXT NOT NULL,
+  office TEXT NOT NULL CHECK (office != ''),
+  reference TEXT NOT NULL DEFAULT '',
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((kind = 'death') = (death_id IS NOT NULL)),
+  CHECK ((kind = 'death') = (birth_id IS NULL)),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_civil_notices_birth ON civil_notices(clinic_id, birth_id) WHERE void_reason = '' AND birth_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_civil_notices_death ON civil_notices(clinic_id, death_id) WHERE void_reason = '' AND death_id IS NOT NULL;
