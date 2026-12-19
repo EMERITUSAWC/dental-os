@@ -13,7 +13,8 @@ from .timeutil import now_local, parse_date, parse_dt
 
 KINDS = {"reminder": "Visit reminder", "recall": "Check-up due", "review_request": "Review request", "birthday": "Birthday greeting",
          "plan_followup": "Quote follow-up", "campaign": "Campaign",
-         "reactivation": "Not seen for a while", "register_review": "Health review due"}
+         "reactivation": "Not seen for a while", "register_review": "Health review due",
+         "immunisation_due": "Immunisation due"}
 MAX_PLAN_CHASES = 3
 REVIEW_GAP_DAYS = 90
 
@@ -194,6 +195,10 @@ def refresh(db, clinic, today=None):
             from . import problems
             if not problems.still_due(db, clinic, o["patient_id"], o["dedupe_key"], now):
                 why = "Already handled"
+        elif o["kind"] == "immunisation_due":
+            from . import immunise
+            if not immunise.still_due(db, clinic, o["patient_id"], o["dedupe_key"], now):
+                why = "Already handled"
         if why:
             db.execute("UPDATE outbox SET status = 'skipped', skip_reason = ?, done_at = datetime('now') WHERE id = ?", (why, o["id"]))
             skipped += 1
@@ -223,7 +228,8 @@ def text_for(db, clinic, o):
     else:
         body = MT.body_for(db, clinic["id"], {"reminder": "reminder", "recall": "recall", "review_request": "review_request",
                                               "birthday": "birthday", "plan_followup": "plan_followup",
-                                              "reactivation": "reactivation", "register_review": "register_review"}[o["kind"]],
+                                              "reactivation": "reactivation", "register_review": "register_review",
+                                              "immunisation_due": "immunisation_due"}[o["kind"]],
                            i18n.patient_lang(p, clinic))
     try:
         return p, MT.render(body, ctx)

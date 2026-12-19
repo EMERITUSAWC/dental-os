@@ -421,6 +421,7 @@ STARTERS = {
     "review_request": "Olá {first_name}, obrigado por visitar a {clinic}. Se ficou satisfeito com a visita, deixa-nos uma breve opinião? {review_link}",
     "birthday": "Feliz aniversário, {first_name}, de toda a equipa da {clinic}.",
     "reactivation": "Olá {first_name}, fala a {clinic}. Há algum tempo que não o vemos. Se quiser uma consulta de controlo, responda a esta mensagem e encontramos uma hora que lhe convenha.",
+    "immunisation_due": "Olá, fala a {clinic}. Está na altura de uma vacina para {first_name}. Responda a esta mensagem e encontramos uma hora que lhe convenha.",
     "register_review": "Olá {first_name}, fala a {clinic}. Chegou a altura da sua consulta de saúde regular. Responda a esta mensagem e encontramos uma hora que lhe convenha.",
     "portal_link": "Olá {first_name}, aqui está a sua ligação privada da {clinic}: {link} Mostra as suas consultas e permite preencher o seu questionário de saúde. Por favor, não a partilhe."
 }

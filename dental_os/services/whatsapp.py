@@ -35,7 +35,7 @@ from .timeutil import parse_dt
 DEFAULT_VERSION = "v22.0"
 GRAPH = "https://graph.facebook.com"
 WINDOW_HOURS = 24
-KINDS = ("confirmation", "reminder", "recall", "plan_followup", "review_request", "birthday", "campaign", "reactivation", "register_review")
+KINDS = ("confirmation", "reminder", "recall", "plan_followup", "review_request", "birthday", "campaign", "reactivation", "register_review", "immunisation_due")
 PARAM_FIELDS = ("first_name", "clinic", "dentist", "day", "time", "review_link", "text")      # 'text' is the whole finished message
 RANK = {"sent": 1, "delivered": 2, "read": 3}
 STOP_WORDS = {"stop", "stop all", "unsubscribe", "arret", "arrêt", "stoppez", "desabonner", "désabonner"}

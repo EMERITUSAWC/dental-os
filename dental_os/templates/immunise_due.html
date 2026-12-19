@@ -7,7 +7,10 @@
 {% if not has_schedule %}<p class="muted">{{ _("The clinic has no immunisation schedule yet.") }}</p>{% else %}
 <form method="get" action="{{ url_for('immunise.due') }}" class="row inline-form"><label for="id-y">{{ _("Up to this age in years") }}</label>
   <input id="id-y" name="years" value="{{ years }}" inputmode="numeric" style="width:5em"><button type="submit">{{ _("Show") }}</button></form>
-{% if d.rows %}<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Date of birth") }}</th><th>{{ _("Doses due") }}</th><th>{{ _("Longest due") }}</th></tr>
+{% if d.rows %}<form method="post" action="{{ url_for('immunise.remind') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input type="hidden" name="years" value="{{ years }}"><button type="submit">{{ _("Put reminders on the send list") }}</button>
+  <span class="small muted">{{ _("Only for records that agree to messages. The message names the person and the clinic, never a vaccine.") }}</span></form>
+<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Date of birth") }}</th><th>{{ _("Doses due") }}</th><th>{{ _("Longest due") }}</th></tr>
   {% for r in d.rows %}<tr><td><a href="{{ url_for('immunise.patient', pid=r.patient_id) }}">{{ r.name }}</a></td><td class="nw">{{ r.dob }}</td><td>{{ r.due }}</td><td>{{ _("%(n)s days", n=r.longest) }}</td></tr>{% endfor %}
 </table></div></section>
 {% else %}<p class="muted">{{ _("Nobody has a dose due.") }}</p>{% endif %}{% endif %}
