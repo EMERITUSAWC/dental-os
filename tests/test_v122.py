@@ -28,6 +28,10 @@ class Report(Svc):
         self.assertEqual(r["anc"], {"booked": 2, "early": 1, "early_pct": 50.0, "contacts": 3})
         self.assertEqual(self.report(-2, 0)["anc"]["booked"], 0)
         self.assertEqual(self.report(-20, -20)["anc"]["booked"], 1)
+        for k in self.conn.execute("SELECT id FROM anc_contacts WHERE patient_id = 1 AND void_reason = ''").fetchall():
+            M.strike_contact(self.conn, self.clinic, self.user(), k[0], "duplicate", now=day())
+        self.conn.commit()
+        self.assertEqual(self.report()["anc"]["early"], 0)                # struck-out contacts do not make a booking early
 
     def test_the_early_edge(self):
         self.book(weeks=12, at=0)
@@ -40,6 +44,12 @@ class Report(Svc):
         self.assertEqual(self.report()["anc"]["early"], 0)
 
     def test_deliveries_postnatal_and_newborn(self):
+        self.conn.execute("UPDATE patients SET gender = 'Female' WHERE id = 2")
+        self.conn.commit()
+        for _ in range(2):                                     # two earlier pregnancies, so pregnancy and delivery numbers differ
+            g0 = self.book(weeks=8, pid=2, at=-100)
+            M.end(self.conn, self.clinic, self.user(), g0, "miscarriage", ended_on=iso(-99), now=day())
+            self.conn.commit()
         self.book(weeks=30, at=-60)
         for n in range(4):
             self.contact(at=-50 + n * 10, on=iso(-50 + n * 10))
