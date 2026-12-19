@@ -3,7 +3,7 @@
 {% block body %}
 <h1>{{ _("Death reviews") }}</h1>
 <p class="muted small">{{ _("Maternal and perinatal death review: deaths marked for review that have not been reviewed yet, the actions agreed at reviews, and a summary of the reviews held. Cause groups follow WHO's ICD-MM; the three delays follow Thaddeus and Maine (1994).") }}
-  <a href="{{ url_for('deaths.report') }}">{{ _("Death register") }}</a></p>
+  <a href="{{ url_for('deaths.report') }}">{{ _("Death register") }}</a> <a href="{{ url_for('maternity.perinatal_board') }}">{{ _("Perinatal death reviews") }}</a></p>
 <section class="card"><h2>{{ _("Waiting for review") }}</h2>
 {% if w.waiting %}<div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Time of death") }}</th><th>{{ _("Review") }}</th></tr>
   {% for x in w.waiting %}<tr><td><a href="{{ url_for('deaths.patient', pid=x.patient_id) }}">{{ x.name }}</a></td><td class="nw">{{ x.died_at }}</td>

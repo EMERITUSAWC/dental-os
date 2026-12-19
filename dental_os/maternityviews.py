@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required
 from .db import get_db
 from .safeurl import local_path
-from .services import childwelfare as CW, familyplanning as FP, iptp as IPTP, labour as LB, maternity as M, mchreport as MCH, mews as MEWS, newborn as NB, patients as P, postnatal as PN
+from .services import childwelfare as CW, familyplanning as FP, iptp as IPTP, labour as LB, perinatal as PNR, maternity as M, mchreport as MCH, mews as MEWS, newborn as NB, patients as P, postnatal as PN
 
 bp = Blueprint("maternity", __name__)
 
@@ -487,3 +487,101 @@ def labour_strike(obs_id):
         abort(404)
     return _do(lambda: LB.strike(get_db(), g.clinic, g.user, obs_id, request.form.get("reason")), "The observations are struck out.",
                url_for("maternity.labour_patient", pid=row["patient_id"]))
+
+
+# ------------------------------------------------------------------------------------------------------------------- 0.139 perinatal death review
+def _pn_words():
+    from .services import deathreview as DR, deaths as D
+    return {"timings": PNR.TIMINGS, "icd_pm": PNR.ICD_PM, "maternal": PNR.MATERNAL, "answers": DR.ANSWERS, "delays": DR.DELAYS,
+            "action_states": DR.ACTION_STATES, "strike_reasons": M.STRIKE_REASONS}
+
+
+def _pn_do(work, done, back):
+    from .services.deaths import DeathError
+    db = get_db()
+    try:
+        work()
+        db.commit()
+        flash(done, "ok")
+    except DeathError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(back)
+
+
+def _pn_case(kind, case_id):
+    from .services.deaths import DeathError
+    try:
+        return PNR.for_case(get_db(), g.clinic, birth_id=case_id if kind == "stillbirth" else None, death_id=case_id if kind == "newborn" else None)
+    except DeathError:
+        abort(404)
+
+
+def _pn_back(review_id):
+    row = get_db().execute("SELECT birth_id, death_id FROM perinatal_reviews WHERE id = ? AND clinic_id = ?", (review_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    if row["birth_id"]:
+        return url_for("maternity.perinatal_case", kind="stillbirth", case_id=row["birth_id"])
+    return url_for("maternity.perinatal_case", kind="newborn", case_id=row["death_id"])
+
+
+@bp.get("/antenatal/perinatal")
+@clinical_required
+def perinatal_board():
+    from .services.deaths import DeathError
+    from .services.timeutil import now_local
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(month=1, day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = PNR.summary(get_db(), g.clinic, start, end)
+    except DeathError as exc:
+        flash(str(exc), "error")
+    return render_template("perinatal_board.html", w=PNR.worklist(get_db(), g.clinic), s=data, start=start, end=end, **_pn_words())
+
+
+@bp.get("/antenatal/perinatal/<any(stillbirth, newborn):kind>/<int:case_id>")
+@clinical_required
+def perinatal_case(kind, case_id):
+    c = _pn_case(kind, case_id)
+    p = _patient(c["case"]["patient_id"])
+    return render_template("perinatal_case.html", p=p, c=c, kind=kind, **_pn_words())
+
+
+@bp.post("/antenatal/perinatal/<any(stillbirth, newborn):kind>/<int:case_id>/review")
+@clinical_required
+def perinatal_review(kind, case_id):
+    _pn_case(kind, case_id)
+    f = request.form
+    return _pn_do(lambda: PNR.add_review(get_db(), g.clinic, g.user, f.get("summary") or "", f.get("timing") or "", f.get("icd_pm") or "",
+                                         f.get("maternal") or "", f.get("avoidable") or "", {k: f.get(k) or "" for k in ("delay_seeking", "delay_reaching", "delay_receiving")},
+                                         birth_id=case_id if kind == "stillbirth" else None, death_id=case_id if kind == "newborn" else None,
+                                         reviewed_on=(f.get("reviewed_on") or "").strip() or None, factors=f.get("factors") or ""),
+                  "The review is recorded.", url_for("maternity.perinatal_case", kind=kind, case_id=case_id))
+
+
+@bp.post("/antenatal/perinatal/review/<int:review_id>/strike")
+@clinical_required
+def perinatal_strike(review_id):
+    back = _pn_back(review_id)
+    return _pn_do(lambda: PNR.strike_review(get_db(), g.clinic, g.user, review_id, request.form.get("reason")), "The review is struck out.", back)
+
+
+@bp.post("/antenatal/perinatal/review/<int:review_id>/action")
+@clinical_required
+def perinatal_action(review_id):
+    back = _pn_back(review_id)
+    f = request.form
+    return _pn_do(lambda: PNR.add_action(get_db(), g.clinic, g.user, review_id, f.get("action") or "", f.get("owner") or "", (f.get("due_on") or "").strip()),
+                  "The action is added.", back)
+
+
+@bp.post("/antenatal/perinatal/action/<int:action_id>/close")
+@clinical_required
+def perinatal_close(action_id):
+    row = get_db().execute("SELECT review_id FROM perinatal_review_actions WHERE id = ? AND clinic_id = ?", (action_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    back = url_for("maternity.perinatal_board") if request.form.get("back") == "list" else _pn_back(row["review_id"])
+    return _pn_do(lambda: PNR.close_action(get_db(), g.clinic, g.user, action_id, request.form.get("status") or ""), "The action is closed.", back)

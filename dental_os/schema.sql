@@ -4196,3 +4196,51 @@ CREATE TABLE IF NOT EXISTS death_review_actions (
   CHECK ((status = 'open') = (closed_on IS NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_death_review_actions_review ON death_review_actions(clinic_id, review_id);
+
+-- 0.139: perinatal death review. A review of a stillbirth recorded with a delivery (0.116) or of a baby's death in the first 28 days (0.135): the
+-- timing (antepartum, intrapartum, neonatal), the cause group and the mother's condition from WHO's ICD-PM, the three delays, whether the death was
+-- avoidable, and the actions agreed.
+CREATE TABLE IF NOT EXISTS perinatal_reviews (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  birth_id INTEGER REFERENCES births(id),
+  death_id INTEGER REFERENCES deaths(id),
+  reviewed_on TEXT NOT NULL,
+  summary TEXT NOT NULL CHECK (summary != ''),
+  timing TEXT NOT NULL CHECK (timing IN ('antepartum','intrapartum','neonatal')),
+  icd_pm TEXT NOT NULL CHECK (icd_pm IN ('A1','A2','A3','A4','A5','A6','I1','I2','I3','I4','I5','I6','I7',
+                                          'N1','N2','N3','N4','N5','N6','N7','N8','N9','N10','N11')),
+  maternal_condition TEXT NOT NULL CHECK (maternal_condition IN ('M1','M2','M3','M4','M5')),
+  delay_seeking TEXT NOT NULL CHECK (delay_seeking IN ('no','yes','unknown')),
+  delay_reaching TEXT NOT NULL CHECK (delay_reaching IN ('no','yes','unknown')),
+  delay_receiving TEXT NOT NULL CHECK (delay_receiving IN ('no','yes','unknown')),
+  avoidable TEXT NOT NULL CHECK (avoidable IN ('no','yes','unknown')),
+  factors TEXT NOT NULL DEFAULT '',
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((birth_id IS NULL) != (death_id IS NULL)),
+  CHECK ((death_id IS NOT NULL) = (timing = 'neonatal')),
+  CHECK (substr(icd_pm, 1, 1) = CASE timing WHEN 'antepartum' THEN 'A' WHEN 'intrapartum' THEN 'I' ELSE 'N' END),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_perinatal_reviews_birth ON perinatal_reviews(clinic_id, birth_id) WHERE void_reason = '' AND birth_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_perinatal_reviews_death ON perinatal_reviews(clinic_id, death_id) WHERE void_reason = '' AND death_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS perinatal_review_actions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  review_id INTEGER NOT NULL REFERENCES perinatal_reviews(id),
+  action TEXT NOT NULL CHECK (action != ''),
+  owner TEXT NOT NULL CHECK (owner != ''),
+  due_on TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done','dropped')),
+  closed_on TEXT,
+  closed_by INTEGER REFERENCES users(id),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((status = 'open') = (closed_on IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_perinatal_review_actions_review ON perinatal_review_actions(clinic_id, review_id);
