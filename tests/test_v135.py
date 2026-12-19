@@ -57,7 +57,8 @@ class Record(Svc):
         for pid in (9999, 3, "2", True):
             a, kw = self.args(pid=pid)
             self.assertIn("not found", self.drefused(*a, **kw))
-        for at, words in ((iso(0) + " 10:01", "future"), (iso(0), "2026-12-31 14:30"), ("1959-12-31 10:00", "date of birth"), (None, "2026-12-31 14:30")):
+        for at, words in ((iso(0) + " 10:01", "future"), (iso(0), "2026-12-31 14:30"), ("1959-12-31 10:00", "date of birth"), (None, "2026-12-31 14:30"),
+                          (iso(-1) + " 9:05", "2026-12-31 14:30"), ("1960-01-31 23:59", "date of birth")):
             a, kw = self.args(died_at=at)
             self.assertIn(words, self.drefused(*a, **kw))
         self.die(at=iso(0) + "T10:00", user="mgr")
@@ -180,6 +181,8 @@ class Infant(Svc):
         self.conn.commit()
         a, kw = self.args(infant={"weight_g": 3000})
         self.assertIn("before age one", self.drefused(*a, **kw))
+        a2, kw2 = self.args(infant={"mother_age": 20})
+        self.assertIn("before age one", self.drefused(*a2, **kw2))
         self.conn.execute("UPDATE patients SET dob = NULL WHERE id = 2")
         self.assertIn("before age one", self.drefused(*a, **kw))
         self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-365),))       # 364 days old
@@ -207,6 +210,8 @@ class Strike(Svc):
         f = D.for_patient(self.conn, self.clinic, 2)
         self.assertEqual((f["standing"], len(f["rows"])), (None, 1))
         self.die()                                                                     # a new standing record after the wrong one is struck
+        f = D.for_patient(self.conn, self.clinic, 2)
+        self.assertEqual([r["void_reason"] for r in f["rows"]], ["", "wrong_person"])
         self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'death.strike'").fetchone()[0], "wrong_person")
 
 
@@ -224,20 +229,23 @@ class Report(Svc):
         self.assertEqual(D.report(self.conn, self.clinic, iso(-1), iso(-1))["total"], 1)
         self.assertEqual(D.report(self.conn, self.clinic, iso(0), iso(0))["total"], 0)
         self.assertEqual(D.report(self.conn, self.other, iso(-2), iso(-1))["total"], 0)
+        D.strike(self.conn, self.clinic, self.user(), self.conn.execute("SELECT id FROM deaths WHERE patient_id = 2").fetchone()[0], "duplicate", now=day())
+        self.conn.commit()
+        self.assertEqual(D.report(self.conn, self.clinic, iso(-2), iso(-1))["total"], 1)
         for s, e, words in (("x", iso(0), "2026-12-31"), (iso(0), iso(-1), "before the start"), (iso(-732), iso(0), "two years")):
             with self.assertRaises(D.DeathError) as cm:
                 D.report(self.conn, self.clinic, s, e)
             self.assertIn(words, str(cm.exception))
 
     def test_causes_grouped_and_under_five_edge(self):
-        for pid, dob in ((1, None), (2, None)):
+        for pid, dob in ((1, None), (2, "2021-12-07")):
             self.conn.execute("UPDATE patients SET dob = ? WHERE id = ?", (dob, pid))
         self.conn.execute("UPDATE patients SET gender = 'Male' WHERE id = 1")
         self.conn.commit()
         self.die(pid=1, causes=["Malaria"])
         self.die(pid=2, causes=[" MALARIA "])
         r = D.report(self.conn, self.clinic, iso(-1), iso(-1))
-        self.assertEqual(([(c["cause"], c["count"]) for c in r["causes"]], r["under_five"]), ([("Malaria", 2)], 0))
+        self.assertEqual(([(c["cause"], c["count"]) for c in r["causes"]], r["under_five"], r["review"]), ([("Malaria", 2)], 0, []))
         self.assertEqual(D._years_from_days({"died_at": "2026-12-07 10:00", "age_days": (datetime.date(2026, 12, 7) - datetime.date(2021, 12, 7)).days}), 5)
         self.assertEqual(D._years_from_days({"died_at": "2026-12-07 10:00", "age_days": (datetime.date(2026, 12, 7) - datetime.date(2021, 12, 8)).days}), 4)
 
