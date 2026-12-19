@@ -7,6 +7,7 @@
 {{ tabs(p, 'maternity') }}
 {% set back = url_for('maternity.patient', pid=p.id) %}
 {% set c = d.current %}
+{% if pn %}{% include "_postnatal.html" %}{% endif %}
 {% if c %}
 <section class="card"><h2>{{ _("This pregnancy") }}</h2>
   <p>{% if c.gestation %}{{ _("%(w)s weeks and %(d)s days today.", w=c.gestation.weeks, d=c.gestation.days) }}{% endif %}

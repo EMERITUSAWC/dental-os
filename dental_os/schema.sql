@@ -3739,3 +3739,29 @@ CREATE TABLE IF NOT EXISTS immunisations (
 CREATE INDEX IF NOT EXISTS idx_immunisations_patient ON immunisations(clinic_id, patient_id);
 CREATE INDEX IF NOT EXISTS idx_immunisations_dose ON immunisations(clinic_id, dose_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_immunisations_live ON immunisations(clinic_id, patient_id, dose_id) WHERE void_reason = '';
+
+-- 0.119: postnatal care. Contacts after a delivery recorded here, checked against the WHO 2022 schedule (first 24 hours, 48 to 72 hours, 7 to 14
+-- days, week six). A wrong contact is struck out and kept.
+CREATE TABLE IF NOT EXISTS postnatal_contacts (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  delivery_id INTEGER NOT NULL REFERENCES deliveries(id),
+  seen_on TEXT NOT NULL,
+  day_after_birth INTEGER NOT NULL CHECK (day_after_birth BETWEEN 0 AND 42),
+  systolic INTEGER NOT NULL CHECK (systolic BETWEEN 50 AND 260),
+  diastolic INTEGER NOT NULL CHECK (diastolic BETWEEN 30 AND 180 AND diastolic < systolic),
+  temp_tenths INTEGER CHECK (temp_tenths IS NULL OR temp_tenths BETWEEN 340 AND 430),
+  bleeding TEXT NOT NULL DEFAULT '' CHECK (bleeding IN ('','normal','heavy')),
+  feeding TEXT NOT NULL DEFAULT '' CHECK (feeding IN ('','exclusive','mixed','formula','none')),
+  mood_concern INTEGER NOT NULL DEFAULT 0 CHECK (mood_concern IN (0,1)),
+  note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_postnatal_patient ON postnatal_contacts(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_postnatal_delivery ON postnatal_contacts(clinic_id, delivery_id, seen_on);
