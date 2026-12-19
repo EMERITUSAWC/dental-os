@@ -62,6 +62,11 @@ class Reminders(Svc):
         with self.assertRaises(I.ImmuniseError):
             I.queue_reminders(self.conn, self.clinic, self.user("desk"), now=day())
 
+    def test_archived_records_get_no_message(self):
+        self.conn.execute("UPDATE patients SET status = 'archived' WHERE id = 1")
+        self.conn.commit()
+        self.assertEqual(self.remind(), {"queued": 0, "no_consent": 2, "already": 0})
+
     def test_the_message_names_no_vaccine_in_any_language(self):
         self.remind()
         o = self.conn.execute("SELECT * FROM outbox").fetchone()
