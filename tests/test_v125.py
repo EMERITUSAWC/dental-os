@@ -133,6 +133,45 @@ class Views(Svc):
         self.assertEqual(MCH.report(self.conn, self.clinic, iso(-1), iso(0))["cwc"], {"visits": 0, "children": 0, "marked": 0, "vitamin_a": 0, "deworming": 0})
 
 
+class Edges(Svc):
+    def set_dob(self, days_ago, pid=2):
+        self.conn.execute("UPDATE patients SET dob = ? WHERE id = ?", (iso(-days_ago), pid))
+        self.conn.commit()
+
+    def test_latest_skips_a_struck_visit(self):
+        self.visit(on=iso(-10), weight_g=8000)
+        x = self.visit(on=iso(-1), weight_g=8100)
+        CW.strike(self.conn, self.clinic, self.user(), x, "duplicate", now=day())
+        self.assertEqual(CW.for_child(self.conn, self.clinic, 2, now=day())["latest"]["seen_on"], iso(-10))
+
+    def test_the_age_edges_on_the_page(self):
+        for days_ago, under, muac in ((1826, False, False), (1825, True, False), (1800, True, False), (1799, True, True), (180, True, True),
+                                      (179, True, False)):
+            self.set_dob(days_ago)
+            c = CW.for_child(self.conn, self.clinic, 2, now=day())
+            self.assertEqual((days_ago, c["under_five"], c["muac_age"]), (days_ago, under, muac))
+
+    def test_the_marked_list_leaves_out_struck_anonymised_and_same_day_later(self):
+        x = self.visit(on=iso(-3), muac_mm=100)
+        CW.strike(self.conn, self.clinic, self.user(), x, "duplicate", now=day())
+        self.assertEqual(CW.marked(self.conn, self.clinic, now=day())["rows"], [])
+        self.visit(on=iso(-2), oedema=True)
+        self.visit(on=iso(-2), weight_g=9000)                       # same day, recorded later, not marked
+        self.assertEqual(CW.marked(self.conn, self.clinic, now=day())["rows"], [])
+        self.visit(on=iso(-1), oedema=True)
+        self.assertEqual(len(CW.marked(self.conn, self.clinic, now=day())["rows"]), 1)
+        self.conn.execute("UPDATE patients SET anonymised_on = ? WHERE id = 2", (iso(0),))
+        self.conn.commit()
+        self.assertEqual(CW.marked(self.conn, self.clinic, now=day())["rows"], [])
+
+    def test_the_summary_counts_each_thing_on_its_own(self):
+        self.visit(on=iso(-3), muac_mm=115, vitamin_a=True)
+        self.visit(on=iso(-2), weight_g=9000, deworming=True)
+        self.visit(on=iso(-1), weight_g=9000, deworming=True)
+        self.assertEqual(MCH.report(self.conn, self.clinic, iso(-30), iso(0))["cwc"],
+                         {"visits": 3, "children": 1, "marked": 0, "vitamin_a": 1, "deworming": 2})
+
+
 class DatabasePrivacy(Svc):
     def test_the_database_refuses_bad_rows(self):
         base = "INSERT INTO cwc_visits(clinic_id, patient_id, seen_on, age_days"

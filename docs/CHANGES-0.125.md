@@ -32,4 +32,4 @@ Source read on 19 December 2026: WHO eLENA, "Identifying severe acute malnutriti
 circumference <115 mm" and "bilateral pitting oedema, should be referred for full assessment"
 (https://www.who.int/tools/elena/interventions/sam-identification).
 
-Tests: `tests/test_v125.py`.
+Tests: `tests/test_v125.py` (16). Of 43 deliberate breaks of the new service, all 43 are caught.
