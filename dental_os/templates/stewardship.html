@@ -2,6 +2,7 @@
 {% block title %}{{ _("Antibiotic stewardship") }}{% endblock %}
 {% block body %}
 <h1>{{ _("Antibiotic stewardship") }}</h1>
+<p class="small"><a href="{{ url_for('stewardship.ward') }}">{{ _("Antibiotics on the ward") }}</a></p>
 <p class="muted small">{{ _("Antibiotics prescribed, by WHO AWaRe group: Access (lower risk of resistance), Watch and Reserve (last resort). World leaders agreed in 2024 that at least 70% of antibiotic use should come from Access. Mark each antibiotic in the drug list below; the groups are not built in.") }}</p>
 <form method="get" class="row inline-form"><label for="sw-s">{{ _("From") }}</label><input id="sw-s" type="date" name="start" value="{{ start }}">
   <label for="sw-e">{{ _("To") }}</label><input id="sw-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>

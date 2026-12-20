@@ -3,7 +3,7 @@
 {% block body %}
 <h1>{{ _("Ward medicine round") }}{% if r.ward %}: {{ r.ward.name }}{% endif %}</h1>
 <p class="muted small">{{ _("Every dose on the round for people in a bed, from a day ago to the end of today. A dose can be given up to an hour before it is due and is overdue an hour after.") }}
-  <a href="{{ url_for('nursing.board') }}">{{ _("Back to the nursing board") }}</a></p>
+  <a href="{{ url_for('nursing.board') }}">{{ _("Back to the nursing board") }}</a> | <a href="{{ url_for('stewardship.ward') }}">{{ _("Antibiotics on the ward") }}</a></p>
 <form method="get" action="{{ url_for('wardmed.round_list') }}" class="row inline-form">
   <label for="wr-ward">{{ _("Ward") }}</label>
   <select id="wr-ward" name="ward"><option value="">{{ _("All wards") }}</option>{% for w in r.wards %}<option value="{{ w.id }}" {{ 'selected' if r.ward and r.ward.id == w.id }}>{{ w.name }}</option>{% endfor %}</select>

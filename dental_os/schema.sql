@@ -5657,3 +5657,26 @@ CREATE TABLE IF NOT EXISTS device_infections (
 );
 CREATE INDEX IF NOT EXISTS idx_device_infections_patient ON device_infections(clinic_id, patient_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_device_infections_live ON device_infections(device_id) WHERE void_reason = '';
+
+-- 0.199: antibiotic reviews on the ward (a time-out): the decision on an antibiotic on the ward round, and after how many hours the clinic
+-- wants one (no number is built in).
+CREATE TABLE IF NOT EXISTS abx_reviews (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  order_id INTEGER NOT NULL REFERENCES ward_med_orders(id),
+  decision TEXT NOT NULL CHECK (decision IN ('continue','narrow','iv_to_oral','stop')),
+  reviewed_at TEXT NOT NULL,                              -- YYYY-MM-DD HH:MM, clinic time
+  reviewed_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_medicine','entered_in_error')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_abx_reviews_patient ON abx_reviews(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_abx_reviews_order ON abx_reviews(order_id, reviewed_at);
+
+CREATE TABLE IF NOT EXISTS abx_review_settings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
+  hours INTEGER NOT NULL CHECK (hours BETWEEN 1 AND 168)
+);
