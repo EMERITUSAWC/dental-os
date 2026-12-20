@@ -10,9 +10,12 @@ place to act is one click away. It stores nothing and adds no rule of its own; e
 - Going home: inpatients expected to go home today or whose expected day has passed, and those marked ready to leave (0.190).
 - Critical lab results still open and those past the clinic's time to pass them on (0.201).
 - Medicines reconciliation lists due (0.202) and antibiotic reviews due on the ward (0.199), at the times the clinic sets.
-- People in a bed with an open infection alert, and those whose room does not suit the precautions (0.193)."""
+- People in a bed with an open infection alert, and those whose room does not suit the precautions (0.193).
+- Since 0.209: last night's bed occupancy (0.203) and the open lab tests and imaging exams past the clinic's turnaround target (0.208)."""
 from . import abxreview as AR, dischargeplan as DP, emergency as ED, infection as INF, labcritical as LC, medrec as MR, theatre as TH
-from . import wards as W
+from . import bedstats as BS, turnaround as TA, wards as W
+from datetime import timedelta
+
 from .timeutil import now_local
 
 
@@ -34,7 +37,12 @@ def summary(db, clinic, now=None):
     medrec = MR.board(db, clinic, now=now)
     abx = AR.board(db, clinic, now=now)
     iso = INF.board(db, clinic, now=now)
-    return {"beds": beds, "ed": ed, "theatre": theatre, "going": going, "lab": lab,
+    yesterday = (now.date() - timedelta(days=1)).isoformat()
+    night = BS.report(db, clinic, yesterday, yesterday, now=now)["total"]
+    late = TA.overdue(db, clinic)
+    turnaround = {"lab": sum(1 for r in late if r["kind"] == "lab"), "imaging": sum(1 for r in late if r["kind"] == "imaging"),
+                  "targets": len(TA.targets(db, clinic["id"]))}
+    return {"last_night": night["share"], "turnaround": turnaround, "beds": beds, "ed": ed, "theatre": theatre, "going": going, "lab": lab,
             "medrec": {"inpatients": len(medrec), "due": sum(1 for r in medrec if r["due"]), "not_done": sum(1 for r in medrec if r["state"] != "done")},
             "abx": {"on_round": len(abx), "due": sum(1 for r in abx if r["due"])},
             "isolation": {"people": len(iso), "unsuited": sum(1 for r in iso if not r["suitable"])}}
