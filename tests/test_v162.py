@@ -204,3 +204,42 @@ class Pages(Svc):
             self.assertEqual(self.post(asst, url, {}).status_code, 404, url)
         self.assertEqual(asst.get("/food/visit/9999").status_code, 404)
         self.assertNotEqual(self.login("desk").get("/food").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_edges(self):
+        a = self.user("asst")
+        done = self.stay(2)
+        V.finish(self.conn, self.clinic, 1, done, "home", now=mins(5))
+        self.conn.commit()
+        self.assertIn("going on", self.frefused(FC.record, a, done, "lunch", "half"))
+        vid = self.stay(1)
+        self.screen(vid, at=30)
+        NU.screen(self.conn, self.clinic, a, vid, "70", 170, now=mins(40))
+        self.conn.commit()
+        self.assertEqual(FC.board(self.conn, self.clinic, now=mins(50))["charting"], [])
+
+    def test_reviews_due_time_and_latest(self):
+        a = self.user("asst")
+        vid = self.stay(1)
+        s1 = self.screen(vid, at=30)
+        self.assertEqual(FC.board(self.conn, self.clinic, now=mins(30 + 3 * DAY))["charting"][0]["due"], True)
+        FC.review(self.conn, self.clinic, a, s1, "inadequate", at=stamp(mins(30 + 3 * DAY + 5)), now=mins(30 + 4 * DAY))
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT reviewed_at FROM food_reviews").fetchone()[0], stamp(mins(30 + 3 * DAY + 5)))
+        s2 = self.screen(vid, at=30 + 4 * DAY)
+        FC.review(self.conn, self.clinic, a, s2, "adequate", now=mins(30 + 7 * DAY))
+        self.conn.commit()
+        other = self.stay(2)
+        s3 = self.screen(other, at=30)
+        FC.review(self.conn, self.clinic, a, s3, "adequate", now=mins(30 + 3 * DAY))
+        self.conn.commit()
+        self.assertEqual(FC.board(self.conn, self.clinic, now=mins(30 + 7 * DAY + 5))["inadequate"], [])
+
+    def test_page_blank_meal(self):
+        from dental_os.services.timeutil import now_local
+        now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
+        vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
+        self.conn.commit()
+        self.post(self.login("asst"), f"/food/visit/{vid}/record", {"meal": "", "portion": "", "drink_ml": "150"})
+        self.assertEqual(tuple(self.conn.execute("SELECT meal, drink_ml FROM food_intake").fetchone()), (None, 150))
