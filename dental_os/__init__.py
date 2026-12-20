@@ -383,7 +383,7 @@ def create_app(test_config=None):
             abort(404)
         return app.response_class(text, mimetype="text/plain")
 
-    from . import auth, views, clinical, record, commercial, finance, comms, public, api, ops, privacy, wahook, diaryviews, care, practice, payonline, voiceviews, sterilviews, ediviews, nhsviews, orthoviews, statementviews, reportviews, teamviews, mailviews, smsviews, formviews, implantviews, payviews, govviews, cpdviews, feeviews, mergeviews, reactviews, moneyviews, aftercareviews, kitviews, autocodeviews, closedviews, migrateviews, backupviews, ghclaimviews, platformviews, pilotviews, xrayaiviews, chairviews, rxviews, fhirapi, assistantviews, complianceviews, hqviews, huddleviews, lisviews
+    from . import auth, views, clinical, record, commercial, finance, comms, public, api, ops, privacy, wahook, diaryviews, care, practice, payonline, voiceviews, sterilviews, ediviews, nhsviews, orthoviews, statementviews, reportviews, teamviews, mailviews, smsviews, formviews, implantviews, payviews, govviews, cpdviews, feeviews, mergeviews, reactviews, moneyviews, aftercareviews, kitviews, autocodeviews, closedviews, migrateviews, backupviews, ghclaimviews, platformviews, pilotviews, xrayaiviews, chairviews, rxviews, fhirapi, assistantviews, complianceviews, hqviews, huddleviews, lisviews, pharmviews
     app.register_blueprint(auth.bp)
     app.register_blueprint(views.bp)
     app.register_blueprint(clinical.bp)
@@ -405,6 +405,7 @@ def create_app(test_config=None):
     app.register_blueprint(voiceviews.hooks)
     app.register_blueprint(sterilviews.bp)
     app.register_blueprint(lisviews.bp)
+    app.register_blueprint(pharmviews.bp)
     app.register_blueprint(ediviews.bp)
     app.register_blueprint(nhsviews.bp)
     app.register_blueprint(orthoviews.bp)

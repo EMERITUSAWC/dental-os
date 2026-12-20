@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_pharm_tabs.html" import tabs with context %}
+{% block title %}{{ _("Dispense") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Dispense") }}: {{ patient.first_name }} {{ patient.last_name }}</h1>
+{{ tabs('home') }}
+<section class="card"><h2>{{ _("Medicines") }}</h2>
+  {% for l in lines %}
+  <div class="card">
+    <strong>{{ l.item.name }} {{ l.item.strength }}</strong> {{ l.item.form }}<br>
+    <span class="muted">{{ l.item.dose }} · {{ l.item.quantity }}</span>
+    {% if l.item.controlled %}<p class="warn">{{ _("Controlled drug. A second person must check it.") }}</p>{% endif %}
+    {% if not l.linked %}<p class="warn">{{ _("Not linked to a stock item yet. A manager links it under Stock links.") }}</p>
+    {% else %}
+    <p>{{ _("On the shelf") }}: {{ l.level }}{% if l.left is not none %} · {{ _("Left to dispense") }}: {{ l.left }}{% endif %}</p>
+    <form method="post" action="{{ url_for('pharm.dispense', item_id=l.item.id) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <label>{{ _("Quantity") }} <input type="number" name="qty" min="1" required></label>
+      {% if l.item.controlled %}<label>{{ _("Checked by") }} <select name="witness_id"><option value="">-</option>{% for u in checkers %}{% if u.id != user.id %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endif %}{% endfor %}</select></label>{% endif %}
+      <label>{{ _("Note") }} <input name="note" maxlength="200"></label>
+      <label>{{ _("Reason for going ahead despite a warning") }} <input name="override_reason" maxlength="300"></label>
+      <button type="submit">{{ _("Dispense") }}</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+<section class="card"><h2>{{ _("Already dispensed") }}</h2>
+  {% if given %}<table><thead><tr><th>{{ _("When") }}</th><th>{{ _("Quantity") }}</th><th>{{ _("By") }}</th><th>{{ _("Status") }}</th><th></th></tr></thead><tbody>
+  {% for d in given %}<tr><td>{{ d.dispensed_at }}</td><td>{{ d.qty }}</td><td>{{ d.by_name }}</td><td>{{ _(status[d.status]) }}</td>
+    <td><a href="{{ url_for('pharm.label', did=d.id) }}">{{ _("Label") }}</a>
+    {% if d.status == 'dispensed' and can_return %}
+      <form method="post" action="{{ url_for('pharm.give_back', did=d.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input name="reason" placeholder="{{ _('Reason') }}" required maxlength="200">
+        <label><input type="checkbox" name="restock" value="1"> {{ _("Sealed and unopened: put back on the shelf") }}</label>
+        <button type="submit">{{ _("Record return") }}</button></form>
+    {% endif %}</td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">{{ _("Nothing dispensed yet.") }}</p>{% endif %}
+</section>
+{% endblock %}

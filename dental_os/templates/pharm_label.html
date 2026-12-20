@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Label") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Label") }}</h1>
+<pre class="card" style="font-size:1.2em">{{ text }}</pre>
+<p><a href="{{ url_for('pharm.rx', rid=d.prescription_id) }}">{{ _("Back") }}</a></p>
+{% endblock %}

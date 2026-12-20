@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% from "_pharm_tabs.html" import tabs with context %}
+{% block title %}{{ _("Stock links") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Stock links") }}</h1>
+{{ tabs('links') }}
+<section class="card"><h2>{{ _("Link a medicine to a stock item") }}</h2>
+<form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label>{{ _("Medicine") }} <select name="drug_id">{% for d in drugs %}<option value="{{ d.id }}">{{ d.name }} {{ d.strength }}</option>{% endfor %}</select></label>
+  <label>{{ _("Stock item") }} <select name="stock_item_id">{% for i in items %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</select></label>
+  <button type="submit">{{ _("Save") }}</button>
+</form></section>
+<section class="card"><h2>{{ _("Current links") }}</h2>
+  {% if rows %}<table><thead><tr><th>{{ _("Medicine") }}</th><th>{{ _("Stock item") }}</th><th></th></tr></thead><tbody>
+  {% for r in rows %}<tr><td>{{ r.drug_name }} {{ r.strength }}</td><td>{{ r.stock_name }}</td><td><form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="drug_id" value="{{ r.drug_id }}"><input type="hidden" name="remove" value="1"><button type="submit">{{ _("Remove") }}</button></form></td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">{{ _("No links yet.") }}</p>{% endif %}
+</section>
+{% endblock %}

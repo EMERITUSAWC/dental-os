@@ -189,6 +189,9 @@ LOCKED = ("audit_log", "audit_seals")        # 0.67: rows go in and are never ch
 LOCKED_MESSAGE = "The activity log cannot be changed or deleted."
 
 
+PHARM_LOCKED_MESSAGE = "A dispensing record cannot be changed or deleted. Record a return with a reason."
+PHARM_CORE = ("qty", "clinic_id", "prescription_id", "prescription_item_id", "stock_item_id", "dispensed_by", "dispensed_at", "witness_id", "move_id", "note", "override_reason")
+PHARM_RETURN = ("status", "returned_by", "returned_at", "return_reason", "restocked", "return_move_id")
 LIS_LOCKED_MESSAGE = "A released lab result cannot be changed or deleted. Record a correction with a reason."
 NOTE_LOCKED_MESSAGE = "A signed clinical note cannot be changed or deleted. Add an addendum."
 PAYMENT_LOCKED_MESSAGE = "A recorded payment cannot be changed or deleted. Void it with a reason and record it again."
@@ -222,8 +225,20 @@ def lock_logs(conn):
                          f"BEGIN SELECT RAISE(ABORT, '{LIS_LOCKED_MESSAGE}'); END")
             conn.execute(f"CREATE TRIGGER IF NOT EXISTS lis_corrections_no_{op.lower()} BEFORE {op} ON lis_corrections "
                          f"BEGIN SELECT RAISE(ABORT, '{LIS_LOCKED_MESSAGE}'); END")
+        # 0.77: a dispensing record never changes, except one move from dispensed to returned. A merge may move its patient.
+        core = " OR ".join(f"NEW.{f} IS NOT OLD.{f}" for f in PHARM_CORE)
+        back = " OR ".join(f"NEW.{f} IS NOT OLD.{f}" for f in PHARM_RETURN)
+        conn.execute(f"CREATE TRIGGER IF NOT EXISTS pharm_dispense_keep BEFORE UPDATE ON pharm_dispenses WHEN ({core}) OR (OLD.status = 'returned' AND ({back})) "
+                     f"BEGIN SELECT RAISE(ABORT, '{PHARM_LOCKED_MESSAGE}'); END")
+        conn.execute(f"CREATE TRIGGER IF NOT EXISTS pharm_dispense_no_delete BEFORE DELETE ON pharm_dispenses BEGIN SELECT RAISE(ABORT, '{PHARM_LOCKED_MESSAGE}'); END")
         conn.commit()
         return
+    pcore = " OR ".join(f"NEW.{f} IS DISTINCT FROM OLD.{f}" for f in PHARM_CORE)
+    pback = " OR ".join(f"NEW.{f} IS DISTINCT FROM OLD.{f}" for f in PHARM_RETURN)
+    conn._exec("CREATE OR REPLACE FUNCTION dos_keep_pharm() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+               "IF TG_OP = 'DELETE' OR " + pcore + " OR (OLD.status = 'returned' AND (" + pback + ")) THEN "
+               f"RAISE EXCEPTION '{PHARM_LOCKED_MESSAGE}'; END IF; RETURN NEW; END $$")
+    conn._exec("CREATE OR REPLACE TRIGGER pharm_dispense_keep BEFORE UPDATE OR DELETE ON pharm_dispenses FOR EACH ROW EXECUTE FUNCTION dos_keep_pharm()")
     conn._exec("CREATE OR REPLACE FUNCTION dos_keep_lis_item() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
                "IF (SELECT status FROM lis_orders WHERE id = OLD.order_id) = 'released' THEN "
                f"RAISE EXCEPTION '{LIS_LOCKED_MESSAGE}'; END IF; IF TG_OP = 'DELETE' THEN RETURN OLD; END IF; RETURN NEW; END $$")

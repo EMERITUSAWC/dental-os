@@ -30,6 +30,7 @@ AREAS = {
                                             "practice.production", "finance.ageing_report", "huddle.goals"]),
     "lab": ("Lab cases", ["ops.lab", "ops.patient_lab"]),
     "laboratory": ("Laboratory results", ["lis."]),
+    "pharmacy": ("Pharmacy", ["pharm."]),
     "stock": ("Stock", ["ops.stock", "kits."]),
     "sterilisation": ("Sterilisation", ["steri."]),
     "nhs": ("NHS courses and FP17s", ["nhs."]),

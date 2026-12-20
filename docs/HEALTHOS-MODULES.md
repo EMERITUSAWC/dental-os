@@ -22,7 +22,7 @@ My estimate of the full HealthOS vision built: about 5 percent. Of the shared fo
 | 5 | Insurance and NHIS claims | Exists: claims, Ghana claims screen, payers | Verify against live NHIA rules with a Ghanaian biller | 1 |
 | 6 | Consent, privacy, audit | Exists: consent forms, access log, locked audit rows, data rights | Lawyer's confirmation of periods | 1 |
 | 7 | Patient portal and messaging | Exists: private link, WhatsApp, SMS, email | Results release, secure chat | 1 |
-| 8 | Pharmacy and prescribing | Partly: prescriptions, pharmacy check page | Stock-linked dispensing, drug interaction data | 2 |
+| 8 | Pharmacy and prescribing | Prescriptions, pharmacy check page, and (0.77) stock-linked dispensing: FEFO and expiry checks, allergy re-check, controlled-drug second check, labels, returns, sealed record | Barcode scanning, supplier orders, full drug interaction data, e-prescribing to outside pharmacies | 2 |
 | 9 | Laboratory (LIS) | Started on branch feat/lab-module-2026-12-20: test catalogue, orders, specimen, typed results with range flags, release, locked corrections. No machine links, no barcodes, no QC charts. | Orders, specimens, results, reference ranges, instrument links | 2 |
 | 10 | Radiology and imaging (PACS-lite) | Partly: DICOM viewer, imaging bridge, compare over time | Orders, reports, worklists | 2 |
 | 11 | Inventory and procurement | Exists: stock, expiry, reorder, suppliers | Purchase orders, multi-store | 2 |

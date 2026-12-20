@@ -1,0 +1,6 @@
+{% macro tabs(on) %}
+<p class="tabs">
+  <a href="{{ url_for('pharm.home') }}" class="{{ 'on' if on == 'home' }}">{{ _("Waiting to dispense") }}</a>
+  {% if user.role == 'manager' %}<a href="{{ url_for('pharm.links') }}" class="{{ 'on' if on == 'links' }}">{{ _("Stock links") }}</a>{% endif %}
+</p>
+{% endmacro %}

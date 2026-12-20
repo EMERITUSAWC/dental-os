@@ -2879,3 +2879,36 @@ CREATE TABLE IF NOT EXISTS lis_corrections (             -- a released result is
   at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_lis_corr ON lis_corrections(clinic_id, item_id, id);
+
+-- Version 0.77: the pharmacy module. A dispense is never edited or deleted; see the triggers in db.py.
+CREATE TABLE IF NOT EXISTS pharm_links (                -- which stock item each medicine on the drug list is taken from
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  drug_id INTEGER NOT NULL REFERENCES drugs(id),
+  stock_item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  UNIQUE (clinic_id, drug_id)
+);
+
+CREATE TABLE IF NOT EXISTS pharm_dispenses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  prescription_id INTEGER NOT NULL REFERENCES prescriptions(id),
+  prescription_item_id INTEGER NOT NULL REFERENCES prescription_items(id),
+  stock_item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  status TEXT NOT NULL DEFAULT 'dispensed' CHECK (status IN ('dispensed','returned')),
+  dispensed_by INTEGER NOT NULL REFERENCES users(id),
+  dispensed_at TEXT NOT NULL,
+  witness_id INTEGER REFERENCES users(id),               -- the second person who checked a controlled drug
+  move_id INTEGER REFERENCES stock_moves(id),
+  note TEXT,
+  override_reason TEXT,                                  -- why it was dispensed despite a safety warning
+  returned_by INTEGER REFERENCES users(id),
+  returned_at TEXT,
+  return_reason TEXT,
+  restocked INTEGER NOT NULL DEFAULT 0,
+  return_move_id INTEGER REFERENCES stock_moves(id)
+);
+CREATE INDEX IF NOT EXISTS idx_pharm_patient ON pharm_dispenses(clinic_id, patient_id, id);
+CREATE INDEX IF NOT EXISTS idx_pharm_item ON pharm_dispenses(clinic_id, prescription_item_id);
