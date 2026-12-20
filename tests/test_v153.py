@@ -268,3 +268,31 @@ def E_register(test, now):
     vid = E.register(test.conn, test.clinic, test.user("dent"), 1, 3, "ambulance", "Burn", now=now)
     test.conn.commit()
     return vid
+
+
+class Gaps(Svc):
+    def test_edges(self):
+        self.assertIn("Name the ambulance service", self.arefused(AM.arrive, self.user(), None, "N", ""))
+        soon = self.pre(at=0, expected=30)
+        late = self.pre(at=1, expected=50)
+        self.assertEqual([r["id"] for r in AM.board(self.conn, self.clinic, now=mins(2))["expected"]], [soon, late])
+        gone = self.amb_visit(pid=2, at=3)
+        self.leave(gone, at=4)
+        self.conn.commit()
+        self.assertEqual(AM.board(self.conn, self.clinic, now=mins(5))["visits"], [])
+        for i, w in enumerate((30, 60)):
+            a = self.came(None, at=10 + i, service="NAS", call_sign="")
+            vid = self.amb_visit(pid=1, at=10 + i)
+            self.hand(a, vid, at=10 + i + w)
+            self.leave(vid, at=100 + i)
+            self.conn.commit()
+        AM.arrive(self.conn, self.clinic, self.user(), None, "NAS", "", now=mins(24 * 60))
+        self.conn.commit()
+        r = AM.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual((r["arrived"], r["over_30"], r["over_60"], r["within_15"]), (2, 1, 0, 0))
+
+    def test_cancel_page_needs_a_reason(self):
+        a = self.pre(at=0, expected=20)
+        dent = self.login("dent")
+        self.post(dent, f"/ed/ambulances/{a}/cancel", {})
+        self.assertEqual(self.row(a)["status"], "expected")

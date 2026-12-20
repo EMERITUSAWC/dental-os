@@ -40,4 +40,4 @@ ambulance from the pre-alert to the handover and measures the wait against the l
 - No link to an ambulance service's own system, no automatic arrival time from a vehicle, no escalation message to a manager, no crew
   turnaround (clear) time, and the limits are the same for every clinic.
 
-Tests: `tests/test_v153.py` (10).
+Tests: `tests/test_v153.py` (12). 60 deliberate breaks of the new code: all caught, after 2 tests were added for the 7 that first got through.
