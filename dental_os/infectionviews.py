@@ -1,10 +1,10 @@
 """Infection alerts and isolation pages (version 0.193): the isolation board with the report, the clinic's list of alert conditions, the
 isolation rooms, and one person's alerts. Clinical staff only; a manager changes the lists, a dentist or a manager clears an alert."""
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
 
 from .auth import clinical_required
 from .db import get_db
-from .services import infection as I, patients as P
+from .services import infection as I, ipcsummary as IPC, patients as P
 from .services.timeutil import now_local
 
 bp = Blueprint("infection", __name__)
@@ -112,3 +112,37 @@ def strike(aid):
     row = _alert(aid)
     return _do(lambda: I.strike(get_db(), g.clinic, g.user, aid, request.form.get("reason")), "The alert is struck out.",
                url_for("infection.patient", pid=row["patient_id"]))
+
+
+# 0.198: infection prevention summary by month
+def _summary_range():
+    today = now_local(g.clinic["timezone"]).date()
+    y, m = (today.year, today.month - 11) if today.month > 11 else (today.year - 1, today.month + 1)
+    first = (request.args.get("first") or "%04d-%02d" % (y, m)).strip()
+    last = (request.args.get("last") or "%04d-%02d" % (today.year, today.month)).strip()
+    return first, last
+
+
+@bp.get("/infection/summary")
+@clinical_required
+def summary():
+    first, last = _summary_range()
+    try:
+        result = IPC.summary(get_db(), g.clinic, first, last)
+    except IPC.SummaryError as exc:
+        flash(str(exc), "error")
+        result = None
+    return render_template("infection_summary.html", result=result, first=first, last=last)
+
+
+@bp.get("/infection/summary.csv")
+@clinical_required
+def summary_csv():
+    first, last = _summary_range()
+    try:
+        result = IPC.summary(get_db(), g.clinic, first, last)
+    except IPC.SummaryError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("infection.summary"))
+    return Response(IPC.as_csv(result), mimetype="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="infection-summary-{result["first"]}-to-{result["last"]}.csv"'})
