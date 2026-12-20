@@ -30,6 +30,14 @@ class Svc(Base):
         self.conn.commit()
         return n
 
+    def rec_raw(self, cid, values):
+        """A wrong closing count written in directly, as if it had been recorded before the sign out."""
+        n = self.conn.execute("""INSERT INTO theatre_counts(clinic_id, case_id, patient_id, kind, stage, swabs, sharps, instruments, correct, counted_by,
+                                 checked_by, counted_at) VALUES (1, ?, 1, 'closing', 'skin', ?, ?, ?, 0, ?, ?, '2026-12-08 11:00')""",
+                              (cid, values["swabs"], values["sharps"], values["instruments"], self.user("asst")["id"], self.user("dent")["id"])).lastrowid
+        self.conn.commit()
+        return n
+
     def crefused(self, fn, *a, **kw):
         tabs = ("theatre_counts", "theatre_count_resolutions", "theatre_cases")
         snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
@@ -121,6 +129,9 @@ class SignOut(Svc):
         self.assertIn("not found", self.crefused(SC.resolve, d, 9999, "xray_clear", "Clear film"))
         base = self.conn.execute("SELECT id FROM theatre_counts WHERE kind = 'baseline'").fetchone()[0]
         self.assertIn("Only a wrong closing count", self.crefused(SC.resolve, d, base, "xray_clear", "Clear film"))
+        ok_count = self.rec(cid, "closing", N, stage="cavity", at=94)
+        self.assertIn("Only a wrong closing count", self.crefused(SC.resolve, d, ok_count, "xray_clear", "Clear film"))
+        wrong = self.rec(cid, "closing", nums(swabs=9), stage="skin", at=95)
         self.assertIn("how it was resolved", self.crefused(SC.resolve, d, wrong, "ignored", "Clear film"))
         self.assertIn("Write what was done", self.crefused(SC.resolve, d, wrong, "xray_clear", "   "))
         self.assertIn("300 characters", self.crefused(SC.resolve, d, wrong, "xray_clear", "x" * 301))
@@ -134,6 +145,8 @@ class SignOut(Svc):
         self.conn.commit()
         self.assertIsNotNone(self.case(cid)["signed_out_at"])
         self.assertIn("sign out check is done", self.crefused(SC.record, self.user("asst"), cid, "closing", N, d["id"], "skin"))
+        late = self.rec_raw(cid, nums(swabs=1))
+        self.assertIn("sign out check is done", self.crefused(SC.resolve, d, late, "found", "Found"))
 
     def test_a_later_wrong_count_needs_resolving_again(self):
         cid = self.in_theatre()
@@ -164,6 +177,9 @@ class Report(Svc):
         r = SC.report(self.conn, 1, mins(0).date().isoformat(), mins(0).date().isoformat())
         self.assertEqual(r, {"signed_out": 2, "counted": 1, "wrong": 1, "xray": 1, "not_counted": 1})
         self.assertEqual(SC.report(self.conn, 2, mins(0).date().isoformat(), mins(0).date().isoformat())["signed_out"], 0)
+        import datetime
+        day_after = (mins(0).date() + datetime.timedelta(days=1)).isoformat()
+        self.assertEqual(SC.report(self.conn, 1, day_after, day_after)["signed_out"], 0)
         self.assertIn("theatre_counts", privacy.DIRECT)
         self.assertEqual(privacy.CHILD["theatre_count_resolutions"], ("case_id", "theatre_cases"))
         self.conn.execute("UPDATE visits SET status = 'finished', ended_at = ?, disposition = 'home'", (stamp(mins(400)),))
