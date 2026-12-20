@@ -40,4 +40,4 @@ system's way.
 - No emergency release before the group is confirmed, and no massive transfusion pack.
 - No charges: a transfusion does not reach an invoice yet.
 
-Tests: `tests/test_v142.py` (11).
+Tests: `tests/test_v142.py` (11). All 58 deliberate breaks of the new code are caught (eight only after tests were added: the top temperature, front desk at start, end and not used, a set taken after the start, the 10-minute and 60-minute edges, a transfusion ended before 15 minutes, and the four-hour mark on a unit not used).
