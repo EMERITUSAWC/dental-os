@@ -5759,3 +5759,18 @@ CREATE TABLE IF NOT EXISTS bed_closures (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_bed_closures_open ON bed_closures(bed_id) WHERE reopened_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_bed_closures_bed ON bed_closures(clinic_id, bed_id, closed_at);
+
+-- 0.206: when a ward was out of use and why, kept like bed_closures (0.205). Ward data, not patient data.
+CREATE TABLE IF NOT EXISTS ward_closures (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  ward_id INTEGER NOT NULL REFERENCES wards(id),
+  reason TEXT NOT NULL CHECK (reason IN ('repair','cleaning','infection','staffing','other')),
+  closed_at TEXT NOT NULL,                                -- YYYY-MM-DD HH:MM, clinic time
+  closed_by INTEGER REFERENCES users(id),
+  reopened_at TEXT,
+  reopened_by INTEGER REFERENCES users(id),
+  CHECK (reopened_at IS NULL OR reopened_at >= closed_at)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ward_closures_open ON ward_closures(ward_id) WHERE reopened_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_ward_closures_ward ON ward_closures(clinic_id, ward_id, closed_at);

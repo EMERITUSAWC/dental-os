@@ -103,14 +103,29 @@ def _occupied_in(db, where, arg):
     return db.execute(f"""SELECT COUNT(*) FROM bed_stays s JOIN beds b ON b.id = s.bed_id WHERE s.ended_at IS NULL AND {where}""", (arg,)).fetchone()[0]
 
 
-def set_ward_active(db, clinic, user_id, wid, active):
+def set_ward_active(db, clinic, user_id, wid, active, reason="other", now=None):
+    """Take a ward out of use or put it back. Since 0.206 each time out of use is kept with its reason, from when to when."""
     cid = clinic["id"]
-    _ward(db, clinic, wid)
+    ward = _ward(db, clinic, wid)
     active = 1 if active else 0
     if not active and _occupied_in(db, "b.ward_id = ?", wid):
         raise WardError("Somebody is still in a bed on this ward. Move or release them first.")
+    if not active and (not isinstance(reason, str) or reason not in CLOSE_REASONS):
+        raise WardError("Pick the reason the ward is out of use, from the list.")
+    stamp = to_str(_now(clinic, now).replace(second=0, microsecond=0))
     db.execute("UPDATE wards SET active = ? WHERE id = ? AND clinic_id = ?", (active, wid, cid))
+    if not active and ward["active"]:
+        db.execute("INSERT INTO ward_closures(clinic_id, ward_id, reason, closed_at, closed_by) VALUES (?,?,?,?,?)", (cid, wid, reason, stamp, user_id))
+    if active and not ward["active"]:
+        db.execute("""UPDATE ward_closures SET reopened_at = CASE WHEN closed_at > ? THEN closed_at ELSE ? END, reopened_by = ?
+                      WHERE clinic_id = ? AND ward_id = ? AND reopened_at IS NULL""", (stamp, stamp, user_id, cid, wid))
     audit.log(db, cid, user_id, "ward.active", "ward", wid, "on" if active else "off")
+
+
+def ward_closures(db, cid, wid=None):
+    """0.206: the times wards were out of use, newest first (one ward's, or every ward's)."""
+    sql = "SELECT * FROM ward_closures WHERE clinic_id = ?" + (" AND ward_id = ?" if wid is not None else "") + " ORDER BY closed_at DESC, id DESC"
+    return [dict(r) for r in db.execute(sql, (cid, wid) if wid is not None else (cid,)).fetchall()]
 
 
 def add_bed(db, clinic, user_id, wid, label):
