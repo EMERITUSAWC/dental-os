@@ -15,7 +15,7 @@ version adds a structured shift handover for each ward.
 
 ## Rules the code keeps
 
-- One handover being written per ward at a time; only the person who started it can write or give it; only someone else can accept it.
+- One open handover per ward at a time: a new one starts only once the last one is accepted, and the database refuses a second. Only the person who started it can write or give it; only someone else can accept it.
 - An entry only for a person in a bed on that ward whose visit is going on; situation, assessment and recommendation are needed, each part up to
   300 characters; writing an entry again replaces it.
 - The database refuses a second handover being written on a ward, a given or accepted handover without its time, acceptance by the person who
@@ -34,4 +34,4 @@ version adds a structured shift handover for each ward.
 - No shift times or rota, no handover for one person moving between wards, no medical handover, no reminder when a handover waits, and no
   printing.
 
-Tests: `tests/test_v157.py` (6).
+Tests: `tests/test_v157.py` (11). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. Of 59 deliberate breaks of the new code, 58 are caught. The one left changes nothing: with one open handover per ward, the order of the open ones does not matter. Not yet run on PostgreSQL or in a browser.

@@ -7,7 +7,7 @@ Commission on Safety and Quality in Health Care's OSSIE guide to clinical handov
 Here the member of clinical staff going off shift starts a handover for a ward and writes an entry for each person in a bed there: the person is
 identified by the record and the bed; then the situation, the assessment and the recommendation (what the next shift should do), with optional
 background. The handover can be given only when everyone in a bed on the ward has an entry. A different member of clinical staff accepts it, and
-from then it cannot change. Each ward has at most one handover being written at a time.
+from then it cannot change. Each ward has at most one handover open at a time: a new one starts only once the last one is accepted.
 The list shows handovers being written and handovers given but not accepted. The report gives, for a range of days, the handovers given, how many
 were accepted, the median minutes from giving to accepting, and how many are still waiting. The words written stay with the handover, never in
 the activity log, and anonymising a person clears their entries."""
@@ -72,8 +72,11 @@ def start(db, clinic, user, ward_id, now=None):
     ward = _ward(db, cid, ward_id)
     if not ward["active"]:
         raise HandoverError("That ward is not in use.")
-    if db.execute("SELECT 1 FROM shift_handovers WHERE clinic_id = ? AND ward_id = ? AND status = 'draft'", (cid, ward["id"])).fetchone():
+    open_ = db.execute("SELECT status FROM shift_handovers WHERE clinic_id = ? AND ward_id = ? AND status IN ('draft','given')", (cid, ward["id"])).fetchone()
+    if open_ and open_["status"] == "draft":
         raise HandoverError("A handover for this ward is already being written.")
+    if open_:
+        raise HandoverError("The last handover for this ward has not been accepted yet.")
     hid = db.execute("INSERT INTO shift_handovers(clinic_id, ward_id, status, started_by, started_at) VALUES (?,?, 'draft', ?,?)",
                      (cid, ward["id"], user["id"], to_str(now))).lastrowid
     audit.log(db, cid, user["id"], "handover.start", "ward", ward["id"], "")

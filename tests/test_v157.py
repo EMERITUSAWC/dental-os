@@ -217,3 +217,83 @@ class Pages(Svc):
         self.assertEqual(dent.get("/handover/ward/9999").status_code, 404)
         self.assertIn("one year or less", self.page(dent, "/handover?start=2020-01-01&end=2026-12-31"))
         self.assertNotEqual(self.login("desk").get("/handover").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_words_ids_and_clinic(self):
+        v1 = self.admit(1, self.b1)
+        hid = self.begin()
+        self.entry(hid, v1, s="Day  2\n after   surgery", r=" Walk\tat 8 ")
+        row = self.conn.execute("SELECT situation, recommendation FROM handover_entries").fetchone()
+        self.assertEqual(tuple(row), ("Day 2 after surgery", "Walk at 8"))
+        a = self.user("asst")
+        for h in (str(hid), True, float(hid)):
+            self.assertIn("not found", self.hrefused(H.write, a, h, v1, "Sit", "", "Stable", "Check"))
+            self.assertIn("not found", self.hrefused(H.give, a, h))
+        with self.assertRaises(H.HandoverError) as cm:
+            H.give(self.conn, self.other, self.user("mgr2"), hid, now=mins(70))
+        self.conn.rollback()
+        self.assertIn("not found", str(cm.exception))
+
+    def test_people_need_an_open_stay_and_an_open_visit(self):
+        moved = self.admit(1, self.b1)
+        W.release(self.conn, self.clinic, 1, moved, now=mins(10))
+        stay = self.admit(2, self.b2)
+        self.conn.execute("UPDATE visits SET status = 'finished', ended_at = '2026-12-08 10:30', disposition = 'home' WHERE id = ?", (stay,))
+        self.assertEqual(H.people(self.conn, 1, self.ward), [])
+        self.conn.rollback()
+
+    def test_times_never_go_backwards(self):
+        v1 = self.admit(1, self.b1)
+        hid = self.begin(at=60)
+        self.entry(hid, v1)
+        H.give(self.conn, self.clinic, self.user("asst"), hid, now=mins(30))
+        H.accept(self.conn, self.clinic, self.user("dent"), hid, now=mins(20))
+        self.conn.commit()
+        r = self.conn.execute("SELECT given_at, received_at FROM shift_handovers").fetchone()
+        self.assertEqual(tuple(r), (stamp(mins(60)), stamp(mins(60))))
+
+    def test_one_open_per_ward_and_the_newest_last(self):
+        v1 = self.admit(1, self.b1)
+        a, d = self.user("asst"), self.user("dent")
+        ids = []
+        for at in (10, 40, 70):
+            hid = self.begin(at=at)
+            self.entry(hid, v1)
+            H.give(self.conn, self.clinic, a, hid, now=mins(at + 5))
+            self.conn.commit()
+            if at == 70:
+                self.assertIn("not been accepted", self.hrefused(H.start, d, self.ward, now=mins(at + 6)))
+                self.assertEqual(H.for_ward(self.conn, 1, self.ward)["current"]["id"], hid)
+            H.accept(self.conn, self.clinic, d, hid, now=mins(at + 5 + [10, 30, 80][len(ids)]))
+            self.conn.commit()
+            ids.append(hid)
+        self.assertEqual(H.for_ward(self.conn, 1, self.ward)["last"]["id"], ids[-1])
+        with self.assertRaises(Exception):
+            self.conn.execute("INSERT INTO shift_handovers(clinic_id, ward_id, status, started_by, started_at, given_at) VALUES "
+                              "(1, ?, 'given', 1, '2026-12-08 12:00', '2026-12-08 12:05'), (1, ?, 'given', 1, '2026-12-08 12:00', '2026-12-08 12:05')",
+                              (self.ward, self.ward))
+        self.conn.rollback()
+        late = self.begin(at=24 * 60 + 30)
+        self.entry(late, v1)
+        H.give(self.conn, self.clinic, a, late, now=mins(24 * 60 + 40))
+        self.conn.commit()
+        self.assertEqual(H.report(self.conn, self.clinic, TODAY, TODAY), {"given": 3, "accepted": 3, "median_minutes": 30.0, "waiting": 0})
+        with self.assertRaises(Exception):
+            self.conn.execute("UPDATE shift_handovers SET received_at = given_at, received_by = ? WHERE id = ?", (d["id"], late))
+        self.conn.rollback()
+
+    def test_pages_post_the_visit_and_hide_the_form(self):
+        from dental_os.services.timeutil import now_local
+        now = now_local(self.clinic["timezone"])
+        V.arrive(self.conn, self.clinic, 1, 2, "outpatient", now=now)
+        vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
+        W.assign(self.conn, self.clinic, 1, vid, self.b1, now=now)
+        self.conn.commit()
+        self.assertNotEqual(vid, 1)
+        asst = self.login("asst")
+        self.post(asst, f"/handover/ward/{self.ward}/start", {})
+        hid = self.conn.execute("SELECT id FROM shift_handovers").fetchone()[0]
+        self.post(asst, f"/handover/{hid}/entry", {"visit_id": str(vid), "situation": "Post-op", "assessment": "Stable", "recommendation": "Obs"})
+        self.assertEqual(self.conn.execute("SELECT visit_id FROM handover_entries").fetchone()[0], vid)
+        self.assertNotIn("Save the entry", self.page(self.login("dent"), f"/handover/ward/{self.ward}"))

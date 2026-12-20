@@ -4839,7 +4839,7 @@ CREATE TABLE IF NOT EXISTS shift_handovers (
   CHECK (given_at IS NULL OR given_at >= started_at),
   CHECK (received_at IS NULL OR received_at >= given_at)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS one_draft_handover_per_ward ON shift_handovers(ward_id) WHERE status = 'draft';
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_handover_per_ward ON shift_handovers(ward_id) WHERE status IN ('draft','given');
 CREATE INDEX IF NOT EXISTS idx_shift_handovers_ward ON shift_handovers(clinic_id, ward_id);
 CREATE TABLE IF NOT EXISTS handover_entries (
   id INTEGER PRIMARY KEY,

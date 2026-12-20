@@ -28,6 +28,7 @@ STAFF114 = {
 
 MESSAGES114 = {
     'A handover for this ward is already being written.': 'Une transmission pour ce service est déjà en cours de rédaction.',
+    'The last handover for this ward has not been accepted yet.': 'La dernière transmission de ce service n’a pas encore été acceptée.',
     'Keep each part to 300 characters.': 'Limitez chaque partie à 300 caractères.',
     'Only clinical staff can write or accept a handover.': 'Seul le personnel clinique peut rédiger ou accepter une transmission.',
     'Only the person who started the handover can give it.': 'Seule la personne qui a commencé la transmission peut la transmettre.',
