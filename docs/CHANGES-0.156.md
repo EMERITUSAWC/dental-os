@@ -40,4 +40,4 @@ international classification of pressure injuries (NPIAP, EPUAP and PPPIA, 2019)
 - The scales' questions are not built in (each clinic records the result of the scale it uses); no wound photographs, dressings, mattress or
   equipment record; no children's assessment; no link to the incident reports.
 
-Tests: `tests/test_v156.py` (7).
+Tests: `tests/test_v156.py` (10). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. Of 74 deliberate breaks of the new code, 73 are caught. The one left changes nothing: a blank score already becomes no score. Not yet run on PostgreSQL or in a browser.
