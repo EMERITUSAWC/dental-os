@@ -192,6 +192,17 @@ class Lots(Svc):
         self.assertIn("theatre_item_uses", privacy.DIRECT)
         self.assertEqual(privacy.CHILD["theatre_use_batches"], ("use_id", "theatre_item_uses"))
 
+    def test_anonymising_removes_the_reason(self):
+        cid = self.in_theatre()
+        uid = TI.use(self.conn, self.clinic, self.user("asst"), cid, self.gauze, 2, now=mins(80))
+        TI.take_back(self.conn, self.clinic, self.user("mgr"), uid, "Opened for Mrs Mensah by mistake")
+        self.run_to(cid, "patient_out", skip=1)
+        self.conn.execute("UPDATE visits SET status = 'finished', ended_at = '2026-12-08 18:00', disposition = 'home'")
+        self.conn.commit()
+        privacy.anonymise(self.conn, self.clinic, 1, 1, "Asked to be forgotten", "ANONYMISE")
+        self.conn.commit()
+        self.assertEqual(TI.for_case(self.conn, 1, cid)[0]["return_reason"], "[removed]")
+
     def test_database_rules(self):
         cid = self.in_theatre()
         imp = TI.use(self.conn, self.clinic, self.user("asst"), cid, self.hip, 1, self.lot_a, now=mins(80))
