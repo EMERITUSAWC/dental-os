@@ -41,4 +41,18 @@ free number on main would have collided with it.
 
 ## What was checked
 
-(To be filled in after the whole suite has run.)
+- Tests: 42 in `tests/test_v150.py`. 39 were written first and watched fail (24 failures and 6 errors on the first run, from the missing
+  column and the missing count). 3 more were added after the break tests (below) and were not watched fail first; each was shown to catch
+  the break it was written for. One of the first 39 had a wrong date in my own test (a visit finished today, after the row's day); I fixed
+  the test, not the code.
+- Run: `tests.test_v150` 42 OK; `tests.test_v09`, `test_v66`, `test_v94`, `test_v133`, `test_v134` and `test_v136` together 266 OK (2 skipped),
+  on SQLite.
+- Break tests: the new code was broken on purpose in 27 places (the column names, the time after a day, blank and spaces, the order of the
+  row's day and the file's day, the count, the audit line, the result card and the help text). 23 were caught at once. 4 got past the first
+  tests: 3 were real gaps (a time with seconds, a count that equalled the row count in my test data, and the help sentence) and now have
+  tests that catch them; 1 changes nothing (a cell that is not text is read as blank either way).
+- The whole suite, run once on the final code (main at 0.136 plus this version). SQLite: 123 modules, 3,119 tests, all passed. PostgreSQL 16:
+  123 modules, 3,119 tests, all passed except `tests.test_v14`, which fails by design on a server built without ICU (28 tests, 1 failure).
+  Only this change note was edited after the run.
+- Not checked: the changed import form and result card have not been looked at in a real browser. GitHub Actions has never started a job
+  (billing lock), so CI has not run on this. The start-day column was only tried with made-up lists, not a real NHIA file.
