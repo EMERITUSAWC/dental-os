@@ -39,4 +39,4 @@ death from bleeding by more than half. On 5 October 2025 WHO, FIGO and ICM made 
 - No drug doses or stock: the oxytocic and tranexamic acid given are recorded on the prescription as before.
 - After a caesarean the same readings work, but this version does not separate the two in the report.
 
-Tests: `tests/test_v143.py` (10).
+Tests: `tests/test_v143.py` (10). All 53 deliberate breaks of the new code are caught (eleven only after tests were added, among them the abnormal mark kept, a final loss equal to the largest reading, struck records left out of the board and the report, a birth measured only by eye, and the counts of complete bundles and open records).
