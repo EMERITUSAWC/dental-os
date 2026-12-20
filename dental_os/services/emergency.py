@@ -11,7 +11,11 @@ The board shows who is waiting (sickest first, then the longest wait) and who ha
 Manchester Triage target for their level. The report gives, for a range of days, arrivals by level and mode, the wait to see a clinician, how
 many were seen within the target, the length of stay, the four hour figure, and how many left without being seen or were admitted.
 The decision to admit does not admit anyone: the stay is still started with Admit on the visit (services/visits.py).
-Audit entries say what happened and never carry the words typed into the complaint."""
+Audit entries say what happened and never carry the words typed into the complaint.
+
+Version 0.107 adds, on top of that: a clinic's own waiting targets by triage level (the Manchester ones until the clinic sets its own), the time of a
+senior review and of the request for a bed (recorded once each), and a coded reason for a stay of more than four hours. The board and the report use
+the clinic's targets and show the new times; the report counts the stays over four hours, how many have a reason, and two more medians."""
 import math
 import statistics
 
@@ -26,6 +30,9 @@ DECISIONS = {"home": "Go home", "admit": "Admit", "refer": "Refer on", "transfer
 # The longest a person at each triage level should wait to see a clinician, in minutes (Manchester Triage System).
 TARGET_MINUTES = {1: 0, 2: 10, 3: 60, 4: 120, 5: 240}
 FOUR_HOURS = 240
+MAX_TARGET = 1440                       # a clinic may set a target of up to a day
+BREACH_REASONS = {"waiting_bed": "Waiting for a bed", "waiting_specialist": "Waiting for a specialist review", "waiting_results": "Waiting for test results",
+                  "busy": "The department was very busy", "patient_delay": "Delay caused by the person or their family", "other": "Another reason"}
 MAX_DAYS = 366
 TIME_HELP = "Give the time as 2026-12-31 14:30."
 
@@ -75,6 +82,64 @@ def _ensure(db, row):
         return ep
     db.execute("INSERT INTO ed_episodes(clinic_id, patient_id, visit_id) VALUES (?,?,?)", (row["clinic_id"], row["patient_id"], row["id"]))
     return get(db, row["clinic_id"], row["id"])
+
+
+def targets(db, cid):
+    """The clinic's target for waiting to be seen at each triage level, in minutes: its own where it has set one, the Manchester one otherwise."""
+    out = dict(TARGET_MINUTES)
+    for r in db.execute("SELECT level, minutes FROM ed_targets WHERE clinic_id = ?", (cid,)).fetchall():
+        out[r["level"]] = r["minutes"]
+    return out
+
+
+def _target(value):
+    """One target typed or sent: a whole number of minutes from 0 to 1440."""
+    if isinstance(value, str):
+        value = value.strip()
+        if value == "":
+            raise EmergencyError("Give a target in minutes for every triage level.")
+        value = int(value) if value.isascii() and value.isdigit() and len(value) < 6 else None
+    if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= MAX_TARGET:
+        raise EmergencyError("A target is a whole number of minutes, from 0 to 1440.")
+    return value
+
+
+def set_targets(db, clinic, user, values):
+    """Keep the clinic's own targets. Every level needs one, and a less urgent level cannot have a shorter target than a more urgent one."""
+    cid = clinic["id"]
+    values = values if isinstance(values, dict) else {}
+    chosen = {}
+    for level in sorted(TARGET_MINUTES):
+        if values.get(level) is None and level not in values:
+            raise EmergencyError("Give a target in minutes for every triage level.")
+        chosen[level] = _target(values[level])
+    ordered = [chosen[level] for level in sorted(chosen)]
+    if any(later < earlier for earlier, later in zip(ordered, ordered[1:])):
+        raise EmergencyError("A less urgent level cannot have a shorter target than a more urgent one.")
+    for level, minutes in chosen.items():
+        db.execute("""INSERT INTO ed_targets(clinic_id, level, minutes) VALUES (?,?,?)
+                      ON CONFLICT(clinic_id, level) DO UPDATE SET minutes = excluded.minutes, updated_at = datetime('now')""", (cid, level, minutes))
+    audit.log(db, cid, user["id"], "ed.targets", "clinic", cid, ",".join(str(m) for m in ordered))
+
+
+def reset_targets(db, clinic, user):
+    """Go back to the Manchester targets."""
+    cid = clinic["id"]
+    db.execute("DELETE FROM ed_targets WHERE clinic_id = ?", (cid,))
+    audit.log(db, cid, user["id"], "ed.targets_reset", "clinic", cid, "Manchester targets")
+
+
+def milestones(db, cid, vid):
+    """The senior review, bed request and long-stay reason of one emergency visit, or None when none was recorded."""
+    return db.execute("SELECT * FROM ed_milestones WHERE visit_id = ? AND clinic_id = ?", (vid, cid)).fetchone() if isinstance(vid, int) else None
+
+
+def _ensure_milestones(db, row):
+    m = milestones(db, row["clinic_id"], row["id"])
+    if m:
+        return m
+    db.execute("INSERT INTO ed_milestones(clinic_id, visit_id) VALUES (?,?)", (row["clinic_id"], row["id"]))
+    return milestones(db, row["clinic_id"], row["id"])
 
 
 def _when(at, now, floor, too_early):
@@ -152,17 +217,76 @@ def decide(db, clinic, user, vid, decision, at=None, now=None):
         raise EmergencyError("Record that a clinician has seen the person first.")
     if not isinstance(decision, str) or decision not in DECISIONS:
         raise EmergencyError("Pick the decision from the list.")
+    m = milestones(db, cid, vid)
+    if decision != "admit" and ep["decision"] == "admit" and m and m["bed_requested_at"]:
+        raise EmergencyError("A bed has been requested, so the decision cannot change from admit.")
     when = _when(at, now, ep["seen_at"], "The decision cannot come before the person was seen.")
     db.execute("UPDATE ed_episodes SET decision = ?, decision_at = ?, updated_at = datetime('now') WHERE id = ? AND clinic_id = ?",
                (decision, to_str(when), ep["id"], cid))
     audit.log(db, cid, user["id"], "ed.decide", "visit", vid, decision)
 
 
+def senior_review(db, clinic, user, vid, provider_id, at=None, now=None):
+    """A senior clinician reviews the person. Only after the person was seen, not before that time, and recorded once: the first is kept."""
+    cid, now = clinic["id"], _now(clinic, now)
+    row = _here(db, clinic, vid)
+    ep = get(db, cid, vid)
+    if not ep or not ep["seen_at"]:
+        raise EmergencyError("Record that a clinician has seen the person first.")
+    m = milestones(db, cid, vid)
+    if m and m["senior_review_at"]:
+        raise EmergencyError("A senior review has already been recorded for this person.")
+    provider_id = _provider(db, cid, provider_id)
+    if not provider_id:
+        raise EmergencyError("Say which clinician gave the review.")
+    when = _when(at, now, ep["seen_at"], "The review cannot come before the person was seen.")
+    m = _ensure_milestones(db, row)
+    db.execute("""UPDATE ed_milestones SET senior_review_at = ?, senior_review_provider_id = ?, senior_review_recorded_by = ?, updated_at = datetime('now')
+                  WHERE id = ? AND clinic_id = ?""", (to_str(when), provider_id, user["id"], m["id"], cid))
+    audit.log(db, cid, user["id"], "ed.senior", "visit", vid, "senior review")
+
+
+def request_bed(db, clinic, user, vid, at=None, now=None):
+    """A bed is requested for a person the decision is to admit. Not before the decision, and recorded once: the first is kept."""
+    cid, now = clinic["id"], _now(clinic, now)
+    row = _here(db, clinic, vid)
+    ep = get(db, cid, vid)
+    if not ep or ep["decision"] != "admit":
+        raise EmergencyError("A bed can only be requested after the decision is to admit.")
+    m = milestones(db, cid, vid)
+    if m and m["bed_requested_at"]:
+        raise EmergencyError("A bed has already been requested for this person.")
+    when = _when(at, now, ep["decision_at"], "The request cannot come before the decision to admit.")
+    m = _ensure_milestones(db, row)
+    db.execute("UPDATE ed_milestones SET bed_requested_at = ?, bed_requested_by = ?, updated_at = datetime('now') WHERE id = ? AND clinic_id = ?",
+               (to_str(when), user["id"], m["id"], cid))
+    audit.log(db, cid, user["id"], "ed.bed", "visit", vid, "bed requested")
+
+
+def record_breach(db, clinic, user, vid, reason_code, now=None):
+    """The reason a finished emergency stay lasted more than four hours. It can be changed, and every change is logged with its code."""
+    cid, now = clinic["id"], _now(clinic, now)
+    row = V.get(db, cid, vid)
+    if not row:
+        raise EmergencyError("That visit was not found.")
+    if row["visit_type"] != "emergency" or row["status"] != "finished" or not row["arrived_at"] or not row["ended_at"]:
+        raise EmergencyError("Only a finished emergency visit can be given a reason.")
+    if _minutes(parse_dt(row["arrived_at"]), parse_dt(row["ended_at"])) <= FOUR_HOURS:
+        raise EmergencyError("The stay was four hours or less, so no reason is needed.")
+    if not isinstance(reason_code, str) or reason_code not in BREACH_REASONS:
+        raise EmergencyError("Pick the reason from the list.")
+    m = _ensure_milestones(db, row)
+    db.execute("""UPDATE ed_milestones SET breach_reason = ?, breach_recorded_by = ?, breach_recorded_at = ?, updated_at = datetime('now')
+                  WHERE id = ? AND clinic_id = ?""", (reason_code, user["id"], to_str(now), m["id"], cid))
+    audit.log(db, cid, user["id"], "ed.breach", "visit", vid, reason_code)
+
+
 _BOARD = """SELECT v.id, v.patient_id, v.status, v.visit_type, v.reason, v.triage_level, v.arrived_at, p.first_name, p.last_name,
                    COALESCE(e.arrival_mode, 'unknown') AS arrival_mode, e.seen_at, COALESCE(e.decision, '') AS decision, e.decision_at,
-                   sp.name AS seen_by, b.label AS bed, w.name AS ward
+                   sp.name AS seen_by, b.label AS bed, w.name AS ward, m.senior_review_at, m.bed_requested_at
             FROM visits v JOIN patients p ON p.id = v.patient_id AND p.clinic_id = v.clinic_id
             LEFT JOIN ed_episodes e ON e.visit_id = v.id AND e.clinic_id = v.clinic_id
+            LEFT JOIN ed_milestones m ON m.visit_id = v.id AND m.clinic_id = v.clinic_id
             LEFT JOIN providers sp ON sp.id = e.seen_by_provider_id
             LEFT JOIN bed_stays bs ON bs.visit_id = v.id AND bs.clinic_id = v.clinic_id AND bs.ended_at IS NULL
             LEFT JOIN beds b ON b.id = bs.bed_id LEFT JOIN wards w ON w.id = b.ward_id
@@ -178,11 +302,13 @@ def board(db, clinic, now=None):
     """Who is in the emergency department now. Those waiting to be seen come first (sickest, then longest wait), then those already seen."""
     cid, now = clinic["id"], _now(clinic, now)
     waiting, seen = [], []
+    goal = targets(db, cid)
     for r in db.execute(_BOARD, (cid,)).fetchall():
         r = dict(r)
         arrived = parse_dt(r["arrived_at"])
         r["waiting_min"] = max(0, _minutes(arrived, now))
-        r["target_min"] = TARGET_MINUTES[r["triage_level"]]
+        r["over_4h"] = r["waiting_min"] > FOUR_HOURS
+        r["target_min"] = goal[r["triage_level"]]
         if r["seen_at"]:
             r["seen_min"] = max(0, _minutes(arrived, parse_dt(r["seen_at"])))
             r["over_target"] = False
@@ -192,7 +318,7 @@ def board(db, clinic, now=None):
             r["over_target"] = r["waiting_min"] > r["target_min"]
             waiting.append(r)
     return {"waiting": waiting, "seen": seen, "total": len(waiting) + len(seen), "waiting_count": len(waiting), "seen_count": len(seen),
-            "over_count": sum(1 for r in waiting if r["over_target"])}
+            "over_count": sum(1 for r in waiting if r["over_target"]), "over_4h_count": sum(1 for r in waiting + seen if r["over_4h"])}
 
 
 def _day(text):
@@ -229,14 +355,18 @@ def report(db, clinic, start, end):
     if (last - first).days + 1 > MAX_DAYS:
         raise EmergencyError("Pick a range of one year or less.")
     rows = db.execute("""SELECT v.id, v.triage_level, v.arrived_at, v.ended_at, v.status, v.disposition, COALESCE(e.arrival_mode, 'unknown') AS arrival_mode,
-                                e.seen_at,
+                                e.seen_at, e.decision_at, m.senior_review_at, m.bed_requested_at, COALESCE(m.breach_reason, '') AS breach_reason,
                                 COALESCE((SELECT c.from_level FROM ed_triage_changes c WHERE c.visit_id = v.id ORDER BY c.id LIMIT 1), v.triage_level) AS first_level
                          FROM visits v LEFT JOIN ed_episodes e ON e.visit_id = v.id AND e.clinic_id = v.clinic_id
+                         LEFT JOIN ed_milestones m ON m.visit_id = v.id AND m.clinic_id = v.clinic_id
                          WHERE v.clinic_id = ? AND v.visit_type = 'emergency' AND v.arrived_at IS NOT NULL
                            AND substr(v.arrived_at, 1, 10) BETWEEN ? AND ?""", (cid, start, end)).fetchall()
     by_level = {level: 0 for level in V.TRIAGE}
     by_mode = {mode: 0 for mode in ARRIVAL_WORDS}
     waits, in_target, stays, within_4h, left_unseen, admitted = [], 0, [], 0, 0, 0
+    goal = targets(db, cid)
+    senior, beds, breaches = [], [], {k: 0 for k in BREACH_REASONS}
+    breached = explained = 0
     for r in rows:
         by_level[r["first_level"]] += 1
         by_mode[r["arrival_mode"]] += 1
@@ -244,30 +374,49 @@ def report(db, clinic, start, end):
         if r["seen_at"]:
             wait = max(0, _minutes(arrived, parse_dt(r["seen_at"])))
             waits.append(wait)
-            in_target += wait <= TARGET_MINUTES[r["first_level"]]
+            in_target += wait <= goal[r["first_level"]]
+        if r["senior_review_at"]:
+            senior.append(max(0, _minutes(arrived, parse_dt(r["senior_review_at"]))))
+        if r["bed_requested_at"] and r["decision_at"]:
+            beds.append(max(0, _minutes(parse_dt(r["decision_at"]), parse_dt(r["bed_requested_at"]))))
         if r["status"] == "finished":
             stay = _minutes(arrived, parse_dt(r["ended_at"]))
             stays.append(stay)
             within_4h += stay <= FOUR_HOURS
+            if stay > FOUR_HOURS:
+                breached += 1
+                if r["breach_reason"] in breaches:
+                    explained += 1
+                    breaches[r["breach_reason"]] += 1
             left_unseen += r["disposition"] == "left_without_being_seen"
             admitted += r["disposition"] == "admitted"
     arrivals, finished = len(rows), len(stays)
     return {"start": start, "end": end, "arrivals": arrivals, "by_level": by_level, "by_mode": by_mode,
             "seen": len(waits), "door_to_seen_median": _median(waits), "door_to_seen_p90": _nearest_rank(waits, 0.9), "seen_in_target_pct": _pct(in_target, len(waits)),
             "finished": finished, "stay_median": _median(stays), "within_4h_pct": _pct(within_4h, finished),
-            "left_unseen": left_unseen, "left_unseen_pct": _pct(left_unseen, arrivals), "admitted": admitted, "admitted_pct": _pct(admitted, finished)}
+            "left_unseen": left_unseen, "left_unseen_pct": _pct(left_unseen, arrivals), "admitted": admitted, "admitted_pct": _pct(admitted, finished),
+            "targets": goal, "breaches": breached, "breaches_explained": explained, "breaches_unexplained": breached - explained, "breach_reasons": breaches,
+            "senior_reviews": len(senior), "senior_review_median": _median(senior), "bed_requests": len(beds), "bed_request_median": _median(beds)}
 
 
 def for_patient(db, cid, pid, limit=100):
     """One person's emergency visits, newest first, with how they arrived, who saw them, the decision, and how many times the level changed."""
     rows = db.execute("""SELECT v.id, v.status, v.reason, v.triage_level, v.arrived_at, v.ended_at, v.disposition, COALESCE(e.arrival_mode, 'unknown') AS arrival_mode,
                                 e.seen_at, COALESCE(e.decision, '') AS decision, e.decision_at, sp.name AS seen_by,
+                                m.senior_review_at, m.bed_requested_at, COALESCE(m.breach_reason, '') AS breach_reason,
                                 (SELECT COUNT(*) FROM ed_triage_changes c WHERE c.visit_id = v.id) AS changes
                          FROM visits v LEFT JOIN ed_episodes e ON e.visit_id = v.id AND e.clinic_id = v.clinic_id
+                         LEFT JOIN ed_milestones m ON m.visit_id = v.id AND m.clinic_id = v.clinic_id
                          LEFT JOIN providers sp ON sp.id = e.seen_by_provider_id
                          WHERE v.clinic_id = ? AND v.patient_id = ? AND v.visit_type = 'emergency' AND v.arrived_at IS NOT NULL
                          ORDER BY v.arrived_at DESC, v.id DESC LIMIT ?""", (cid, pid, limit)).fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        r = dict(r)
+        r["stay_min"] = _minutes(parse_dt(r["arrived_at"]), parse_dt(r["ended_at"])) if r["status"] == "finished" and r["ended_at"] else None
+        r["over_4h"] = r["stay_min"] is not None and r["stay_min"] > FOUR_HOURS
+        out.append(r)
+    return out
 
 
 def changes(db, cid, vid):

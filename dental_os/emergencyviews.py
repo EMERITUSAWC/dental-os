@@ -3,7 +3,7 @@ registered, and the report of waiting times. Clinical staff only (not front desk
 existing visit buttons, which are shown on the board."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from .auth import clinical_required
+from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
 from .services import emergency as E, patients as P, visits as VS
@@ -55,7 +55,7 @@ def _back(default):
 
 def _words():
     return {"triage": VS.TRIAGE, "modes": E.ARRIVAL_MODES, "mode_words": E.ARRIVAL_WORDS, "reasons": E.RETRIAGE_REASONS, "decisions": E.DECISIONS,
-            "allowed": VS.ALLOWED, "dispositions": VS.DISPOSITIONS}
+            "allowed": VS.ALLOWED, "dispositions": VS.DISPOSITIONS, "breach_words": E.BREACH_REASONS}
 
 
 @bp.get("/ed")
@@ -74,7 +74,8 @@ def report():
         data = E.report(get_db(), g.clinic, start, end)
     except E.EmergencyError as exc:
         flash(str(exc), "error")
-    return render_template("ed_report.html", r=data, start=start, end=end, triage=VS.TRIAGE, mode_words=E.ARRIVAL_WORDS, targets=E.TARGET_MINUTES)
+    return render_template("ed_report.html", r=data, start=start, end=end, triage=VS.TRIAGE, mode_words=E.ARRIVAL_WORDS,
+                           targets=data["targets"] if data else E.targets(get_db(), g.clinic["id"]), breach_words=E.BREACH_REASONS)
 
 
 @bp.get("/ed/patient/<int:pid>")
@@ -121,3 +122,49 @@ def decide(vid):
     f = request.form
     return _do(lambda: E.decide(get_db(), g.clinic, g.user, vid, f.get("decision"), (f.get("at") or "").strip() or None),
                "The decision is recorded.", _back(url_for("emergency.board")))
+
+
+@bp.post("/ed/<int:vid>/senior")
+@clinical_required
+def senior(vid):
+    _visit(vid)
+    f = request.form
+    return _do(lambda: E.senior_review(get_db(), g.clinic, g.user, vid, _whole(f.get("provider_id")), (f.get("at") or "").strip() or None),
+               "The senior review is recorded.", _back(url_for("emergency.board")))
+
+
+@bp.post("/ed/<int:vid>/bed")
+@clinical_required
+def bed(vid):
+    _visit(vid)
+    f = request.form
+    return _do(lambda: E.request_bed(get_db(), g.clinic, g.user, vid, (f.get("at") or "").strip() or None),
+               "The bed request is recorded.", _back(url_for("emergency.board")))
+
+
+@bp.post("/ed/<int:vid>/breach")
+@clinical_required
+def breach(vid):
+    row = _visit(vid)
+    return _do(lambda: E.record_breach(get_db(), g.clinic, g.user, vid, request.form.get("reason_code")),
+               "The reason is recorded.", _back(url_for("emergency.patient", pid=row["patient_id"])))
+
+
+@bp.get("/ed/targets")
+@manager_required
+def targets():
+    return render_template("ed_targets.html", t=E.targets(get_db(), g.clinic["id"]), manchester=E.TARGET_MINUTES, triage=VS.TRIAGE)
+
+
+@bp.post("/ed/targets")
+@manager_required
+def save_targets():
+    f = request.form
+    return _do(lambda: E.set_targets(get_db(), g.clinic, g.user, {level: f.get(f"t{level}") for level in E.TARGET_MINUTES}),
+               "The targets are saved.", url_for("emergency.targets"))
+
+
+@bp.post("/ed/targets/reset")
+@manager_required
+def reset_targets():
+    return _do(lambda: E.reset_targets(get_db(), g.clinic, g.user), "The targets are back to the Manchester ones.", url_for("emergency.targets"))

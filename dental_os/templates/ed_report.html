@@ -2,7 +2,7 @@
 {% block title %}{{ _("Waiting time report") }}{% endblock %}
 {% block body %}
 <h1>{{ _("Waiting time report") }}</h1>
-<p class="muted small">{{ _("Every emergency arrival from the first day to the last day, both included. The level counted is the one the person arrived with. The target is the Manchester target for waiting to be seen.") }}</p>
+<p class="muted small">{{ _("Every emergency arrival from the first day to the last day, both included. The level counted is the one the person arrived with. The target is the clinic's own target for waiting to be seen, or the Manchester target where none is set.") }}</p>
 <form method="get" action="{{ url_for('emergency.report') }}" class="row inline-form">
   <label>{{ _("From") }} <input type="date" name="start" value="{{ start }}"></label>
   <label>{{ _("To") }} <input type="date" name="end" value="{{ end }}"></label>
@@ -28,6 +28,18 @@
     <tr><td>{{ _("Left within four hours") }}</td><td>{{ num(r.within_4h_pct, '%') }}</td></tr>
     <tr><td>{{ _("Left without being seen") }}</td><td>{{ r.left_unseen }} ({{ num(r.left_unseen_pct, '%') }})</td></tr>
     <tr><td>{{ _("Admitted") }}</td><td>{{ r.admitted }} ({{ num(r.admitted_pct, '%') }})</td></tr></table>
+</section>
+<section class="card"><h2>{{ _("Stays of more than four hours") }}</h2>
+  <table><tr><td>{{ _("Stays of more than four hours") }}</td><td>{{ r.breaches }}</td></tr>
+    <tr><td>{{ _("With a reason") }}</td><td>{{ r.breaches_explained }}</td></tr>
+    <tr><td>{{ _("Without a reason") }}</td><td>{{ r.breaches_unexplained }}</td></tr>
+    {% for k, n in r.breach_reasons.items() %}{% if n %}<tr><td>{{ _(breach_words[k]) }}</td><td>{{ n }}</td></tr>{% endif %}{% endfor %}</table>
+</section>
+<section class="card"><h2>{{ _("Senior review and beds") }}</h2>
+  <table><tr><td>{{ _("Senior reviews recorded") }}</td><td>{{ r.senior_reviews }}</td></tr>
+    <tr><td>{{ _("Median time to a senior review (min)") }}</td><td>{{ num(r.senior_review_median) }}</td></tr>
+    <tr><td>{{ _("Bed requests recorded") }}</td><td>{{ r.bed_requests }}</td></tr>
+    <tr><td>{{ _("Median time from the decision to admit to the bed request (min)") }}</td><td>{{ num(r.bed_request_median) }}</td></tr></table>
 </section>
 {% endif %}
 {% endblock %}

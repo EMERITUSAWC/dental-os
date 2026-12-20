@@ -13,6 +13,15 @@
 <form method="post" action="{{ url_for('emergency.decide', vid=v.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
   <select name="decision" aria-label="{{ _('Decision for visit %(n)s', n=v.id) }}">{% for k, label in decisions.items() %}<option value="{{ k }}"{% if k == v.decision %} selected{% endif %}>{{ _(label) }}</option>{% endfor %}</select>
   <button type="submit">{{ _("Record decision") }}</button></form>
+{% if not v.senior_review_at %}
+<form method="post" action="{{ url_for('emergency.senior', vid=v.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <select name="provider_id" aria-label="{{ _('Senior reviewer for visit %(n)s', n=v.id) }}"><option value="">{{ _("Senior clinician") }}</option>{% for pr in providers %}<option value="{{ pr.id }}">{{ pr.name }}</option>{% endfor %}</select>
+  <button type="submit">{{ _("Record senior review") }}</button></form>
+{% endif %}
+{% if v.decision == 'admit' and not v.bed_requested_at %}
+<form method="post" action="{{ url_for('emergency.bed', vid=v.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
+  <button type="submit">{{ _("Request a bed") }}</button></form>
+{% endif %}
 {% endif %}
 {{ visit_actions(v, back, allowed, dispositions) }}
 {% endmacro %}
