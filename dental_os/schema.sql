@@ -5688,3 +5688,10 @@ CREATE TABLE IF NOT EXISTS outbreak_rules (
   cases INTEGER NOT NULL CHECK (cases BETWEEN 2 AND 50),
   days INTEGER NOT NULL CHECK (days BETWEEN 1 AND 90)
 );
+
+-- 0.201: how many minutes a critical lab result may stay open before it is passed on (set by the clinic; none built in).
+CREATE TABLE IF NOT EXISTS lab_critical_settings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
+  minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 1440)
+);

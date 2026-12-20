@@ -3,9 +3,11 @@
 {% block title %}{{ _("Lab tests") }}{% endblock %}
 {% block body %}
 <h1>{{ _("Lab tests") }}</h1>
+<p class="small"><a href="{{ url_for('labtests.critical') }}">{{ _("Critical results: time to pass on") }}</a></p>
 <p class="muted small">{{ _("Tests the clinic runs itself. Taking the specimen puts the price on the person's account. A number outside the limits is flagged low or high. A different person must check each result before it is final.") }}</p>
 {% if alerts %}<section class="card"><h2>{{ _("Critical results not yet passed on") }} ({{ alerts|length }})</h2>
-  {% for a in alerts %}<div class="row"><p><span class="pill bad">{{ _("Critical") }}</span> <a href="{{ url_for('labtests.patient', pid=a.patient_id) }}">{{ a.first_name }} {{ a.last_name }}</a>: {{ a.test_name }} <strong>{{ a.value }}</strong> {{ a.result_unit or '' }} <span class="muted small">{{ a.raised_at }}</span></p>
+  {% for a in alerts %}<div class="row"><p><span class="pill bad">{{ _("Critical") }}</span> <a href="{{ url_for('labtests.patient', pid=a.patient_id) }}">{{ a.first_name }} {{ a.last_name }}</a>: {{ a.test_name }} <strong>{{ a.value }}</strong> {{ a.result_unit or '' }} <span class="muted small">{{ a.raised_at }}</span>
+    {% if a.overdue %}<span class="pill bad">{{ _("Open %(n)s minutes, past the clinic's time", n=a.minutes_open) }}</span>{% endif %}</p>
     <form method="post" action="{{ url_for('labtests.told', aid=a.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input name="told" maxlength="200" required placeholder="{{ _('Who was told, and how') }}" aria-label="{{ _('Who was told, and how') }}"> <button class="primary" type="submit">{{ _("Record and close") }}</button></form></div>{% endfor %}
 </section>{% endif %}
 <section class="card"><h2>{{ _("Waiting for action") }}</h2>

@@ -4,7 +4,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import labpanels as LP, labtests as LT, problems as PR
+from .services import labcritical as LC, labpanels as LP, labtests as LT, problems as PR
 
 bp = Blueprint("labtests", __name__)
 
@@ -52,7 +52,7 @@ def _back(row):
 def worklist():
     db = get_db()
     return render_template("labtests.html", rows=LT.worklist(db, g.clinic), words=LT.STATUS_WORDS, priorities=LT.PRIORITIES, flags=LT.FLAGS,
-                           alerts=LP.alerts(db, g.clinic["id"]))
+                           alerts=LC.open_list(db, g.clinic))
 
 
 @bp.get("/labtests/patient/<int:pid>")
@@ -206,3 +206,35 @@ def report(pid):
     from datetime import date
     return render_template("lab_report_print.html", p=p, r=data, flags=LT.FLAGS, specimens=LT.SPECIMENS,
                            age=LT._age(p["dob"], date.fromisoformat(data["printed_on"])))
+
+
+# 0.201: critical results passed on in time
+@bp.get("/labtests/critical")
+@clinical_required
+def critical():
+    from .services.timeutil import now_local
+    db = get_db()
+    today = now_local(g.clinic["timezone"]).date()
+    start = (request.args.get("start") or today.replace(day=1).isoformat()).strip()
+    end = (request.args.get("end") or today.isoformat()).strip()
+    try:
+        rep = LC.report(db, g.clinic, start, end)
+    except LC.CriticalError as exc:
+        flash(str(exc), "error")
+        rep = None
+    return render_template("labtests_critical.html", rows=LC.open_list(db, g.clinic), rep=rep, start=start, end=end,
+                           limit=LC.minutes(db, g.clinic["id"]))
+
+
+@bp.post("/labtests/critical/minutes")
+@clinical_required
+def critical_minutes():
+    db = get_db()
+    try:
+        LC.set_minutes(db, g.clinic, g.user, request.form.get("minutes", ""))
+        db.commit()
+        flash("The time is saved.", "ok")
+    except LC.CriticalError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("labtests.critical"))
