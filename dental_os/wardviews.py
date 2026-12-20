@@ -278,3 +278,19 @@ def staffing_targets(wid):
     f = request.form
     return _do(lambda: WS.set_targets(get_db(), g.clinic, g.user, wid, f.get("max_patients", ""), f.get("min_registered", "")),
                "The targets are saved.", url_for("wards.staffing"))
+
+
+# 0.203: bed occupancy and length of stay
+@bp.get("/wards/occupancy")
+@clinical_required
+def occupancy():
+    from .services import bedstats as BS
+    today = now_local(g.clinic["timezone"]).date()
+    start = (request.args.get("start") or today.replace(day=1).isoformat()).strip()
+    end = (request.args.get("end") or today.isoformat()).strip()
+    r = None
+    try:
+        r = BS.report(get_db(), g.clinic, start, end)
+    except BS.StatsError as exc:
+        flash(str(exc), "error")
+    return render_template("ward_occupancy.html", r=r, start=start, end=end, kinds=W.KINDS)

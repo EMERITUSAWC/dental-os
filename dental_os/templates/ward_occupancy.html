@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Bed occupancy") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Bed occupancy") }}</h1>
+<p class="small"><a href="{{ url_for('wards.board') }}">{{ _("Wards and beds") }}</a></p>
+<p class="muted small">{{ _("A bed is occupied on a day when somebody is in it at midnight at the end of that day, as NHS England counts overnight beds. Today is not counted until its midnight has passed. Beds and wards taken out of use count as out of use on every past day.") }}</p>
+<form method="get" class="row inline-form"><label for="start">{{ _("From") }}</label><input id="start" name="start" value="{{ start }}" style="width:120px">
+  <label for="end">{{ _("To") }}</label><input id="end" name="end" value="{{ end }}" style="width:120px"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}
+<section class="card"><h2>{{ _("Beds") }}</h2>
+  {% if r.days %}<p class="small">{{ _("%(n)s days counted, to %(d)s.", n=r.days, d=r.counted_to) }}</p>{% else %}<p class="muted">{{ _("No day in this range has ended yet.") }}</p>{% endif %}
+  {% if r.wards %}<div class="tbl-wrap"><table>
+    <tr><th>{{ _("Ward") }}</th><th>{{ _("Kind") }}</th><th>{{ _("Available bed days") }}</th><th>{{ _("Occupied bed days") }}</th><th>{{ _("Occupancy") }}</th><th>{{ _("Average beds available") }}</th><th>{{ _("Average beds occupied") }}</th><th>{{ _("Bed stays begun") }}</th></tr>
+    {% for w in r.wards %}<tr><td>{{ w.name }}</td><td>{{ _(kinds[w.kind]) }}</td><td>{{ w.available }}</td><td>{{ w.occupied }}</td>
+      <td>{% if w.share is not none %}{{ w.share }}%{% endif %}</td><td>{% if w.avg_available is not none %}{{ w.avg_available }}{% endif %}</td><td>{% if w.avg_occupied is not none %}{{ w.avg_occupied }}{% endif %}</td><td>{{ w.started }}</td></tr>{% endfor %}
+    <tr><th>{{ _("All wards") }}</th><th></th><th>{{ r.total.available }}</th><th>{{ r.total.occupied }}</th><th>{% if r.total.share is not none %}{{ r.total.share }}%{% endif %}</th><th></th><th></th><th>{{ r.total.started }}</th></tr>
+  </table></div>{% else %}<p class="muted">{{ _("No beds to count.") }}</p>{% endif %}
+  {% if r.day_units %}<p class="small muted">{{ _("Day units are not counted at midnight:") }} {{ r.day_units | join(', ') }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Inpatient stays") }}</h2>
+  <p>{{ _("%(a)s stays began and %(d)s ended, %(x)s of them with a death.", a=r.admissions, d=r.discharges, x=r.deaths) }}</p>
+  {% if r.los_mean is not none %}<p>{{ _("Length of stay of the stays that ended: an average of %(m)s days, a median of %(md)s days.", m=r.los_mean, md=r.los_median) }}</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}
