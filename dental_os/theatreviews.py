@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
-from .services import patients as P, permissions, surgerylist as SL, prefcards as PC, theatre as T, theatreitems as TI, theatresessions as TS, theatreteam as TT, recovery as RC, whochecklist as WC, surgeryurgency as SU, makeroom as MR
+from .services import patients as P, permissions, surgerylist as SL, prefcards as PC, theatre as T, theatreitems as TI, theatresessions as TS, theatreteam as TT, recovery as RC, whochecklist as WC, surgeryurgency as SU, makeroom as MR, ssi as SSI
 from .services.timeutil import now_local
 
 bp = Blueprint("theatre", __name__)
@@ -670,3 +670,66 @@ def urgent_targets():
             if "minutes_" + cat in f:
                 SU.set_target(get_db(), g.clinic, g.user, cat, f.get("minutes_" + cat))
     return _do(work, "The targets are saved.", url_for("theatre.urgent_board"))
+
+
+# 0.191: surgical site infection checks
+def _ssi_do(work, done, back):
+    db = get_db()
+    try:
+        work()
+        db.commit()
+        flash(done, "ok")
+    except SSI.WoundError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(back)
+
+
+def _ssi_words():
+    return {"ssi_types": SSI.TYPES, "ssi_how": SSI.HOW, "ssi_strike": SSI.STRIKE_REASONS}
+
+
+@bp.get("/theatre/ssi")
+@clinical_required
+def ssi_board():
+    db = get_db()
+    today = now_local(g.clinic["timezone"]).date()
+    start = (request.args.get("start") or today.replace(day=1).isoformat()).strip()
+    end = (request.args.get("end") or today.isoformat()).strip()
+    try:
+        rep = SSI.report(db, g.clinic, start, end)
+    except SSI.WoundError as exc:
+        flash(str(exc), "error")
+        rep = None
+    return render_template("theatre_ssi.html", b=SSI.board(db, g.clinic), rep=rep, start=start, end=end, **_ssi_words())
+
+
+@bp.post("/theatre/ssi/days")
+@clinical_required
+def ssi_days():
+    return _ssi_do(lambda: SSI.set_follow_days(get_db(), g.clinic, g.user, request.form.get("days", "")), "The follow-up time is saved.",
+                   url_for("theatre.ssi_board"))
+
+
+@bp.route("/theatre/case/<int:cid>/wound", methods=["GET", "POST"])
+@clinical_required
+def wound(cid):
+    case = _case(cid)
+    db = get_db()
+    if request.method == "POST":
+        f = request.form
+        return _ssi_do(lambda: SSI.check(db, g.clinic, g.user, cid, f.get("checked_on", ""), f.get("how"), f.get("ssi_type")),
+                       "The wound check is recorded.", url_for("theatre.wound", cid=cid))
+    p = P.get(db, g.clinic["id"], case["patient_id"])
+    return render_template("theatre_wound.html", case=case, p=p, rows=SSI.for_case(db, g.clinic["id"], cid),
+                           today=now_local(g.clinic["timezone"]).date().isoformat(), **_ssi_words())
+
+
+@bp.post("/theatre/ssi/check/<int:kid>/strike")
+@clinical_required
+def ssi_strike(kid):
+    row = SSI.get(get_db(), g.clinic["id"], kid)
+    if not row:
+        abort(404)
+    return _ssi_do(lambda: SSI.strike(get_db(), g.clinic, g.user, kid, request.form.get("reason")), "The check is struck out.",
+                   url_for("theatre.wound", cid=row["case_id"]))

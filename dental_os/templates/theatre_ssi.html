@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Wound checks after surgery") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Wound checks after surgery") }}</h1>
+<p class="small"><a href="{{ url_for('theatre.day') }}">{{ _("Theatre list") }}</a> | <a href="{{ url_for('infection.board') }}">{{ _("Isolation board") }}</a></p>
+<section class="card"><h2>{{ _("How long each case is followed") }}</h2>
+  <p class="small">{% if b.days %}{{ _("%(n)s days after the operation, the day of the operation being day 1.", n=b.days) }}{% else %}{{ _("Not set, so no check is shown as due.") }}{% endif %}</p>
+  <p class="muted small">{{ _("The US National Healthcare Safety Network follows a case for 30 or 90 days, depending on the kind of operation. Set the time your hospital uses.") }}</p>
+  {% if user.role == 'manager' %}<form method="post" action="{{ url_for('theatre.ssi_days') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input name="days" value="{{ b.days or '' }}" inputmode="numeric" aria-label="{{ _('Days') }}" style="width:80px"> <button type="submit">{{ _("Save") }}</button></form>{% endif %}
+</section>
+{% if b.days %}<section class="card"><h2>{{ _("Check due") }}</h2>
+{% if b.due %}<div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Operation") }}</th><th>{{ _("Day") }}</th></tr>
+  {% for r in b.due %}<tr><td><a href="{{ url_for('theatre.wound', cid=r.id) }}">{{ r.first_name }} {{ r.last_name }}</a></td><td>{{ r.procedure_name }}</td><td>{{ r.day }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("Every case in the window has a check.") }}</p>{% endif %}
+{% if b.infections %}<h2>{{ _("Infections found") }}</h2><div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Operation") }}</th><th>{{ _("Type") }}</th></tr>
+  {% for r in b.infections %}<tr><td><a href="{{ url_for('theatre.wound', cid=r.case_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td><td>{{ r.procedure_name }}</td><td><span class="pill bad">{{ _(ssi_types[r.ssi_type]) }}</span></td></tr>{% endfor %}</table></div>{% endif %}
+</section>{% endif %}
+<section class="card"><h2>{{ _("Infection rate") }}</h2>
+  <form method="get" class="row inline-form"><label for="start">{{ _("From") }}</label><input id="start" name="start" value="{{ start }}" style="width:120px">
+    <label for="end">{{ _("To") }}</label><input id="end" name="end" value="{{ end }}" style="width:120px"><button type="submit">{{ _("Show") }}</button></form>
+  {% if rep %}<p class="small">{{ _("%(c)s operations, %(k)s checked, %(i)s with an infection", c=rep.cases, k=rep.checked, i=rep.infections) }}{% if rep.rate is not none %}: <strong>{{ rep.rate }}%</strong>{% endif %}</p>
+  {% if rep.by_type %}<ul class="small">{% for k, n in rep.by_type.items() %}<li>{{ _(ssi_types[k]) }}: {{ n }}</li>{% endfor %}</ul>{% endif %}
+  <p class="muted small">{{ _("Operations are counted by the day of the operation. A case with more than one check counts once, by the worst type found.") }}</p>{% endif %}
+</section>
+{% endblock %}
