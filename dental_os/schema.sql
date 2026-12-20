@@ -4998,3 +4998,45 @@ CREATE TABLE IF NOT EXISTS ed_milestones (
   UNIQUE (visit_id, kind)
 );
 CREATE INDEX IF NOT EXISTS idx_ed_milestones_patient ON ed_milestones(clinic_id, patient_id);
+
+-- 0.166: repeat prescriptions, laid out like NHS England's electronic repeat dispensing. A written prescription is authorised as issue 1 of a
+-- repeat of 2 to 13 issues at a fixed interval, covering at most a year; each later issue is a new prescription made after the two questions
+-- are asked. One repeat per authorising prescription, one row per issue, and an issue's prescription belongs to one repeat only.
+CREATE TABLE IF NOT EXISTS repeat_series (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  prescription_id INTEGER NOT NULL REFERENCES prescriptions(id),
+  issues INTEGER NOT NULL CHECK (issues BETWEEN 2 AND 13),
+  interval_days INTEGER NOT NULL CHECK (interval_days BETWEEN 7 AND 91),
+  started_on TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','on_hold','finished','cancelled')),
+  hold_reason TEXT NOT NULL DEFAULT '',
+  authorised_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  ended_by INTEGER REFERENCES users(id),
+  ended_at TEXT,
+  end_reason TEXT NOT NULL DEFAULT '',
+  CHECK (issues * interval_days <= 366),
+  CHECK ((status = 'on_hold') = (hold_reason != '')),
+  CHECK (status != 'cancelled' OR end_reason != ''),
+  UNIQUE (clinic_id, prescription_id)
+);
+CREATE INDEX IF NOT EXISTS idx_repeat_series_patient ON repeat_series(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS repeat_issues (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  series_id INTEGER NOT NULL REFERENCES repeat_series(id),
+  issue_no INTEGER NOT NULL CHECK (issue_no >= 1),
+  due_on TEXT NOT NULL,
+  prescription_id INTEGER NOT NULL REFERENCES prescriptions(id),
+  still_taking INTEGER NOT NULL CHECK (still_taking = 1),
+  no_concerns INTEGER NOT NULL CHECK (no_concerns = 1),
+  early_reason TEXT NOT NULL DEFAULT '',
+  left_out INTEGER NOT NULL DEFAULT 0 CHECK (left_out >= 0),
+  issued_by INTEGER NOT NULL REFERENCES users(id),
+  issued_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (series_id, issue_no),
+  UNIQUE (prescription_id)
+);

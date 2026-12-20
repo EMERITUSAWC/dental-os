@@ -2,6 +2,7 @@
 {% block title %}{{ _("Pharmacy") }}{% endblock %}
 {% block body %}
 <h1>{{ _("Pharmacy") }}</h1>
+<p class="small"><a href="{{ url_for('repeats.due') }}">{{ _("Repeats due") }}</a></p>
 <p class="muted small">{{ _("Medicines prescribed in the last 30 days that have not been handed over. Dispensing takes the stock down and puts the price on the person's account. The quantity and price are copied, so a later price change does not alter it.") }}</p>
 <p class="muted small">{{ _("Each medicine is checked again against the person's allergies and medicines as they are now. A stop needs a dentist or a manager to write why it is right to go ahead.") }}</p>
 <section class="card"><h2>{{ _("Waiting to be dispensed") }}</h2>
