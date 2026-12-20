@@ -4,6 +4,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .services import bedcharges as BC, visits as V, wards as W
+from .services.timeutil import now_local
 
 bp = Blueprint("wards", __name__)
 
@@ -84,8 +85,14 @@ def release():
 @manager_required
 def setup():
     b = W.board(get_db(), g.clinic)
-    rates = {w["id"]: BC.rate(get_db(), g.clinic["id"], w["id"]) for w in b["wards"]}
-    return render_template("ward_setup.html", wards=b["wards"], kinds=W.KINDS, rates=rates)
+    db, cid = get_db(), g.clinic["id"]
+    rates = {w["id"]: BC.rate(db, cid, w["id"]) for w in b["wards"]}
+    today = now_local(g.clinic["timezone"]).date().isoformat()
+    today_rate = {w["id"]: BC.rate_on(db, cid, w["id"], today) for w in b["wards"]}
+    changes = {}
+    for r in BC.rate_changes(db, cid):
+        changes.setdefault(r["ward_id"], []).append(r)
+    return render_template("ward_setup.html", wards=b["wards"], kinds=W.KINDS, rates=rates, today=today, today_rate=today_rate, changes=changes)
 
 
 @bp.post("/wards/setup/ward")
@@ -139,6 +146,22 @@ def bed_active(bid):
 def ward_rate(wid):
     _ward(wid)
     return _do(lambda: BC.set_rate(get_db(), g.clinic, g.user["id"], wid, request.form.get("daily_rate")), "Daily rate saved.", url_for("wards.setup"))
+
+
+@bp.post("/wards/<int:wid>/rates")
+@manager_required
+def add_rate_change(wid):
+    _ward(wid)
+    f = request.form
+    return _do(lambda: BC.schedule_rate(get_db(), g.clinic, g.user["id"], wid, f.get("daily_rate"), f.get("effective_from")), "Rate change saved.", url_for("wards.setup"))
+
+
+@bp.post("/wards/rates/<int:rid>/remove")
+@manager_required
+def remove_rate_change(rid):
+    if not any(r["id"] == rid for r in BC.rate_changes(get_db(), g.clinic["id"])):
+        abort(404)
+    return _do(lambda: BC.remove_rate_change(get_db(), g.clinic, g.user["id"], rid), "Rate change removed.", url_for("wards.setup"))
 
 
 # ------------------------------------------------------------------------------------------------------------------- bed charges (0.82)
