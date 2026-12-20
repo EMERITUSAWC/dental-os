@@ -1,7 +1,7 @@
 # Pilot pack: running Dental OS in one real clinic
 
 This is for the first supervised pilot at one friendly clinic. It is a plan, not a promise of results. Dental OS has passed its
-own tests (1,101 passing on 20 December 2026) but has not yet run in a real clinic. The pilot exists to find out what breaks.
+own tests (1,243 passing, 9 skipped, on 20 December 2026, on the branch that holds the lab and pharmacy work) but has not yet run in a real clinic. The pilot exists to find out what breaks.
 
 ## 1. What the clinic is agreeing to
 
@@ -68,17 +68,45 @@ If any of these fail, the pilot did its job: it found the next thing to fix. Do 
 - The helper (suggested replies, who may not come) uses fixed pattern rules, not an outside AI service. It suggests and a person decides.
 - Procedure codes are Dental OS's own short codes, not licensed code sets.
 
-## 7. Before a second clinic
+## 7. Lab, pharmacy and results on the phone (only for a clinic with its own lab or dispensary)
+
+These parts are built on separate, unmerged branches (the newest is `feat/security-pass-2026-12-20`, which holds all of them). Install
+that branch for this pilot. None of it has run in a real lab or dispensary, and there is no live link to an analyser: results come
+in by typing them or by loading the analyser's CSV file, with a preview before anything is saved.
+
+Set-up (about 2 hours, with the lab lead):
+
+1. Laboratory, Tests: enter the clinic's real test list with units and normal ranges. Have the lab lead check every range.
+2. Laboratory, Reagents: enter the lots now in use with their expiry dates. Laboratory, Calibrations: record the last calibration.
+3. Laboratory, Quality control: enter each control's target and spread. Results are held until a control has passed that day.
+4. Pharmacy: enter the stock with batch and expiry. Mark controlled drugs.
+5. Print specimen labels and scan one with the clinic's own barcode reader before the first real tube.
+
+Run it side by side with the paper process for ten working days. Judge it on these, besides section 5:
+
+| Check | Pass when |
+|---|---|
+| Every result on paper matches the screen | All of them, or each difference explained |
+| A deliberately bad control stops results | The held result cannot be released until the control passes |
+| An expired reagent lot is refused | Results are held and the reason is shown |
+| A dispensed medicine takes the earliest-expiry batch | Stock counts match a physical count at day 10 |
+| A shared result opens on the patient's phone and a withdrawn one stops | Both checked on a real phone |
+
+The demo to show an owner (5 minutes): take a sample with a scanned label, load the analyser file and read the preview, fail a
+control to show results held, correct it, release, then open the patient's private link on a phone. Do not call it a certified lab system.
+
+## 8. Before a second clinic
 
 - Make this repository private. It is public today and holds the full source.
 - Get a lawyer's view on data protection and on the clinic agreement.
-- Get an independent security review (see `docs/SECURITY.md` for the evidence pack to hand over).
+- Get an independent security review (see `docs/SECURITY.md` for the evidence pack and `docs/SECURITY-REVIEW.md` for my own scan notes).
+- If the lab runs: a lab professional must confirm the quality-control rules and reference ranges, and the relevant Ghana health regulator's rules on lab results and controlled drugs must be checked by someone qualified.
 - Fix whatever the first clinic found.
 
-## 8. One-page pitch (for the first clinic owner)
+## 9. One-page pitch (for the first clinic owner)
 
 Dental OS is a dental practice system built for clinics in Ghana and West Africa that keeps working when the internet drops.
 It runs on a small computer in your clinic, so the diary, patient records, charts and billing carry on during an outage, and
 locked copies leave the building every night. It handles bookings, WhatsApp reminders (a person presses send), treatment plans,
-payments by cash, mobile money and card, insurance claims and daily figures for the manager. We would like to run it beside your
+payments by cash, mobile money and card, insurance claims and daily figures for the manager. If you run your own lab or dispensary, it also tracks specimens, quality control, reagent lots and stock by batch, and shows patients their released results on their phone. We would like to run it beside your
 current system for 30 days, free, and learn from your team what to fix before any other clinic sees it.
