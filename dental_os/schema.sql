@@ -4954,3 +4954,36 @@ CREATE TABLE IF NOT EXISTS delirium_screens (
 );
 CREATE INDEX IF NOT EXISTS idx_delirium_screens_patient ON delirium_screens(clinic_id, patient_id);
 CREATE INDEX IF NOT EXISTS idx_delirium_screens_visit ON delirium_screens(clinic_id, visit_id);
+CREATE TABLE IF NOT EXISTS food_intake (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  eaten_at TEXT NOT NULL,
+  meal TEXT CHECK (meal IN ('breakfast','mid_morning','lunch','afternoon','supper','evening','other')),
+  portion TEXT CHECK (portion IN ('none','quarter','half','three_quarters','all')),
+  supplement INTEGER NOT NULL CHECK (supplement IN (0,1)),
+  drink_ml INTEGER CHECK (drink_ml IS NULL OR drink_ml BETWEEN 1 AND 3000),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  struck_reason TEXT NOT NULL DEFAULT '' CHECK (struck_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  struck_at TEXT,
+  struck_by INTEGER REFERENCES users(id),
+  CHECK ((meal IS NULL) = (portion IS NULL)),
+  CHECK (meal IS NOT NULL OR drink_ml IS NOT NULL),
+  CHECK (supplement = 0 OR meal IS NOT NULL),
+  CHECK ((struck_reason = '') = (struck_at IS NULL) AND (struck_at IS NULL) = (struck_by IS NULL)),
+  CHECK (struck_at IS NULL OR struck_at >= eaten_at)
+);
+CREATE INDEX IF NOT EXISTS idx_food_intake_patient ON food_intake(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_food_intake_visit ON food_intake(clinic_id, visit_id);
+CREATE TABLE IF NOT EXISTS food_reviews (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  screen_id INTEGER NOT NULL UNIQUE REFERENCES nutrition_screens(id),
+  outcome TEXT NOT NULL CHECK (outcome IN ('adequate','inadequate')),
+  reviewed_at TEXT NOT NULL,
+  reviewed_by INTEGER NOT NULL REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_food_reviews_patient ON food_reviews(clinic_id, patient_id);

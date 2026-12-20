@@ -2,7 +2,7 @@
 {% block title %}{{ _("Nutrition screening") }}{% endblock %}
 {% block body %}
 <h1><a href="{{ url_for('views.patient_view', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a>: {{ _("nutrition screening") }}</h1>
-<p class="small"><a href="{{ url_for('nutrition.board') }}">{{ _("Nutrition screening") }}</a></p>
+<p class="small"><a href="{{ url_for('nutrition.board') }}">{{ _("Nutrition screening") }}</a> <a href="{{ url_for('food.visit', vid=v.id) }}">{{ _("Food and drink chart") }}</a></p>
 {% set open = v.status == 'in' and v.visit_type in stay_types %}
 <section class="card"><h2>{{ _("Screens") }}</h2>
 {% if screens %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("Body mass index") }}</th><th>{{ _("Weight loss") }}</th><th>{{ _("Risk") }}</th><th></th></tr>
