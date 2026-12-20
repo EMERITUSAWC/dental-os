@@ -3,7 +3,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import bedcharges as BC, dischargeplan as D, visits as V, wards as W
+from .services import bedcharges as BC, dischargeplan as D, visits as V, wards as W, wardstaff as WS
 from .services.timeutil import now_local
 
 bp = Blueprint("wards", __name__)
@@ -37,7 +37,7 @@ def _do(work, done, back):
         work()
         db.commit()
         flash(done, "ok")
-    except (W.WardError, D.PlanError) as exc:
+    except (W.WardError, D.PlanError, WS.StaffError) as exc:
         db.rollback()
         flash(str(exc), "error")
     return redirect(back)
@@ -229,3 +229,50 @@ def discharge_ready(vid):
     _visit(vid)
     return _do(lambda: D.mark_ready(get_db(), g.clinic, g.user, vid, (request.form.get("at") or "").strip() or None),
                "The person is marked ready to leave.", url_for("wards.discharge_plan", vid=vid))
+
+
+# ----------------------------------------------------------------------------------------------------------------------- ward staffing (0.186)
+@bp.get("/wards/staffing")
+@clinical_required
+def staffing():
+    db = get_db()
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.isoformat(), request.args.get("end") or today.isoformat()
+    r = None
+    try:
+        r = WS.report(db, g.clinic, start, end)
+    except WS.StaffError as exc:
+        flash(str(exc), "error")
+    staff = db.execute("SELECT id, display_name FROM users WHERE clinic_id = ? AND active = 1 ORDER BY display_name", (g.clinic["id"],)).fetchall()
+    wards = db.execute("SELECT id, name FROM wards WHERE clinic_id = ? AND active = 1 ORDER BY name, id", (g.clinic["id"],)).fetchall()
+    upcoming = db.execute("""SELECT s.*, u.display_name, w.name AS ward_name FROM ward_shifts s JOIN users u ON u.id = s.user_id JOIN wards w ON w.id = s.ward_id
+                             WHERE s.clinic_id = ? AND s.cancel_reason = '' AND s.ends_at > ? ORDER BY s.starts_at, s.id LIMIT 100""",
+                          (g.clinic["id"], now_local(g.clinic["timezone"]).strftime("%Y-%m-%d %H:%M"))).fetchall()
+    return render_template("ward_staffing.html", b=WS.board(db, g.clinic), r=r, start=start, end=end, staff=staff, wards=wards, upcoming=upcoming,
+                           roles=WS.ROLES, reasons=WS.CANCEL_REASONS)
+
+
+@bp.post("/wards/staffing/shift")
+@clinical_required
+def staffing_add():
+    f = request.form
+
+    def whole(x):
+        x = (x or "").strip()
+        return int(x) if x.isascii() and x.isdigit() and len(x) < 10 else -1
+    return _do(lambda: WS.add_shift(get_db(), g.clinic, g.user, whole(f.get("ward_id")), whole(f.get("user_id")), f.get("role"),
+                                    f.get("starts_at", ""), f.get("ends_at", "")), "The shift is added.", url_for("wards.staffing"))
+
+
+@bp.post("/wards/staffing/shift/<int:sid>/cancel")
+@clinical_required
+def staffing_cancel(sid):
+    return _do(lambda: WS.cancel_shift(get_db(), g.clinic, g.user, sid, request.form.get("reason")), "The shift is cancelled.", url_for("wards.staffing"))
+
+
+@bp.post("/wards/staffing/<int:wid>/targets")
+@clinical_required
+def staffing_targets(wid):
+    f = request.form
+    return _do(lambda: WS.set_targets(get_db(), g.clinic, g.user, wid, f.get("max_patients", ""), f.get("min_registered", "")),
+               "The targets are saved.", url_for("wards.staffing"))

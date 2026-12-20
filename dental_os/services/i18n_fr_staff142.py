@@ -1,0 +1,46 @@
+"""French for version 0.186: ward staffing."""
+
+STAFF142 = {
+    'no minimum': 'pas de minimum',
+    '%(n)s patients for each registered member.': '%(n)s patients pour chaque membre diplômé.',
+    '%(p)s patients in beds, %(r)s registered and %(o)s other staff on duty.': '%(p)s patients alités, %(r)s diplômés et %(o)s autres membres du personnel en service.',
+    'Fewest registered on duty': 'Minimum de diplômés en service',
+    'Add a shift': 'Ajouter un poste',
+    'at most %(n)s patients for each registered member': 'au plus %(n)s patients pour chaque membre diplômé',
+    'Too many patients for each registered member': 'Trop de patients pour chaque membre diplômé',
+    'Fewest registered': 'Minimum de diplômés',
+    'at least %(n)s registered on duty': 'au moins %(n)s diplômés en service',
+    'Shifts': 'Postes',
+    'Most patients each': 'Maximum de patients chacun',
+    'Staffed hours': 'Heures de présence',
+    'Add the shift': 'Ajouter le poste',
+    "Who is on duty on each ward now, against the ward's own targets. Registered nurses and midwives are counted. No numbers are built in: each clinic sets its own.":
+        'Qui est en service dans chaque service maintenant, au regard des objectifs du service. Les infirmiers et sages-femmes diplômés sont comptés. Aucun chiffre n’est fourni : chaque clinique fixe les siens.',
+    'Shifts now and to come': 'Postes en cours et à venir',
+    'Ward staffing': 'Effectifs des services',
+    'no patient target': 'pas d’objectif de patients',
+    'No shifts are planned.': 'Aucun poste n’est prévu.',
+    'Below the minimum': 'Sous le minimum',
+    'Most patients for each registered member': 'Maximum de patients pour chaque membre diplômé',
+    'Nurse': 'Infirmier',
+    'Midwife': 'Sage-femme',
+    'Nursing assistant': 'Aide-soignant',
+    'Off sick': 'En arrêt maladie',
+    'On leave': 'En congé',
+    'Moved to another ward': 'Affecté à un autre service',
+}
+
+MESSAGES142 = {
+    'Pick why the shift is cancelled, from the list.': 'Choisissez dans la liste pourquoi le poste est annulé.',
+    'A shift ends after it starts.': 'Un poste finit après avoir commencé.',
+    'Give each target as a whole number from 1 to 50, or leave it blank.': 'Indiquez chaque objectif en nombre entier de 1 à 50, ou laissez-le vide.',
+    'The shift is added.': 'Le poste est ajouté.',
+    'Shifts can be planned up to 62 days ahead.': 'Les postes se prévoient jusqu’à 62 jours à l’avance.',
+    'That person is already on a shift at that time.': 'Cette personne est déjà de service à cette heure-là.',
+    'Only a manager can plan ward staffing.': 'Seul un responsable peut planifier les effectifs des services.',
+    'A shift can last at most 16 hours.': 'Un poste dure au plus 16 heures.',
+    'The shift is cancelled.': 'Le poste est annulé.',
+    'Pick a member of staff of this clinic.': 'Choisissez un membre du personnel de cette clinique.',
+    'That shift was not found.': 'Ce poste est introuvable.',
+    'That shift is already cancelled.': 'Ce poste est déjà annulé.',
+}

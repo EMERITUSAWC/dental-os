@@ -5479,3 +5479,30 @@ CREATE TABLE IF NOT EXISTS child_observations (
 );
 CREATE INDEX IF NOT EXISTS idx_child_observations_patient ON child_observations(clinic_id, patient_id);
 CREATE INDEX IF NOT EXISTS idx_child_observations_visit ON child_observations(visit_id, taken_at);
+
+-- 0.186: ward staffing. Shifts of staff on a ward, and each ward's own targets. Staff data, not patient data.
+CREATE TABLE IF NOT EXISTS ward_shifts (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  ward_id INTEGER NOT NULL REFERENCES wards(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  role TEXT NOT NULL CHECK (role IN ('nurse','midwife','nursing_assistant','doctor','other')),
+  starts_at TEXT NOT NULL,
+  ends_at TEXT NOT NULL,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  cancel_reason TEXT NOT NULL DEFAULT '' CHECK (cancel_reason IN ('','sick','leave','moved','not_needed','other')),
+  cancelled_at TEXT,
+  cancelled_by INTEGER REFERENCES users(id),
+  CHECK (ends_at > starts_at)
+);
+CREATE INDEX IF NOT EXISTS idx_ward_shifts_ward ON ward_shifts(clinic_id, ward_id, starts_at);
+CREATE INDEX IF NOT EXISTS idx_ward_shifts_user ON ward_shifts(clinic_id, user_id, starts_at);
+
+CREATE TABLE IF NOT EXISTS ward_staff_targets (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  ward_id INTEGER NOT NULL UNIQUE REFERENCES wards(id),
+  max_patients_per_registered INTEGER CHECK (max_patients_per_registered IS NULL OR max_patients_per_registered BETWEEN 1 AND 50),
+  min_registered INTEGER CHECK (min_registered IS NULL OR min_registered BETWEEN 1 AND 50),
+  CHECK (max_patients_per_registered IS NOT NULL OR min_registered IS NOT NULL)
+);
