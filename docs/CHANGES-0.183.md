@@ -26,6 +26,6 @@ The sepsis screen (0.160) asked the clinician to type the NEWS2 score, though th
 
 What was run:
 
-- SQLite: `tests.test_v09 tests.test_v57 tests.test_v90 tests.test_v160 tests.test_v183`: see below once run. `tests.test_v183` and `tests.test_v160` alone: OK.
+- SQLite: `tests.test_v09 tests.test_v57 tests.test_v90 tests.test_v160 tests.test_v183`, 305 tests, OK (2 skipped).
 - Deliberate breaks: 25 changes to the new code, one at a time. 23 are caught. The two left change nothing a user can see: dropping the clinic check on the set of readings (a set from another clinic is on another visit, which is refused anyway), and keeping a typed score that equals the set's score.
 - PostgreSQL 16: not yet run for this step. The whole suite has not been run for this step yet. It has not been tried in a real browser.
