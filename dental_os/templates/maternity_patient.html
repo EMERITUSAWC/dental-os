@@ -7,6 +7,7 @@
 {{ tabs(p, 'maternity') }}
 {% set back = url_for('maternity.patient', pid=p.id) %}
 {% set c = d.current %}
+<p><a href="{{ url_for('maternity.mews_patient', pid=p.id) }}">{{ _("Maternity early warning score") }}</a> · <a href="{{ url_for('maternity.labour_patient', pid=p.id) }}">{{ _("Labour care") }}</a></p>
 {% if pn %}{% include "_postnatal.html" %}{% endif %}
 {% if c %}
 <section class="card"><h2>{{ _("This pregnancy") }}</h2>
@@ -21,6 +22,26 @@
     {% for s in c.schedule.rows %}<tr><td>{{ s.n }}</td><td>{{ s.week }}</td><td>{{ s.due_on }}</td>
       <td>{% if s.met %}<span class="pill ok">{{ _("Kept") }}</span>{% elif s.missed %}<span class="pill bad">{{ _("Missed") }}</span>{% else %}<span class="muted">{{ _("To come") }}</span>{% endif %}</td></tr>{% endfor %}
   </table></div>
+</section>
+<section class="card"><h2>{{ _("Malaria prevention: IPTp-SP") }}</h2>
+  <p class="muted small">{{ _("WHO: sulfadoxine-pyrimethamine at each scheduled antenatal visit from the second trimester (from 13 weeks here) until delivery, at least one month apart; not in the first trimester, and not for a woman on co-trimoxazole prophylaxis.") }}</p>
+  <p>{{ _("Doses given") }}: {{ c.iptp.count }}.
+    {% if c.iptp.on_cotrimoxazole %}<span class="pill warn">{{ _("On co-trimoxazole: no SP") }}</span>
+    {% elif c.iptp.due %}<span class="pill ok">{{ _("A dose can be given at this visit") }}</span>
+    {% elif c.iptp.next_on %}{{ _("Next dose from %(d)s.", d=c.iptp.next_on) }}{% endif %}</p>
+  {% if not c.iptp.on_cotrimoxazole %}<form method="post" action="{{ url_for('maternity.iptp_give', gid=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="date" name="given_on" aria-label="{{ _('Date (leave empty for today)') }}"><button type="submit">{{ _("Record an SP dose") }}</button></form>{% endif %}
+  <form method="post" action="{{ url_for('maternity.iptp_cotrimoxazole', gid=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="on" value="{{ '0' if c.iptp.on_cotrimoxazole else '1' }}">
+    <button type="submit">{{ _("She is not on co-trimoxazole") if c.iptp.on_cotrimoxazole else _("She is on co-trimoxazole prophylaxis") }}</button></form>
+  {% if c.iptp.doses %}<div class="tbl-wrap"><table><tr><th>{{ _("Date") }}</th><th>{{ _("Weeks") }}</th><th>{{ _("Actions") }}</th></tr>
+    {% for x in c.iptp.doses %}<tr {% if x.void_reason %}class="muted"{% endif %}><td class="nw">{{ x.given_on }}</td><td>{{ x.gestation_days // 7 }}+{{ x.gestation_days % 7 }}</td>
+      <td class="small">{% if x.void_reason %}{{ _("Struck out") }}: {{ _(strike_reasons[x.void_reason]) }}{% else %}
+        <form method="post" action="{{ url_for('maternity.iptp_strike', did=x.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <label class="small"><input type="checkbox" name="used" value="1"> {{ _("Supplies were used") }}</label>
+        <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for kk, label in strike_reasons.items() %}<option value="{{ kk }}">{{ _(label) }}</option>{% endfor %}</select>
+        <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}
+  </table></div>{% endif %}
 </section>
 <section class="card"><h2>{{ _("Record a contact") }}</h2>
   <form method="post" action="{{ url_for('maternity.contact', pid=p.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">

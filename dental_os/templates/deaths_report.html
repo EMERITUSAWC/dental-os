@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Death register") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Death register") }}</h1>
+<p><a href="{{ url_for('deaths.reviews') }}">{{ _("Death reviews") }}</a></p>
+<form method="get" class="row inline-form"><label for="dr-s">{{ _("From") }}</label><input id="dr-s" type="date" name="start" value="{{ start }}">
+  <label for="dr-e">{{ _("To") }}</label><input id="dr-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<p>{{ _("%(n)s deaths: %(m)s possible maternal, %(l)s possible late maternal, %(b)s in the first 28 days of life, %(u)s under five.", n=r.total, m=r.marks.maternal, l=r.marks.late_maternal, b=r.marks.neonatal, u=r.under_five) }}</p>
+<section class="card"><h2>{{ _("Manner of death") }}</h2><div class="tbl-wrap"><table>{% for k, label in manners.items() %}<tr><td>{{ _(label) }}</td><td>{{ r.manners[k] }}</td></tr>{% endfor %}</table></div>
+  <h2>{{ _("Where the death happened") }}</h2><div class="tbl-wrap"><table>{% for k, label in places.items() %}<tr><td>{{ _(label) }}</td><td>{{ r.places[k] }}</td></tr>{% endfor %}</table></div></section>
+<section class="card"><h2>{{ _("Underlying causes as written") }}</h2>
+  {% if r.causes %}<div class="tbl-wrap"><table>{% for c in r.causes %}<tr><td>{{ c.cause }}</td><td>{{ c.count }}</td></tr>{% endfor %}</table></div>{% else %}<p class="muted">-</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Deaths for review") }}</h2>
+  {% if r.review %}<div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Time of death") }}</th><th>{{ _("Review") }}</th></tr>
+  {% for x in r.review %}<tr><td><a href="{{ url_for('deaths.patient', pid=x.patient_id) }}">{{ x.first_name }} {{ x.last_name }}</a></td><td class="nw">{{ x.died_at }}</td>
+    <td>{% for m in x.marks %}<span class="pill bad">{{ _(death_marks[m]) }}</span> {% endfor %}</td></tr>{% endfor %}</table></div>
+  {% else %}<p class="muted">{{ _("No death in these dates is marked for review.") }}</p>{% endif %}</section>{% endif %}
+{% endblock %}

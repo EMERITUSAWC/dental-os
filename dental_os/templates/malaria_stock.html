@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Malaria supplies from stock") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Malaria supplies from stock") }}</h1>
+<p class="muted small">{{ _("Link each supply to a stock item and the units one use takes. An RDT, a treatment or an SP dose recorded after that takes them from stock, from batches in date and not recalled, soonest expiry first. A manager sets the links.") }}
+  <a href="{{ url_for('malaria.board') }}">{{ _("Malaria test and treat") }}</a></p>
+<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Supply") }}</th><th>{{ _("Stock item") }}</th><th>{{ _("Units per use") }}</th>{% if user.role == 'manager' %}<th>{{ _("Change") }}</th>{% endif %}</tr>
+  {% for k, label in kinds.items() %}{% set l = links.get(k) %}<tr><td>{{ _(label) }}</td><td>{% if l %}{{ l.item_name }}{% else %}<span class="muted">{{ _("Not linked") }}</span>{% endif %}</td><td>{{ l.quantity if l else '-' }}</td>
+    {% if user.role == 'manager' %}<td><form method="post" action="{{ url_for('malaria.stock_link') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="kind" value="{{ k }}">
+      <select name="item_id" aria-label="{{ _('Stock item for %(s)s', s=_(label)) }}"><option value="">{{ _("Not linked") }}</option>{% for i in items %}<option value="{{ i.id }}"{% if l and l.stock_item_id == i.id %} selected{% endif %}>{{ i.name }}</option>{% endfor %}</select>
+      <input name="quantity" value="{{ l.quantity if l else 1 }}" inputmode="numeric" maxlength="3" aria-label="{{ _('Units per use') }}"> <button type="submit">{{ _("Save") }}</button></form></td>{% endif %}</tr>{% endfor %}
+</table></div></section>
+{% endblock %}

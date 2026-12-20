@@ -140,6 +140,14 @@ def merge(db, clinic, user_id, keep_id, dup_id, confirm):
         raise MergeError("Both records have the same immunisation dose recorded. Strike out the wrong one first, then merge.")     # 0.117
     if db.execute("SELECT COUNT(*) FROM births WHERE clinic_id = ? AND baby_patient_id IN (?, ?)", (cid, keep_id, dup_id)).fetchone()[0] > 1:
         raise MergeError("Both records were made for babies born here. Two babies cannot be one person.")     # 0.118
+    if db.execute("""SELECT 1 FROM tb_cases a JOIN tb_cases b ON b.clinic_id = a.clinic_id WHERE a.clinic_id = ? AND a.patient_id = ? AND b.patient_id = ?
+                     AND a.outcome = '' AND a.void_reason = '' AND b.outcome = '' AND b.void_reason = ''""", (cid, keep_id, dup_id)).fetchone():
+        raise MergeError("Both records have a TB case without an outcome. Close or strike out the wrong one first, then merge.")     # 0.126
+    if db.execute("""SELECT 1 FROM malaria_cases a JOIN malaria_cases b ON b.clinic_id = a.clinic_id AND b.seen_on = a.seen_on WHERE a.clinic_id = ?
+                     AND a.patient_id = ? AND b.patient_id = ? AND a.void_reason = '' AND b.void_reason = ''""", (cid, keep_id, dup_id)).fetchone():
+        raise MergeError("Both records have a malaria case on the same day. Strike out the wrong one first, then merge.")     # 0.129
+    if db.execute("SELECT COUNT(*) FROM deaths WHERE clinic_id = ? AND patient_id IN (?, ?) AND void_reason = ''", (cid, keep_id, dup_id)).fetchone()[0] > 1:
+        raise MergeError("Both records have a death recorded. Strike out the wrong one first, then merge.")     # 0.141
     moved, left = {}, []
     for t in TABLES:
         where = "patient_id = ? AND clinic_id = ?" if _has_clinic(t) else "patient_id = ?"
@@ -161,6 +169,7 @@ def merge(db, clinic, user_id, keep_id, dup_id, confirm):
         if n:
             moved[t] = n
     db.execute("UPDATE births SET baby_patient_id = ? WHERE baby_patient_id = ? AND clinic_id = ?", (keep_id, dup_id, cid))     # 0.118
+    db.execute("UPDATE tb_contacts SET contact_patient_id = ? WHERE contact_patient_id = ? AND clinic_id = ?", (keep_id, dup_id, cid))     # 0.128
     db.execute("UPDATE patients SET guarantor_id = ? WHERE guarantor_id = ? AND clinic_id = ? AND id != ?", (keep_id, dup_id, cid, keep_id))
     if keep["guarantor_id"] == dup_id:
         db.execute("UPDATE patients SET guarantor_id = NULL WHERE id = ?", (keep_id,))

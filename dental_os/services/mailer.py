@@ -164,6 +164,9 @@ def deliver_outbox(db, clinic, user_id, secret_key, outbox_id, transport=None):
     if o["status"] != "queued":
         raise OB.MessageError("That message has already been dealt with.")
     p, text = OB.text_for(db, clinic, o)
+    from .deaths import DIED_MESSAGE, died
+    if died(db, clinic["id"], p["id"]):
+        raise OB.MessageError(DIED_MESSAGE)
     if p["status"] != "active":
         raise OB.MessageError("This patient is archived.")
     if not (p["reminders_ok"] if o["purpose"] == "care" else p["offers_ok"]):

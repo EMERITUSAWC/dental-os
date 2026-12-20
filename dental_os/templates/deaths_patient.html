@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Death") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("death") }}</h1>
+{{ tabs(p, 'death') }}
+{% set s = d.standing %}
+{% if s %}<section class="card"><h2>{{ _("Died") }} {{ s.died_at }}</h2>
+  <p>{{ _(places[s.place]) }}. {{ _("Manner of death") }}: {{ _(manners[s.manner]) }}.{% for m in s.marks %} <span class="pill bad">{{ _(death_marks[m]) }}</span>{% endfor %}</p>
+  <p><a href="{{ url_for('deaths.certificate', death_id=s.id) }}">{{ _("Print the medical certificate of cause of death") }}</a></p>
+  <p class="small">{{ _("No message is sent to a person who has died.") }}</p>
+  {% if still or waiting or recalls_on %}<form method="post" action="{{ url_for('deaths.close', pid=p.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <p>{{ _("Still open: %(v)s visits to come, %(r)s check-up recalls, %(m)s messages waiting.", v=still, r=recalls_on, m=waiting) }}</p>
+    <p><button type="submit">{{ _("Cancel the visits, switch off the recalls and skip the messages") }}</button></p></form>{% endif %}</section>
+{% set rv = review.standing %}
+<section class="card"><h2>{{ _("Death review") }}</h2>
+{% if rv %}<p>{{ _("Reviewed on %(d)s.", d=rv.reviewed_on) }} {{ _("Avoidable") }}: {{ _(answers[rv.avoidable]) }}.
+    {% if rv.icd_mm_group %}{{ _("Cause group") }}: {{ rv.icd_mm_group }}. {{ _(icd_mm[rv.icd_mm_group]) }} ({{ _(type_words[rv.type]) }}).{% endif %}</p>
+  <p>{% for k in rv.delays %}<span class="pill warn">{{ _(delays[k]) }}</span> {% else %}<span class="muted small">{{ _("No delay found.") }}</span>{% endfor %}</p>
+  <p class="small">{{ rv.summary }}</p>{% if rv.factors %}<p class="small">{{ _("Factors that contributed") }}: {{ rv.factors }}</p>{% endif %}
+  {% if rv.actions %}<div class="tbl-wrap"><table><tr><th>{{ _("Action") }}</th><th>{{ _("Owner") }}</th><th>{{ _("Due") }}</th><th>{{ _("Status") }}</th></tr>
+    {% for a in rv.actions %}<tr><td>{{ a.action }}</td><td>{{ a.owner }}</td><td class="nw">{{ a.due_on }}{% if a.overdue %} <span class="pill bad">{{ _("Overdue") }}</span>{% endif %}</td>
+      <td>{% if a.status == 'open' %}<form method="post" action="{{ url_for('deaths.action_close', action_id=a.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <button type="submit" name="status" value="done">{{ _("Done") }}</button> <button type="submit" name="status" value="dropped">{{ _("Drop") }}</button></form>
+        {% else %}{{ _(action_states[a.status]) }} {{ a.closed_on }}{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
+  <form method="post" action="{{ url_for('deaths.review_action', review_id=rv.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="ra-a">{{ _("Action agreed") }}</label><input id="ra-a" name="action" maxlength="200" required>
+    <label for="ra-o">{{ _("Who owns it") }}</label><input id="ra-o" name="owner" maxlength="100" required>
+    <label for="ra-d">{{ _("Due") }}</label><input id="ra-d" type="date" name="due_on" required>
+    <p><button type="submit">{{ _("Add the action") }}</button></p></form>
+  <form method="post" action="{{ url_for('deaths.review_strike', review_id=rv.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for kk, label in strike_reasons.items() %}<option value="{{ kk }}">{{ _(label) }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Strike out the review") }}</button></form>
+{% else %}<form method="post" action="{{ url_for('deaths.review', death_id=s.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="rv-on">{{ _("Date of the review meeting (leave empty for today)") }}</label><input id="rv-on" type="date" name="reviewed_on">
+    <label for="rv-s">{{ _("What happened") }}</label><textarea id="rv-s" name="summary" rows="4" maxlength="1000" required></textarea>
+    {% if s.was_pregnant == 'yes' %}<label for="rv-g">{{ _("Cause group (ICD-MM)") }}</label><select id="rv-g" name="icd_mm_group"><option value="">-</option>{% for k, label in icd_mm.items() %}<option value="{{ k }}">{{ k }}. {{ _(label) }}</option>{% endfor %}</select>{% endif %}
+    {% for k, label in delays.items() %}<label for="rv-{{ k }}">{{ _(label) }}</label><select id="rv-{{ k }}" name="{{ k }}">{% for c, w in answers.items() %}<option value="{{ c }}">{{ _(w) }}</option>{% endfor %}</select>{% endfor %}
+    <label for="rv-av">{{ _("Was the death avoidable?") }}</label><select id="rv-av" name="avoidable">{% for c, w in answers.items() %}<option value="{{ c }}">{{ _(w) }}</option>{% endfor %}</select>
+    <label for="rv-f">{{ _("Factors that contributed") }}</label><textarea id="rv-f" name="factors" rows="2" maxlength="500"></textarea>
+    <p><button class="primary" type="submit">{{ _("Record the review") }}</button></p></form>{% endif %}
+</section>
+{% else %}<section class="card"><h2>{{ _("Record a death") }}</h2>
+  <p class="muted small">{{ _("Laid out as the WHO international form of medical certificate of cause of death. Part 1 runs from the immediate cause on line a down to the underlying cause on the lowest line filled. A dentist or a manager certifies.") }}</p>
+  <form method="post" action="{{ url_for('deaths.record', pid=p.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="dt-at">{{ _("Time of death") }}</label><input id="dt-at" type="datetime-local" name="died_at" required>
+    <label for="dt-pl">{{ _("Where the death happened") }}</label><select id="dt-pl" name="place">{% for k, label in places.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <h3>{{ _("Part 1: the chain of events leading to death") }}</h3>
+    {% for k in ('a', 'b', 'c', 'd') %}<div class="row"><label for="dt-c{{ k }}">{{ _("Line %(l)s", l=k) }}</label><input id="dt-c{{ k }}" name="cause_{{ k }}" maxlength="200" {% if k == 'a' %}required{% endif %}>
+      <label for="dt-i{{ k }}">{{ _("Time from onset to death") }}</label><input id="dt-i{{ k }}" name="interval_{{ k }}" maxlength="40"></div>{% endfor %}
+    <label for="dt-o">{{ _("Part 2: other significant conditions that contributed") }}</label><textarea id="dt-o" name="other_conditions" rows="2" maxlength="300"></textarea>
+    <label for="dt-m">{{ _("Manner of death") }}</label><select id="dt-m" name="manner">{% for k, label in manners.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+    <fieldset><legend>{{ _("External cause (accident, self-harm, assault, legal intervention or war only)") }}</legend>
+      <label for="dt-eo">{{ _("Date of the injury") }}</label><input id="dt-eo" type="date" name="external_on">
+      <label for="dt-eh">{{ _("How it happened") }}</label><textarea id="dt-eh" name="external_how" rows="2" maxlength="300"></textarea>
+      <label for="dt-ep">{{ _("Where it happened") }}</label><select id="dt-ep" name="external_place"><option value="">-</option>{% for k, label in external_places.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select></fieldset>
+    <fieldset><legend>{{ _("Surgery and autopsy") }}</legend>
+      <label for="dt-s">{{ _("Surgery in the four weeks before the death") }}</label><select id="dt-s" name="surgery">{% for k, label in yes_no.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+      <label for="dt-so">{{ _("Date of the surgery") }}</label><input id="dt-so" type="date" name="surgery_on">
+      <label for="dt-sr">{{ _("Reason for the surgery") }}</label><input id="dt-sr" name="surgery_reason" maxlength="200">
+      <label for="dt-a">{{ _("Autopsy requested") }}</label><select id="dt-a" name="autopsy">{% for k, label in yes_no.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+      <label for="dt-au">{{ _("Autopsy findings used in the certificate") }}</label><select id="dt-au" name="autopsy_used"><option value="">-</option>{% for k, label in yes_no.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select></fieldset>
+    {% if p.gender != 'Male' %}<fieldset><legend>{{ _("For a woman") }}</legend>
+      <label for="dt-wp">{{ _("Was she pregnant, or had she been in the year before the death?") }}</label><select id="dt-wp" name="was_pregnant"><option value="">-</option>{% for k, label in yes_no.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+      <label for="dt-pt">{{ _("When") }}</label><select id="dt-pt" name="pregnancy_timing"><option value="">-</option>{% for k, label in timings.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+      <label for="dt-pc">{{ _("Did the pregnancy contribute to the death?") }}</label><select id="dt-pc" name="pregnancy_contributed"><option value="">-</option>{% for k, label in yes_no.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select></fieldset>{% endif %}
+    <fieldset><legend>{{ _("For a baby who died before age one") }}</legend>
+      <label for="dt-mb">{{ _("Multiple pregnancy") }}</label><select id="dt-mb" name="multiple_birth"><option value="">-</option>{% for k, label in yes_no.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+      <label for="dt-bw">{{ _("Birth weight (grams)") }}</label><input id="dt-bw" name="birth_weight_g" inputmode="numeric">
+      <label for="dt-bk">{{ _("Completed weeks of pregnancy") }}</label><input id="dt-bk" name="birth_weeks" inputmode="numeric">
+      <label for="dt-ma">{{ _("Mother's age (years)") }}</label><input id="dt-ma" name="mother_age" inputmode="numeric"></fieldset>
+    <p><button class="primary" type="submit">{{ _("Certify the death") }}</button></p></form></section>{% endif %}
+{% if d.rows %}<section class="card"><h2>{{ _("Death records") }}</h2><div class="tbl-wrap"><table><tr><th>{{ _("Time of death") }}</th><th>{{ _("Cause of death") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for r in d.rows %}<tr {% if r.void_reason %}class="muted"{% endif %}><td class="nw">{{ r.died_at }}</td>
+    <td class="small">{% for l in r.lines %}<div>{{ l.line }}. {{ l.cause }}{% if l.interval %} ({{ l.interval }}){% endif %}</div>{% endfor %}{% if r.other_conditions %}<div>{{ _("Part 2") }}: {{ r.other_conditions }}</div>{% endif %}</td>
+    <td class="small">{% if r.void_reason %}{{ _("Struck out") }}: {{ _(strike_reasons[r.void_reason]) }}
+      {% else %}<form method="post" action="{{ url_for('deaths.strike', death_id=r.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for kk, label in strike_reasons.items() %}<option value="{{ kk }}">{{ _(label) }}</option>{% endfor %}</select>
+        <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div></section>{% endif %}
+{% endblock %}

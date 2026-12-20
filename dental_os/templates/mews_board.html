@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Maternity early warning scores") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Maternity early warning scores") }}</h1>
+<p class="muted small">{{ _("Women whose latest score in the last 24 hours prompts contact with a midwife or a clinician, highest score first.") }}
+  <a href="{{ url_for('maternity.board') }}">{{ _("Antenatal care") }}</a> <a href="{{ url_for('maternity.postnatal_board') }}">{{ _("Postnatal care") }}</a></p>
+{% if w.rows %}<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Time") }}</th><th>{{ _("Score") }}</th><th>{{ _("Prompt") }}</th></tr>
+  {% for r in w.rows %}<tr><td><a href="{{ url_for('maternity.mews_patient', pid=r.patient_id) }}">{{ r.name }}</a><div class="small">{{ _(periods[r.period]) }}</div></td>
+    <td class="nw">{{ r.taken_at }}</td><td><strong>{{ r.score }}</strong>{% if r.concern %} <span class="pill warn">{{ _("Concern") }}</span>{% endif %}</td>
+    <td class="small"><span class="pill {{ 'bad' if r.prompts.contact == 'clinician' else 'warn' }}">{{ _(contact_words[r.prompts.contact]) }}</span>{% if r.prompts.repeat %} {{ _(repeat_words[r.prompts.repeat]) }}{% endif %}</td></tr>{% endfor %}
+</table></div></section>
+{% else %}<p class="muted">{{ _("No woman has a score to act on in the last 24 hours.") }}</p>{% endif %}
+{% endblock %}

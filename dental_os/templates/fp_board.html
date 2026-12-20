@@ -8,4 +8,10 @@
   {% for r in d.rows %}<tr><td><a href="{{ url_for('maternity.fp_patient', pid=r.patient_id) }}">{{ r.name }}</a></td><td>{{ _(methods[r.method]) }}</td><td class="nw">{{ r.return_on }}</td><td>{{ r.days_late }}</td></tr>{% endfor %}
 </table></div></section>
 {% else %}<p class="muted">{{ _("Nobody is late for a family planning visit.") }}</p>{% endif %}
+{% if user.role == 'manager' %}<section class="card"><h2>{{ _("Supplies from stock") }}</h2>
+<p class="small muted">{{ _("A method linked to a stock item has its supply taken from stock at each visit, from the batch that expires first. Expired or recalled stock is never used.") }}</p>
+{% for k, label in methods.items() %}<form method="post" action="{{ url_for('maternity.fp_stock') }}" class="row inline-form small"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input type="hidden" name="method" value="{{ k }}"><span style="min-width:14em">{{ _(label) }}</span>
+  <select name="item_id" aria-label="{{ _('Taken from stock item') }}"><option value="">{{ _("Not taken from stock") }}</option>{% for it in items %}<option value="{{ it.id }}"{{ ' selected' if links.get(k) and links[k].stock_item_id == it.id }}>{{ it.name }}</option>{% endfor %}</select>
+  <button type="submit">{{ _("Save") }}</button></form>{% endfor %}</section>{% endif %}
 {% endblock %}

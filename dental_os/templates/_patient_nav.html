@@ -24,7 +24,11 @@
   {% if can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('discharge.patient', pid=p.id) }}" class="{{ 'on' if active == 'discharge' }}">{{ _("Discharge") }}</a>{% endif %}
   {% if can('clinical') and user.role != 'front_desk' and p.gender != 'Male' %}<a href="{{ url_for('maternity.patient', pid=p.id) }}" class="{{ 'on' if active == 'maternity' }}">{{ _("Pregnancy") }}</a>{% endif %}
   {% if can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('maternity.fp_patient', pid=p.id) }}" class="{{ 'on' if active == 'fp' }}">{{ _("Family planning") }}</a>{% endif %}
+  {% if can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('maternity.cwc_patient', pid=p.id) }}" class="{{ 'on' if active == 'cwc' }}">{{ _("Child welfare") }}</a>{% endif %}
+  {% if can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('tb.patient', pid=p.id) }}" class="{{ 'on' if active == 'tb' }}">{{ _("TB") }}</a>{% endif %}
+  {% if can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('malaria.patient', pid=p.id) }}" class="{{ 'on' if active == 'malaria' }}">{{ _("Malaria") }}</a>{% endif %}
   {% if can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('immunise.patient', pid=p.id) }}" class="{{ 'on' if active == 'immunise' }}">{{ _("Immunisations") }}</a>{% endif %}
+  {% if can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('deaths.patient', pid=p.id) }}" class="{{ 'on' if active == 'death' }}">{{ _("Death") }}</a>{% endif %}
   <a href="{{ url_for('care.results', pid=p.id) }}" class="{{ 'on' if active == 'results' }}">{{ _("Results") }}</a>
   <a href="{{ url_for('care.prescriptions', pid=p.id) }}" class="{{ 'on' if active == 'rx' }}">{{ _("Prescriptions") }}</a>
   <a href="{{ url_for('care.patient_referrals', pid=p.id) }}" class="{{ 'on' if active == 'referrals' }}">{{ _("Referrals") }}</a>

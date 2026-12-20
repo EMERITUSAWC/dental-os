@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required
 from .db import get_db
 from .safeurl import local_path
-from .services import familyplanning as FP, maternity as M, mchreport as MCH, newborn as NB, patients as P, postnatal as PN
+from .services import childwelfare as CW, familyplanning as FP, iptp as IPTP, labour as LB, maternity as M, mchreport as MCH, mews as MEWS, newborn as NB, patients as P, postnatal as PN
 
 bp = Blueprint("maternity", __name__)
 
@@ -99,6 +99,38 @@ def end(gid):
     f = request.form
     return _do(lambda: M.end(get_db(), g.clinic, g.user, gid, f.get("outcome"), ended_on=(f.get("ended_on") or "").strip() or None),
                "The pregnancy is ended.", url_for("maternity.patient", pid=row["patient_id"]))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- IPTp-SP (0.138)
+@bp.post("/antenatal/pregnancy/<int:gid>/iptp")
+@clinical_required
+def iptp_give(gid):
+    row = M.get(get_db(), g.clinic["id"], gid)
+    if not row:
+        abort(404)
+    return _do(lambda: IPTP.give(get_db(), g.clinic, g.user, gid, given_on=(request.form.get("given_on") or "").strip() or None),
+               "The SP dose is recorded.", url_for("maternity.patient", pid=row["patient_id"]))
+
+
+@bp.post("/antenatal/pregnancy/<int:gid>/cotrimoxazole")
+@clinical_required
+def iptp_cotrimoxazole(gid):
+    row = M.get(get_db(), g.clinic["id"], gid)
+    if not row:
+        abort(404)
+    return _do(lambda: IPTP.set_cotrimoxazole(get_db(), g.clinic, g.user, gid, request.form.get("on") == "1"),
+               "Co-trimoxazole is saved.", url_for("maternity.patient", pid=row["patient_id"]))
+
+
+@bp.post("/antenatal/iptp/<int:did>/strike")
+@clinical_required
+def iptp_strike(did):
+    row = get_db().execute("SELECT patient_id FROM iptp_doses WHERE id = ? AND clinic_id = ?", (did, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return _do(lambda: IPTP.strike(get_db(), g.clinic, g.user, did, request.form.get("reason"), put_back=request.form.get("used") != "1"),
+               "The dose is struck out.",
+               url_for("maternity.patient", pid=row["patient_id"]))
 
 
 # ----------------------------------------------------------------------------------------------------------------------------- delivery and birth (0.116)
@@ -253,7 +285,15 @@ def _fp_words():
 @bp.get("/family-planning")
 @clinical_required
 def fp_board():
-    return render_template("fp_board.html", d=FP.defaulters(get_db(), g.clinic), **_fp_words())
+    items = get_db().execute("SELECT id, name FROM stock_items WHERE clinic_id = ? AND active = 1 ORDER BY lower(name), id", (g.clinic["id"],)).fetchall()
+    return render_template("fp_board.html", d=FP.defaulters(get_db(), g.clinic), links=FP.method_items(get_db(), g.clinic["id"]), items=items, **_fp_words())
+
+
+@bp.post("/family-planning/stock")
+@clinical_required
+def fp_stock():
+    return _do(lambda: FP.link_stock(get_db(), g.clinic, g.user, request.form.get("method") or "", _whole(request.form.get("item_id"))),
+               "The stock link is saved.", url_for("maternity.fp_board"))
 
 
 @bp.get("/family-planning/patient/<int:pid>")
@@ -282,5 +322,168 @@ def fp_strike(vid):
     row = get_db().execute("SELECT patient_id FROM fp_visits WHERE id = ? AND clinic_id = ?", (vid, g.clinic["id"])).fetchone()
     if not row:
         abort(404)
-    return _do(lambda: FP.strike(get_db(), g.clinic, g.user, vid, request.form.get("reason")), "The visit is struck out.",
+    return _do(lambda: FP.strike(get_db(), g.clinic, g.user, vid, request.form.get("reason"), put_back=request.form.get("put_back") == "1"),
+               "The visit is struck out.",
                url_for("maternity.fp_patient", pid=row["patient_id"]))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- child welfare (0.125)
+CW_MARKS = CW.MARK_WORDS
+
+
+@bp.get("/child-welfare")
+@clinical_required
+def cwc_board():
+    return render_template("cwc_board.html", d=CW.marked(get_db(), g.clinic), cw_marks=CW_MARKS)
+
+
+@bp.get("/child-welfare/patient/<int:pid>")
+@clinical_required
+def cwc_patient(pid):
+    p = _patient(pid)
+    return render_template("cwc_patient.html", p=p, c=CW.for_child(get_db(), g.clinic, pid), cw_marks=CW_MARKS, strike_reasons=M.STRIKE_REASONS)
+
+
+@bp.post("/child-welfare/patient/<int:pid>/visit")
+@clinical_required
+def cwc_visit(pid):
+    _patient(pid)
+    f = request.form
+    return _do(lambda: CW.record(get_db(), g.clinic, g.user, pid, seen_on=(f.get("seen_on") or "").strip() or None, weight_g=_whole(f.get("weight")),
+                                 length_mm=_whole(f.get("length")), muac_mm=_whole(f.get("muac")), oedema=f.get("oedema") == "1",
+                                 vitamin_a=f.get("vitamin_a") == "1", deworming=f.get("deworming") == "1", note=f.get("note")),
+               "The child welfare visit is recorded.", url_for("maternity.cwc_patient", pid=pid))
+
+
+@bp.post("/child-welfare/visit/<int:vid>/strike")
+@clinical_required
+def cwc_strike(vid):
+    row = get_db().execute("SELECT patient_id FROM cwc_visits WHERE id = ? AND clinic_id = ?", (vid, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return _do(lambda: CW.strike(get_db(), g.clinic, g.user, vid, request.form.get("reason")), "The visit is struck out.",
+               url_for("maternity.cwc_patient", pid=row["patient_id"]))
+
+
+# ------------------------------------------------------------------------------------------------------------------- 0.140 maternity early warning score
+def _mews_words():
+    return {"periods": MEWS.PERIODS, "contact_words": MEWS.CONTACT_WORDS, "repeat_words": MEWS.REPEAT_WORDS, "strike_reasons": M.STRIKE_REASONS,
+            "mews_parts": MEWS.PART_WORDS}
+
+
+@bp.get("/antenatal/mews")
+@clinical_required
+def mews_board():
+    return render_template("mews_board.html", w=MEWS.watch(get_db(), g.clinic), **_mews_words())
+
+
+@bp.get("/antenatal/mews/<int:pid>")
+@clinical_required
+def mews_patient(pid):
+    p = _patient(pid)
+    return render_template("mews_patient.html", p=p, m=MEWS.for_patient(get_db(), g.clinic, pid), **_mews_words())
+
+
+@bp.post("/antenatal/mews/<int:pid>")
+@clinical_required
+def mews_record(pid):
+    _patient(pid)
+    f = request.form
+    return _do(lambda: MEWS.record(get_db(), g.clinic, g.user, pid, _whole(f.get("resp_rate"), -1), _whole(f.get("spo2"), -1), f.get("temp") or "",
+                                   _whole(f.get("pulse"), -1), _whole(f.get("systolic"), -1), _whole(f.get("diastolic"), -1),
+                                   concern=f.get("concern") == "1", at=(f.get("at") or "").strip() or None),
+               "The maternity early warning score is recorded.", url_for("maternity.mews_patient", pid=pid))
+
+
+@bp.post("/antenatal/mews/reading/<int:rid>/strike")
+@clinical_required
+def mews_strike(rid):
+    row = get_db().execute("SELECT patient_id FROM mews_readings WHERE id = ? AND clinic_id = ?", (rid, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return _do(lambda: MEWS.strike(get_db(), g.clinic, g.user, rid, request.form.get("reason")), "The readings are struck out.",
+               url_for("maternity.mews_patient", pid=row["patient_id"]))
+
+
+# ------------------------------------------------------------------------------------------------------------------- 0.142 WHO Labour Care Guide
+def _lb_words():
+    return {"ynd": LB.YND, "postures": LB.POSTURES, "decelerations": LB.DECELERATIONS, "fluids": LB.FLUIDS, "positions": LB.POSITIONS,
+            "urine": LB.URINE, "grades": LB.GRADES, "stop_reasons": LB.STOP_REASONS, "alert_words": LB.ALERT_WORDS, "strike_reasons": M.STRIKE_REASONS}
+
+
+def _labour_patient(labour_id):
+    row = get_db().execute("SELECT patient_id FROM labour_records WHERE id = ? AND clinic_id = ?", (labour_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return row["patient_id"]
+
+
+@bp.get("/antenatal/labour")
+@clinical_required
+def labour_board():
+    return render_template("labour_board.html", rows=LB.board(get_db(), g.clinic), **_lb_words())
+
+
+@bp.get("/antenatal/labour/patient/<int:pid>")
+@clinical_required
+def labour_patient(pid):
+    p = _patient(pid)
+    return render_template("labour_patient.html", p=p, d=LB.for_patient(get_db(), g.clinic, pid), **_lb_words())
+
+
+@bp.post("/antenatal/labour/patient/<int:pid>/start")
+@clinical_required
+def labour_start(pid):
+    _patient(pid)
+    f = request.form
+    return _do(lambda: LB.start(get_db(), g.clinic, g.user, pid, active_from=(f.get("active_from") or "").strip() or None,
+                                membranes_at=(f.get("membranes_at") or "").strip() or None, risk_factors=f.get("risk_factors") or ""),
+               "The labour record is started.", url_for("maternity.labour_patient", pid=pid))
+
+
+@bp.post("/antenatal/labour/<int:labour_id>/observe")
+@clinical_required
+def labour_observe(labour_id):
+    pid = _labour_patient(labour_id)
+    f = request.form
+    readings = {k: f.get(k) or "" for k in LB.CODES}
+    readings.update({k: _whole(f.get(k)) for k in LB.NUMBERS})
+    readings.update({k: f.get(k) or "" for k in LB.TEXTS})
+    readings["temp"] = f.get("temp") or ""
+    return _do(lambda: LB.observe(get_db(), g.clinic, g.user, labour_id, readings, at=(f.get("at") or "").strip() or None),
+               "The observations are recorded.", url_for("maternity.labour_patient", pid=pid))
+
+
+@bp.post("/antenatal/labour/<int:labour_id>/membranes")
+@clinical_required
+def labour_membranes(labour_id):
+    pid = _labour_patient(labour_id)
+    return _do(lambda: LB.set_membranes(get_db(), g.clinic, g.user, labour_id, at=(request.form.get("at") or "").strip() or None),
+               "The time the membranes ruptured is recorded.", url_for("maternity.labour_patient", pid=pid))
+
+
+@bp.post("/antenatal/labour/<int:labour_id>/second-stage")
+@clinical_required
+def labour_second_stage(labour_id):
+    pid = _labour_patient(labour_id)
+    return _do(lambda: LB.set_second_stage(get_db(), g.clinic, g.user, labour_id, at=(request.form.get("at") or "").strip() or None),
+               "The second stage is recorded.", url_for("maternity.labour_patient", pid=pid))
+
+
+@bp.post("/antenatal/labour/<int:labour_id>/stop")
+@clinical_required
+def labour_stop(labour_id):
+    pid = _labour_patient(labour_id)
+    return _do(lambda: LB.stop(get_db(), g.clinic, g.user, labour_id, request.form.get("reason")), "The labour record is stopped.",
+               url_for("maternity.labour_patient", pid=pid))
+
+
+@bp.post("/antenatal/labour/observation/<int:obs_id>/strike")
+@clinical_required
+def labour_strike(obs_id):
+    row = get_db().execute("""SELECT l.patient_id FROM labour_observations o JOIN labour_records l ON l.id = o.labour_id AND l.clinic_id = o.clinic_id
+                              WHERE o.id = ? AND o.clinic_id = ?""", (obs_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return _do(lambda: LB.strike(get_db(), g.clinic, g.user, obs_id, request.form.get("reason")), "The observations are struck out.",
+               url_for("maternity.labour_patient", pid=row["patient_id"]))

@@ -1,4 +1,4 @@
-# Dental OS, version 0.135
+# Dental OS, version 0.144
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.135: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.144: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -218,6 +218,12 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.121: immunisation reminders on the send list for records that agree to messages, never naming a vaccine.
 - 0.122: the mother and child summary, one page of antenatal, birth, postnatal, newborn and immunisation figures for any dates.
 - 0.123: family planning visits (method, supply, return date, stops with a reason), a list of who is late and the method mix.
+- 0.124: vaccine doses and family planning supplies taken from stock by batch, put back when not given, and traced on the batch page.
+- 0.125: child welfare visits (weight, length, arm measurement, vitamin A, deworming) with the WHO severe acute malnutrition marks.
+- 0.126: the TB treatment register: cases, bacteriological tests, WHO outcomes, the open-case register and the cohort report.
+- 0.127: the TB treatment card: doses by day and how they were taken, today's doses for many people at once, and a mark after 2 months with no dose.
+- 0.128: TB contact tracing: household contacts, screening, preventive treatment, and children under 5 marked when it is due.
+- 0.129: the malaria test-and-treat register: test, result, severity, treatment and referral, WHO-based checks, and a monthly report.
 - 0.130: emergency department depth, step two: a clinic's own waiting targets by triage level, the time of a senior review and of a
   bed request, a coded reason for a stay of more than four hours, and the board and report show them.
 - 0.131: dated tariff prices: a hospital tariff group can have a price that starts on a day, and a visit or an operation is charged
@@ -230,6 +236,15 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
   in force on the day of service. A payer's list can be imported with a start day too.
 - 0.135: charge what is clear: one button on the Not yet charged page charges every finished visit and theatre case where the clinic's diagnosis
   rules point to exactly one tariff group, and every bed stay whose ward has a rate. The rest is listed with the reason. Check first, then charge.
+- 0.136: the emergency board shows each adult's latest NEWS2 score, marks people with no readings, and prompts a triage check for a high score at level 3 to 5.
+- 0.137: emergency stays over four hours are marked on the board. At the merge the reason and its count were folded into 0.130.
+- 0.138: malaria prevention in pregnancy (IPTp-SP): doses from 13 weeks at least a month apart, none on co-trimoxazole, a due mark, and summary figures.
+- 0.139: malaria supplies from stock: RDT kits, antimalarials and SP taken on recording, put back when struck out, listed on the batch page.
+- 0.140: maternity early warning score: six readings scored on England's national MEWS bands (pregnancy and after birth), with the contact and repeat prompts, and a list of women whose score asks for action.
+- 0.141: death register: the WHO medical certificate of cause of death (Part 1 and 2, manner, external cause, surgery, autopsy, pregnancy, infant details), a printable certificate, and a register with maternal and newborn deaths marked for review.
+- 0.142: WHO Labour Care Guide: a labour record from 5 cm, observations with the Guide's alert criteria, dilatation and second-stage time limits, when the next fetal heart rate is due, and a list of women in labour.
+- 0.143: maternal and perinatal death review: the review of a death (ICD-MM cause group, the three delays, avoidable or not), actions with owners and due dates, and a list of deaths waiting for review.
+- 0.144: after a death: no message to a person who has died on any channel, one step to cancel visits still to come, switch off recalls and skip waiting messages, and the death shown on the patient's page.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

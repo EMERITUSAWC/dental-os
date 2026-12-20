@@ -275,13 +275,21 @@ def stock_recall(item_id, batch_id):
 @clinical_required
 def stock_batch(item_id, batch_id):
     """Who received medicine from one batch, for a recall. Nothing is sent from here."""
+    from .services import familyplanning as FPL
     db = get_db()
     item = _item_or_404(item_id)
     try:
         batch = STK.batch_info(db, g.clinic, item_id, batch_id)
     except STK.StockError:
         abort(404)
-    return render_template("stock_batch.html", i=item, b=batch, rows=STK.received_by(db, g.clinic["id"], batch_id), today=_today().isoformat())
+    return render_template("stock_batch.html", i=item, b=batch, rows=STK.received_by(db, g.clinic["id"], batch_id), today=_today().isoformat(),
+                           given=STK.supplied_from(db, g.clinic["id"], batch_id), fp_methods=FPL.METHODS,
+                           malaria_kinds=_malaria_kinds())
+
+
+def _malaria_kinds():
+    from .services import malaria
+    return malaria.STOCK_KINDS
 
 
 @bp.route("/stock/items/new", methods=["GET", "POST"])
