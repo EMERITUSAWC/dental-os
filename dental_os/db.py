@@ -193,6 +193,7 @@ REAGENT_LOCKED_MESSAGE = "Reagent, calibration and lot records are never changed
 IMPORT_LOCKED_MESSAGE = "An import record is never changed or deleted."
 SHARE_LOCKED_MESSAGE = "A result share is never changed or deleted. Withdraw it with a reason instead."
 QC_LOCKED_MESSAGE = "A quality control run cannot be changed or deleted. Run the control again."
+CD_LOCKED_MESSAGE = "Controlled drug checks, destructions and resolutions are never changed or deleted."
 RECALL_LOCKED_MESSAGE = "Lot numbers, draws, recall lines and closed recalls are never changed or deleted."
 PHARM_LOCKED_MESSAGE = "A dispensing record cannot be changed or deleted. Record a return with a reason."
 PHARM_CORE = ("qty", "clinic_id", "prescription_id", "prescription_item_id", "stock_item_id", "dispensed_by", "dispensed_at", "witness_id", "move_id", "note", "override_reason")
@@ -259,6 +260,9 @@ def lock_logs(conn):
                      "OR NEW.opened_at IS NOT OLD.opened_at OR NEW.opened_by IS NOT OLD.opened_by "
                      f"BEGIN SELECT RAISE(ABORT, '{RECALL_LOCKED_MESSAGE}'); END")
         conn.execute(f"CREATE TRIGGER IF NOT EXISTS pharm_recall_no_delete BEFORE DELETE ON pharm_recalls BEGIN SELECT RAISE(ABORT, '{RECALL_LOCKED_MESSAGE}'); END")
+        for tbl in ("cd_checks", "cd_destructions", "cd_resolutions"):
+            for ev in ("UPDATE", "DELETE"):
+                conn.execute(f"CREATE TRIGGER IF NOT EXISTS {tbl}_{ev.lower()}_locked BEFORE {ev} ON {tbl} BEGIN SELECT RAISE(ABORT, '{CD_LOCKED_MESSAGE}'); END")
         conn.commit()
         return
     conn._exec("CREATE OR REPLACE FUNCTION dos_keep_reagent() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
@@ -275,6 +279,10 @@ def lock_logs(conn):
                f"RAISE EXCEPTION '{RECALL_LOCKED_MESSAGE}'; END $$")
     for tbl in ("pharm_lots", "pharm_draws", "pharm_recall_actions"):
         conn._exec(f"CREATE OR REPLACE TRIGGER {tbl}_locked BEFORE UPDATE OR DELETE ON {tbl} FOR EACH ROW EXECUTE FUNCTION dos_lock_recall_logs()")
+    conn._exec("CREATE OR REPLACE FUNCTION dos_lock_cd() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+               f"RAISE EXCEPTION '{CD_LOCKED_MESSAGE}'; END $$")
+    for tbl in ("cd_checks", "cd_destructions", "cd_resolutions"):
+        conn._exec(f"CREATE OR REPLACE TRIGGER {tbl}_locked BEFORE UPDATE OR DELETE ON {tbl} FOR EACH ROW EXECUTE FUNCTION dos_lock_cd()")
     conn._exec("CREATE OR REPLACE FUNCTION dos_keep_recall() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
                "IF TG_OP = 'DELETE' OR OLD.status <> 'open' OR NEW.status <> 'closed' OR NEW.clinic_id IS DISTINCT FROM OLD.clinic_id "
                "OR NEW.item_id IS DISTINCT FROM OLD.item_id OR NEW.lot IS DISTINCT FROM OLD.lot OR NEW.reason IS DISTINCT FROM OLD.reason "

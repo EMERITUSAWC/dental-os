@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% from "_pharm_tabs.html" import tabs with context %}
+{% block title %}{{ _("Controlled drugs") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Controlled drugs register") }}</h1>
+{{ tabs('controlled') }}
+<section class="card"><p>{{ _("The register is the stock record for each controlled drug, with a running balance, who did each step and who witnessed it. Count each controlled drug with a second person every week and record it here. A count that does not match must be explained and closed by a manager.") }}</p>
+  <p class="muted">{{ _("A drug appears here when its medicine is marked controlled and linked to a stock item.") }}</p></section>
+<section class="card">
+  {% if rows %}<table><thead><tr><th>{{ _("Stock item") }}</th><th>{{ _("Balance") }}</th><th>{{ _("Last check") }}</th><th>{{ _("Check due") }}</th><th>{{ _("Discrepancies open") }}</th><th>{{ _("Witness missing") }}</th><th></th></tr></thead><tbody>
+  {% for r in rows %}<tr><td>{{ r.item.name }}</td><td>{{ r.balance }} {{ r.item.unit }}</td>
+    <td>{% if r.last_check %}{{ r.last_check.checked_at }}{% else %}{{ _("Never") }}{% endif %}</td>
+    <td>{% if r.due %}<strong>{{ _("Yes") }}</strong>{% else %}{{ _("No") }}{% endif %}</td>
+    <td>{{ r.open_discrepancies }}</td><td>{{ r.unwitnessed }}</td>
+    <td><a href="{{ url_for('pharm.controlled_item', item_id=r.item.id) }}">{{ _("Open register") }}</a></td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">{{ _("No controlled drugs yet.") }}</p>{% endif %}
+</section>
+{% endblock %}

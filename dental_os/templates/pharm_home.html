@@ -1,10 +1,6 @@
 {% extends "base.html" %}
 {% from "_pharm_tabs.html" import tabs with context %}
-{% block title %}{{ _("Pharmacy") }}{% if low %}<section class="card"><h2>{{ _("Running low") }}</h2>
-  <table><thead><tr><th>{{ _("Stock item") }}</th><th>{{ _("On hand") }}</th><th>{{ _("Reorder level") }}</th><th>{{ _("Supplier") }}</th></tr></thead><tbody>
-  {% for r in low %}<tr><td>{{ r.item.name }}</td><td>{{ r.level }} {{ r.item.unit }}</td><td>{{ r.item.reorder_level }}</td><td>{{ r.item.supplier_name or "" }}</td></tr>{% endfor %}
-  </tbody></table>
-</section>{% endif %}
+{% block title %}{{ _("Pharmacy") }}
 {% endblock %}
 {% block body %}
 <h1>{{ _("Pharmacy") }}</h1>
@@ -16,8 +12,15 @@
     <li>{{ _("Linked stock already expired") }}: <strong>{{ att.expired }}</strong></li>
     <li>{{ _("Medicines at or below the reorder level") }}: {{ att.low }}</li>
     <li>{{ _("Recalls open") }}: <strong>{{ att.recalls }}</strong></li>
+    {% if cd %}<li>{{ _("Controlled drugs due a check") }}: <strong>{{ cd.cd_due }}</strong></li>
+    <li>{{ _("Controlled drug discrepancies open") }}: <strong>{{ cd.cd_discrepancies }}</strong></li>{% endif %}
   </ul>
 </section>
+{% if low %}<section class="card"><h2>{{ _("Running low") }}</h2>
+  <table><thead><tr><th>{{ _("Stock item") }}</th><th>{{ _("On hand") }}</th><th>{{ _("Reorder level") }}</th><th>{{ _("Supplier") }}</th></tr></thead><tbody>
+  {% for r in low %}<tr><td>{{ r.item.name }}</td><td>{{ r.level }} {{ r.item.unit }}</td><td>{{ r.item.reorder_level }}</td><td>{{ r.item.supplier_name or "" }}</td></tr>{% endfor %}
+  </tbody></table>
+</section>{% endif %}
 <section class="card"><h2>{{ _("Waiting to dispense") }}</h2>
   {% if rows %}<table><thead><tr><th>{{ _("Patient") }}</th><th>{{ _("Issued") }}</th><th>{{ _("Lines left") }}</th><th></th></tr></thead><tbody>
   {% for r in rows %}<tr><td>{{ r.first_name }} {{ r.last_name }}</td><td>{{ r.issued_on }}</td><td>{{ r.todo }}</td><td><a href="{{ url_for('pharm.rx', rid=r.prescription_id) }}">{{ _("Open") }}</a></td></tr>{% endfor %}

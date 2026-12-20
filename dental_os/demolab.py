@@ -6,7 +6,7 @@ medicines in stock with one to reorder and one expiring, and prescriptions with 
 person, a real result or a real price. It goes through the same service functions the screens use, so every rule still applies."""
 from datetime import timedelta
 
-from .services import lis as L, lisqc as QC, lisreagent as LR, pharm as PH, pharmrecall as RC, portalres as PR, prescriptions as RX, stock as ST
+from .services import lis as L, lisqc as QC, lisreagent as LR, cdregister as CD, pharm as PH, pharmrecall as RC, portalres as PR, prescriptions as RX, stock as ST
 from .services import timeutil as T
 
 NOTE = "Demo order"          # marks the orders this file made, so a second run can see them
@@ -86,6 +86,12 @@ def seed_lab(conn, clinic_id):
     drugs = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM drugs WHERE clinic_id = ?", (cid,))}
     PH.link(conn, clinic, boss["id"], drugs["Amoxicillin"], amox)
     PH.link(conn, clinic, boss["id"], drugs["Ibuprofen"], ibu)
+    dzp_drug = RX.save_drug(conn, clinic, boss["id"], None, "Diazepam (demo)", "5 mg", "tablet", "1 tablet at night", 3, "6 tablets", "other", True, None)
+    dzp = ST.save_item(conn, clinic, boss["id"], None, "Diazepam 5 mg tablets (demo)", "DEMO-DZP", "tablets", "Medicines", supplier, 10, 100, 0, "Controlled drugs cupboard")
+    RC.receive(conn, clinic, boss["id"], dzp, 30, "DEMO-DZP-01", expires_on=(today + timedelta(days=500)).isoformat(), note="Demo delivery")
+    PH.link(conn, clinic, boss["id"], dzp_drug, dzp)
+    if assistant["id"] != dentist["id"]:
+        CD.check(conn, clinic, assistant, dzp, 29, dentist["id"], "Made-up discrepancy for the demo: one tablet cannot be found")
     pharmacy = ""
     if not (clinic["address"] or "").strip():
         pharmacy = "stock but no prescriptions, because the clinic has no address yet (add it under Settings, it is printed on prescriptions)"

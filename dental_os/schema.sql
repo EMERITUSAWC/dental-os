@@ -3056,3 +3056,42 @@ CREATE TABLE IF NOT EXISTS pharm_recall_actions (        -- who was told what ab
   done_by INTEGER REFERENCES users(id)
 );
 CREATE INDEX IF NOT EXISTS idx_pharm_actions ON pharm_recall_actions(clinic_id, recall_id, dispense_id, id);
+
+-- Version 0.86: controlled drugs register. The running balance comes from the stock ledger; these tables hold the checks,
+-- witnessed destructions and how each discrepancy was dealt with. Never edited or deleted; see the triggers in db.py.
+CREATE TABLE IF NOT EXISTS cd_checks (                   -- a physical count of a controlled drug, checked by a second person
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  expected INTEGER NOT NULL,                             -- what the stock ledger said at that moment
+  counted INTEGER NOT NULL CHECK (counted >= 0),
+  discrepancy INTEGER NOT NULL DEFAULT 0,
+  note TEXT,
+  checked_by INTEGER NOT NULL REFERENCES users(id),
+  witness_id INTEGER NOT NULL REFERENCES users(id),
+  checked_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cd_checks ON cd_checks(clinic_id, item_id, id);
+
+CREATE TABLE IF NOT EXISTS cd_destructions (             -- controlled stock destroyed or wasted, with a witness
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  reason TEXT NOT NULL,
+  move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  done_by INTEGER NOT NULL REFERENCES users(id),
+  witness_id INTEGER NOT NULL REFERENCES users(id),
+  done_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cd_destructions ON cd_destructions(clinic_id, item_id, id);
+
+CREATE TABLE IF NOT EXISTS cd_resolutions (              -- how a discrepancy was dealt with, by a manager
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  check_id INTEGER NOT NULL UNIQUE REFERENCES cd_checks(id),
+  note TEXT NOT NULL,
+  move_id INTEGER REFERENCES stock_moves(id),            -- the correction posted to the ledger, if any
+  resolved_by INTEGER NOT NULL REFERENCES users(id),
+  resolved_at TEXT NOT NULL
+);

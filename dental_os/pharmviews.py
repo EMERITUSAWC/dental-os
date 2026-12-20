@@ -3,7 +3,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import permissions, pharm as P, pharmrecall as RC, prescriptions as RX, stock as ST
+from .services import permissions, cdregister as CD, pharm as P, pharmrecall as RC, prescriptions as RX, stock as ST
 
 bp = Blueprint("pharm", __name__)
 
@@ -29,7 +29,8 @@ def _checkers(db, cid):
 @clinical_required
 def home():
     db, cid = get_db(), g.clinic["id"]
-    return render_template("pharm_home.html", att=P.attention(db, g.clinic), rows=P.queue(db, cid), low=P.low_stock(db, g.clinic))
+    return render_template("pharm_home.html", att=P.attention(db, g.clinic), rows=P.queue(db, cid), low=P.low_stock(db, g.clinic),
+                           cd=CD.attention(db, g.clinic) if CD.items(db, g.clinic) else None)
 
 
 @bp.get("/pharmacy/rx/<int:rid>")
@@ -209,3 +210,95 @@ def recall_close(rid):
     except RC.RecallError as exc:
         _fail(exc)
     return redirect(url_for("pharm.recall", rid=rid))
+
+
+# ------------------------------------------------------------------------------------------------ controlled drugs register
+def _cd_item_or_404(item_id):
+    db, cid = get_db(), g.clinic["id"]
+    if not CD.is_controlled(db, cid, item_id) or not ST.get_item(db, cid, item_id):
+        abort(404)
+    return ST.get_item(db, cid, item_id)
+
+
+def _staff(db, cid):
+    return _checkers(db, cid)
+
+
+@bp.get("/pharmacy/controlled")
+@clinical_required
+def controlled():
+    return render_template("cd_home.html", rows=CD.items(get_db(), g.clinic), every=CD.CHECK_EVERY_DAYS)
+
+
+@bp.get("/pharmacy/controlled/<int:item_id>")
+@clinical_required
+def controlled_item(item_id):
+    db, cid = get_db(), g.clinic["id"]
+    item = _cd_item_or_404(item_id)
+    return render_template("cd_item.html", item=item, entries=CD.register(db, cid, item_id), balance=ST.level(db, cid, item_id),
+                           checks=CD.checks(db, cid, item_id), open_d={d["id"] for d in CD.discrepancies(db, cid, item_id)},
+                           staff=[u for u in _staff(db, cid) if u["id"] != g.user["id"]], can_resolve=g.user["role"] == "manager")
+
+
+@bp.get("/pharmacy/controlled/<int:item_id>.csv")
+@clinical_required
+def controlled_csv(item_id):
+    import csv
+    import io
+    from flask import Response
+    db, cid = get_db(), g.clinic["id"]
+    item = _cd_item_or_404(item_id)
+    buf = io.StringIO()
+    csv.writer(buf).writerows(CD.csv_rows(db, cid, item_id))
+    r = Response(buf.getvalue(), mimetype="text/csv")
+    r.headers["Content-Disposition"] = 'attachment; filename="controlled-drug-register-%d.csv"' % item["id"]
+    r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@bp.post("/pharmacy/controlled/<int:item_id>/check")
+@clinical_required
+def controlled_check(item_id):
+    db = get_db()
+    _cd_item_or_404(item_id)
+    f = request.form
+    try:
+        CD.check(db, g.clinic, g.user, item_id, f.get("counted", type=int), f.get("witness_id", type=int), f.get("note"))
+        db.commit()
+        flash("Check recorded.", "ok")
+    except CD.CdError as exc:
+        _fail(exc)
+    return redirect(url_for("pharm.controlled_item", item_id=item_id))
+
+
+@bp.post("/pharmacy/controlled/<int:item_id>/destroy")
+@clinical_required
+def controlled_destroy(item_id):
+    db = get_db()
+    _cd_item_or_404(item_id)
+    f = request.form
+    try:
+        CD.destroy(db, g.clinic, g.user, item_id, f.get("qty", type=int), f.get("reason"), f.get("witness_id", type=int))
+        db.commit()
+        flash("Destruction recorded.", "ok")
+    except CD.CdError as exc:
+        _fail(exc)
+    return redirect(url_for("pharm.controlled_item", item_id=item_id))
+
+
+@bp.post("/pharmacy/controlled/<int:item_id>/resolve/<int:check_id>")
+@manager_required
+def controlled_resolve(item_id, check_id):
+    db = get_db()
+    _cd_item_or_404(item_id)
+    f = request.form
+    try:
+        row = db.execute("SELECT item_id FROM cd_checks WHERE id = ? AND clinic_id = ?", (check_id, g.clinic["id"])).fetchone()
+        if not row or row["item_id"] != item_id:
+            abort(404)
+        CD.resolve(db, g.clinic, g.user, check_id, f.get("note"), adjust=bool(f.get("adjust")))
+        db.commit()
+        flash("Discrepancy closed.", "ok")
+    except CD.CdError as exc:
+        _fail(exc)
+    return redirect(url_for("pharm.controlled_item", item_id=item_id))

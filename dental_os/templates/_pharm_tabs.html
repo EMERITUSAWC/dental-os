@@ -2,6 +2,7 @@
 <p class="tabs">
   <a href="{{ url_for('pharm.home') }}" class="{{ 'on' if on == 'home' }}">{{ _("Waiting to dispense") }}</a>
   <a href="{{ url_for('pharm.receive') }}" class="{{ 'on' if on == 'receive' }}">{{ _("Receive stock") }}</a>
+  <a href="{{ url_for('pharm.controlled') }}" class="{{ 'on' if on == 'controlled' }}">{{ _("Controlled drugs") }}</a>
   <a href="{{ url_for('pharm.recalls') }}" class="{{ 'on' if on == 'recalls' }}">{{ _("Recalls") }}</a>
   {% if user.role == 'manager' %}<a href="{{ url_for('pharm.links') }}" class="{{ 'on' if on == 'links' }}">{{ _("Stock links") }}</a>{% endif %}
 </p>
