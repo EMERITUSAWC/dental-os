@@ -5,7 +5,9 @@ import datetime
 
 from tests import test_v207
 from tests.test_v207 import Svc as Base
-from dental_os.services import turnaround as TA
+from unittest import mock
+
+from dental_os.services import labtests as LT, turnaround as TA
 
 
 def utc(day, hh, mm=0):
@@ -58,6 +60,9 @@ class Targets(Base):
         hb = r["rows"][0]
         self.assertEqual((hb["routine"]["with_target"], hb["routine"]["in_target"], hb["routine"]["in_target_share"]), (2, 1, 50.0))  # 120 on the dot is in
         self.assertEqual((hb["urgent"]["with_target"], hb["urgent"]["in_target"]), (0, 0))
+        self.setgoal("imaging", "urgent", "1000")                                                         # an imaging target only
+        self.assertEqual(TA.report(self.conn, self.clinic, "2026-12-08", "2026-12-08")["lab"]["urgent"]["with_target"], 0)
+        self.setgoal("imaging", "urgent", "")
         self.assertEqual((hb["all"]["with_target"], hb["all"]["in_target"]), (2, 1))
         self.setgoal("lab", "urgent", "39")
         r = TA.report(self.conn, self.clinic, "2026-12-08", "2026-12-08")
@@ -66,6 +71,8 @@ class Targets(Base):
         self.setgoal("imaging", "routine", "110")
         im = TA.report(self.conn, self.clinic, "2026-12-08", "2026-12-08")["imaging"]["all"]
         self.assertEqual((im["with_target"], im["in_target"]), (1, 1))
+        lab = TA.report(self.conn, self.clinic, "2026-12-08", "2026-12-08")["lab"]["all"]
+        self.assertEqual((lab["with_target"], lab["in_target"]), (3, 1))                                # imaging's target is not the lab's
 
     def test_open_orders_past_their_target(self):
         self.scene()
@@ -82,6 +89,18 @@ class Targets(Base):
         self.setgoal("lab", "urgent", "1")                                                                # glucose ordered on the 9th, urgent
         self.assertEqual([x["name"] for x in TA.overdue(self.conn, self.clinic, now=utc(9, 9))], ["Panoramic X-ray", "Haemoglobin", "glucose"])
         self.assertEqual(TA.overdue(self.conn, self.other, now=utc(9, 9)), [])
+        self.setgoal("imaging", "urgent", "1400")                                                         # now the lab test is the furthest over
+        self.assertEqual([(x["name"], x["over"]) for x in TA.overdue(self.conn, self.clinic, now=utc(9, 9))],
+                         [("Haemoglobin", 1320), ("glucose", 59), ("Panoramic X-ray", 40)])
+        self.img("reported", "urgent", "2026-12-08 08:00:00", "2026-12-08 08:10:00", "2026-12-08 08:40:00", pid=1, name="Written up")
+        other = LT.save_test(self.conn, self.other, 1, None, "HB", "Haemoglobin", "blood", "g/dL", "12", "16", "0")
+        self.lab(other, "Other clinic", "ordered", "routine", "2026-12-08 08:00:00", pid=3, clinic=2)
+        self.conn.commit()
+        names = [x["name"] for x in TA.overdue(self.conn, self.clinic, now=utc(9, 9))]
+        self.assertIn("Written up", names)                                                                # a written report not yet checked is open
+        self.assertNotIn("Other clinic", names)
+        with mock.patch.object(TA, "_utc_now", return_value=utc(8, 9)):
+            self.assertEqual(TA.overdue(self.conn, self.clinic), [])                                      # no time given: the UTC clock
         early = TA.overdue(self.conn, self.clinic, now=utc(7, 0))
         self.assertEqual(early, [])                                                                       # never less than nothing open
 
@@ -113,9 +132,15 @@ class Pages(Base):
         out = self.post(mgr, "/labtests/turnaround/target", {"lab_urgent": "60", "lab_routine": "x"}, follow_redirects=True).get_data(as_text=True)
         self.assertIn("Give the target as whole minutes from 1 to 10080, or leave it blank.", out)
         self.assertEqual(TA.targets(self.conn, 1), {})                                                  # all or nothing
+        self.post(mgr, "/labtests/turnaround/target", {"lab_routine": "60", "imaging_urgent": "soon"})
+        self.assertEqual(TA.targets(self.conn, 1), {})                                                  # a later wrong one: nothing saved
         self.post(mgr, "/labtests/turnaround/target", {"lab_urgent": "60", "imaging_routine": "240"})
         self.assertEqual(TA.targets(self.conn, 1), {("lab", "urgent"): 60, ("imaging", "routine"): 240})
         page = self.page(mgr, "/labtests/turnaround")
         self.assertIn('value="60"', page)
         self.assertIn("Haemoglobin", page.split("Open orders past their target")[1].split("</section>")[0])
         self.assertIn('href="/labtests/patient/1"', page)
+        today = now.strftime("%Y-%m-%d")
+        self.lab(self.gl, "glucose", "verified", "urgent", today + " 00:00:00", today + " 00:10:00", today + " 00:20:00", today + " 00:30:00", pid=2)
+        self.conn.commit()
+        self.assertIn("1 / 1 (100.0%)", self.page(mgr, f"/labtests/turnaround?start={today}&end={today}"))
