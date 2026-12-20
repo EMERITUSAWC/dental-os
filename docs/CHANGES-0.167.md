@@ -36,4 +36,6 @@ Pharmacy could only hand over a prescription item once, in one go. When the shel
 
 ## Tests
 
-`tests.test_v167` (16 tests).
+`tests.test_v167` (18 tests). Run on SQLite with the nearby modules (`test_v09`, `test_v83`, `test_v88`, `test_v107`, `test_v166`): 261 tests OK. The same modules on PostgreSQL 16: 261 tests OK.
+
+59 deliberate breaks of the new code were tried. The first round caught 55; tests were added for a closed accounting period, the last day itself and the order of the list, and on the second round 58 of 59 are caught. The one left drops the check that the dispense is still live, which changes nothing: taking a dispense back always closes its open owing first.
