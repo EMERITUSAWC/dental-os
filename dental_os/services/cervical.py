@@ -139,8 +139,7 @@ def due(born, hiv, screens, today):
         return ("refer" if last["result"] == "suspected_cancer" else "treat"), last_day
     if last["triage"] == "negative":
         return "retest_triage", add_months(last_day, AFTER_TRIAGE_MONTHS_HIV if hiv else AFTER_TRIAGE_MONTHS)
-    if born and years(born, today) > STOP_AFTER_AGE and len(standing) >= 2 and standing[-2]["result"] == "negative" \
-            and standing[-2]["triage"] != "negative" and not standing[-2]["treated_on"]:
+    if born and years(born, today) > STOP_AFTER_AGE and len(standing) >= 2 and standing[-2]["result"] == "negative":
         return None, None
     gap = (HPV_YEARS_HIV if hiv else HPV_YEARS) if last["method"] == "hpv_dna" else VIA_YEARS
     return "routine", add_months(last_day, 12 * gap)

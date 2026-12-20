@@ -242,3 +242,22 @@ class Pages(Svc):
             self.assertEqual(self.post(asst, url, {"reason": "duplicate"}).status_code, 404, url)
         self.assertEqual(asst.get("/cervical/patient/3").status_code, 404)
         self.assertNotEqual(self.login("desk").get("/cervical").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_untreated_positive_before_is_not_a_negative(self):
+        self.conn.execute("UPDATE patients SET dob = '1975-01-01' WHERE id = 1")
+        self.conn.commit()
+        self.scr("positive", -400, "via")
+        self.scr("negative", -10, "via")
+        self.assertEqual(self.nxt()[0], "routine")
+
+    def test_struck_hiv_case_does_not_count(self):
+        self.conn.execute("UPDATE patients SET dob = '2001-06-01' WHERE id = 1")
+        self.conn.commit()
+        c = H.open_case(self.conn, self.clinic, self.user("asst"), 1, iso(-30), None, "", now=day())
+        self.conn.commit()
+        self.assertEqual(self.nxt(), ("first", "2026-06-01"))
+        H.strike_case(self.conn, self.clinic, self.user("dent"), c, "wrong_person", now=day())
+        self.conn.commit()
+        self.assertEqual(self.nxt(), ("first", "2031-06-01"))
