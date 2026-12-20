@@ -51,17 +51,20 @@ class Authorise(Svc):
                               (6, 6, "from 7 to 91"), (6, 92, "from 7 to 91"), (6, "", "from 7 to 91"), (13, 29, "at most a year"),
                               (5, 91, "at most a year")):
             self.assertIn(words, self.rrefused(R.authorise, d, rx_id, n, gap))
-        sid = R.authorise(self.conn, self.clinic, self.user("mgr"), rx_id, " 13 ", "28")
+        sid = R.authorise(self.conn, self.clinic, self.user("dent"), rx_id, " 13 ", "28")
         self.conn.commit()
         s = R.get(self.conn, 1, sid)
         self.assertEqual((s["issues"], s["interval_days"], s["status"], s["patient_id"], s["started_on"]),
                          (13, 28, "active", 1, RX.get(self.conn, 1, rx_id)["issued_on"]))
         first = R.issues(self.conn, sid)
-        self.assertEqual([(i["issue_no"], i["prescription_id"], i["due_on"]) for i in first], [(1, rx_id, s["started_on"])])
+        self.assertEqual([(i["issue_no"], i["prescription_id"], i["due_on"], i["issued_by"]) for i in first],
+                         [(1, rx_id, s["started_on"], self.user("dent")["id"])])
         self.assertIn("already part of a repeat", self.rrefused(R.authorise, d, rx_id, 6, 28))
         self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'repeat.authorise'").fetchone()[0],
                          f"repeat {sid}: 13 issues, every 28 days")
         self.assertIsNone(R.get(self.conn, 2, sid))
+        rx2, _ = self.rx("Paracetamol")
+        self.assertTrue(R.authorise(self.conn, self.clinic, self.user("mgr"), rx2, 2, 7))
 
     def test_what_cannot_be_repeated(self):
         d = self.user("dent")
@@ -114,7 +117,7 @@ class Issues(Svc):
         s = R.get(self.conn, 1, sid)
         self.assertEqual(s["status"], "finished")
         self.assertIsNone(R.next_issue(self.conn, s))
-        self.assertIn("new prescription", self.rrefused(R.issue, self.user("asst"), sid, True, True, now=self.on(84)))
+        self.assertIn("This repeat has ended", self.rrefused(R.issue, self.user("asst"), sid, True, True, now=self.on(84)))
         self.assertEqual(len(R.issues(self.conn, sid)), 3)
 
     def test_timing(self):
