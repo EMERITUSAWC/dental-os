@@ -6,7 +6,8 @@
 <section class="card">
 {% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Device") }}</th><th>{{ _("Where") }}</th><th>{{ _("Put in") }}</th><th>{{ _("Status") }}</th></tr>
   {% for r in rows %}<tr><td><a href="{{ url_for('devices.visit', vid=r.visit_id) }}">{{ _(kinds[r.kind]) }}</a></td><td>{{ r.site }}</td><td class="nw">{{ r.inserted_at }}</td>
-    <td>{% if r.status == 'left_in' %}<span class="pill bad">{{ _(status_words[r.status]) }}</span>{% else %}{{ _(status_words[r.status]) }}{% endif %}{% if r.removed_at %} {{ r.removed_at }}{% endif %}</td></tr>{% endfor %}
+    <td>{% if r.status == 'left_in' %}<span class="pill bad">{{ _(status_words[r.status]) }}</span>{% else %}{{ _(status_words[r.status]) }}{% endif %}{% if r.removed_at %} {{ r.removed_at }}{% endif %}
+      {% for e in r.infections %}<br><span class="pill {{ 'muted' if e.void_reason else 'bad' }}">{{ _(events[e.event]) }} {{ e.event_on }}{% if e.void_reason %}: {{ _(infection_strike_reasons[e.void_reason]) }}{% endif %}</span>{% endfor %}</td></tr>{% endfor %}
 </table></div>{% else %}<p class="muted">{{ _("No lines or catheters are recorded for this person.") }}</p>{% endif %}
 </section>
 {% endblock %}

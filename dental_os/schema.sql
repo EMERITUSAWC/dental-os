@@ -5639,3 +5639,21 @@ CREATE TABLE IF NOT EXISTS ssi_settings (
   clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
   follow_days INTEGER NOT NULL CHECK (follow_days BETWEEN 1 AND 90)
 );
+
+-- 0.197: infections linked to lines and catheters (CLABSI on a central or PICC line, CAUTI on a urinary catheter), one live record per
+-- device, with the date of the event. The timing rule (in more than two days, still in that day or the day before) is checked in the code.
+CREATE TABLE IF NOT EXISTS device_infections (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  device_id INTEGER NOT NULL REFERENCES invasive_devices(id),
+  event TEXT NOT NULL CHECK (event IN ('clabsi','cauti')),
+  event_on TEXT NOT NULL,                                 -- YYYY-MM-DD
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  recorded_at TEXT NOT NULL,
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_device','entered_in_error','not_confirmed')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_device_infections_patient ON device_infections(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_device_infections_live ON device_infections(device_id) WHERE void_reason = '';

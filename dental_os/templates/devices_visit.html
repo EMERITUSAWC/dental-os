@@ -6,6 +6,13 @@
 {% for r in rows %}<section class="card"><h2>{{ _(kinds[r.kind]) }}{% if r.site %} <span class="muted small">{{ r.site }}</span>{% endif %}</h2>
   <p class="small">{{ _("Put in") }} {{ r.inserted_at }}. {{ _(status_words[r.status]) }}{% if r.removed_at %} {{ r.removed_at }}: {{ _(removal_reasons[r.removal_reason]) }}{% endif %}{% if r.void_reason %}: {{ _(strike_reasons[r.void_reason]) }}{% endif %}</p>
   {% if r.reviews %}<ul class="small">{% for rv in r.reviews %}<li>{{ rv.reviewed_at }}: {{ _("Still needed") if rv.still_needed else _("No longer needed") }}, {{ _("site all right") if rv.site_ok else _("site not all right") }} ({{ rv.display_name }})</li>{% endfor %}</ul>{% endif %}
+  {% for e in r.infections %}<p class="small"><span class="pill {{ 'muted' if e.void_reason else 'bad' }}">{{ _(events[e.event]) }}</span> {{ e.event_on }} ({{ e.display_name }}){% if e.void_reason %}: {{ _("Struck out") }}, {{ _(infection_strike_reasons[e.void_reason]) }}{% elif user.role in ('manager', 'dentist') %}
+    <form method="post" action="{{ url_for('devices.infection_strike', eid=e.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select name="reason" aria-label="{{ _('Reason for striking out') }}">{% for k, l in infection_strike_reasons.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select> <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</p>{% endfor %}
+  {% if r.kind in device_event and r.status != 'struck' and not (r.infections | selectattr('void_reason', 'equalto', '') | list) %}
+  <form method="post" action="{{ url_for('devices.infection', did=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input name="on" placeholder="2026-12-31" aria-label="{{ _('Date of the infection') }}" style="width:120px"> <button type="submit">{{ _("Record an infection linked to this device") }}</button></form>
+  <p class="muted small">{{ _("Counted only from the third day the device was in, and only if it was still in that day or the day before (NHSN). The clinician decides whether the infection meets the definition.") }}</p>{% endif %}
   {% if r.status == 'in' %}
   <form method="post" action="{{ url_for('devices.review', did=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <label><input type="checkbox" name="still_needed" value="1" checked> {{ _("Still needed") }}</label> <label><input type="checkbox" name="site_ok" value="1" checked> {{ _("Site all right") }}</label>
