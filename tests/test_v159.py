@@ -215,3 +215,51 @@ class Pages(Svc):
         self.assertEqual(asst.get("/nutrition/visit/9999").status_code, 404)
         self.assertIn("one year or less", self.page(asst, "/nutrition?start=2020-01-01&end=2026-12-31"))
         self.assertNotEqual(self.login("desk").get("/nutrition").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_edges(self):
+        a = self.user("asst")
+        done = self.stay(2)
+        V.finish(self.conn, self.clinic, 1, done, "home", now=mins(5))
+        self.conn.commit()
+        self.assertIn("going on", self.nrefused(NU.screen, a, done, "70", 170))
+        vid = self.stay(1)
+        for w in ("Infinity", "-Infinity", "sNaN"):
+            self.assertIn("weight in kg", self.nrefused(NU.screen, a, vid, w, 170))
+        high = self.scr(vid, "50", 170, at=30)
+        NU.refer(self.conn, self.clinic, a, high["id"], now=mins(40))
+        self.conn.commit()
+        self.assertEqual(NU.board(self.conn, self.clinic, now=mins(50))["not_referred"], [])
+
+    def test_shares_pages_and_database(self):
+        s = [self.stay(1), self.stay(2), self.stay(self.person())]
+        for vid in s[:2]:
+            self.scr(vid, "50", 170, at=30)
+        self.assertEqual(NU.report(self.conn, self.clinic, TODAY, TODAY)["screened"], 67)
+        self.scr(s[2], "50", 170, at=30)
+        for row in self.conn.execute("SELECT id FROM nutrition_screens ORDER BY id LIMIT 2").fetchall():
+            NU.refer(self.conn, self.clinic, self.user("asst"), row[0], now=mins(40))
+        self.conn.commit()
+        self.assertEqual(NU.report(self.conn, self.clinic, TODAY, TODAY)["referred"], 67)
+        low = self.scr(s[0], "70", 170, at=50)
+        with self.assertRaises(Exception):
+            self.conn.execute("UPDATE nutrition_screens SET referred_at = '2026-12-08 11:00', referred_by = 1 WHERE id = ?", (low["id"],))
+        self.conn.rollback()
+        judged = self.scr(s[1], None, None, None, False, "low", at=50)
+        with self.assertRaises(Exception):
+            self.conn.execute("UPDATE nutrition_screens SET risk = 'none' WHERE id = ?", (judged["id"],))
+        self.conn.rollback()
+
+    def test_page_inputs(self):
+        from dental_os.services.timeutil import now_local
+        now = now_local(self.clinic["timezone"])
+        vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
+        self.conn.commit()
+        asst = self.login("asst")
+        self.assertIn("whole centimetres", self.post(asst, f"/nutrition/visit/{vid}/screen", {"weight": "70", "height": "170.5"},
+                                                     follow_redirects=True).get_data(as_text=True))
+        self.post(asst, f"/nutrition/visit/{vid}/screen", {"weight": "70", "height": "170", "judged": " "})
+        r = self.conn.execute("SELECT id, risk FROM nutrition_screens").fetchone()
+        self.assertEqual(r[1], "low")
+        self.assertNotIn(f"/nutrition/screen/{r[0]}/refer", self.page(asst, f"/nutrition/visit/{vid}"))
