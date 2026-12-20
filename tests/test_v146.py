@@ -209,3 +209,27 @@ class Pages(Svc):
                     "/child-welfare/wasting/case/9999/strike", "/child-welfare/wasting/visit/9999/strike"):
             self.assertEqual(self.post(asst, url, {"reason": "duplicate"}).status_code, 404, url)
         self.assertNotEqual(self.login("desk").get("/child-welfare/wasting").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_front_desk_cannot_add_a_visit(self):
+        c = self.opened()
+        self.assertIn("clinical staff", self.wrefused(WS.add_visit, self.user("desk"), c, 120, None, "none", 8000, 0, iso(0)))
+        self.assertIn("clinical staff", self.wrefused(WS.close, self.user("desk"), c, "referred", iso(0)))
+
+    def test_board_order_and_closed_cases(self):
+        c = self.opened(on=-20)
+        self.conn.execute("UPDATE patients SET dob = '2025-06-08' WHERE id = 1")
+        self.conn.commit()
+        c1 = WS.open_case(self.conn, self.clinic, self.user("asst"), 1, 110, None, "none", 8000, "outpatient", 0, iso(-9), now=day())
+        self.conn.commit()
+        self.assertEqual([x["id"] for x in WS.board(self.conn, self.clinic, now=day())], [c, c1])
+        WS.close(self.conn, self.clinic, self.user(), c1, "referred", now=day())
+        self.conn.commit()
+        self.assertEqual([x["id"] for x in WS.board(self.conn, self.clinic, now=day())], [c])
+
+    def test_struck_cases_not_in_the_report(self):
+        c = self.opened(on=-5)
+        WS.strike_case(self.conn, self.clinic, self.user(), c, "duplicate", now=day())
+        self.conn.commit()
+        self.assertEqual(WS.report(self.conn, self.clinic, iso(-30), iso(0))["opened"], 0)
