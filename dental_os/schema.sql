@@ -4477,3 +4477,40 @@ CREATE TABLE IF NOT EXISTS wasting_visits (
 );
 CREATE INDEX IF NOT EXISTS idx_wasting_visits_case ON wasting_visits(clinic_id, case_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_wasting_visits_day ON wasting_visits(clinic_id, case_id, seen_on) WHERE void_reason = '';
+
+-- 0.147: sickle cell register. Haemoglobin test results (confirmed when two tests on different days agree) and follow-up reviews for sickle cell
+-- disease: penicillin, hydroxyurea and transcranial Doppler speed (NHLBI Expert Panel Report 2014).
+CREATE TABLE IF NOT EXISTS sickle_tests (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  tested_on TEXT NOT NULL,
+  method TEXT NOT NULL CHECK (method IN ('newborn_screen','electrophoresis','hplc','point_of_care')),
+  result TEXT NOT NULL CHECK (result IN ('AA','AS','AC','SS','SC','Sb0','Sb+','other')),
+  sample_ref TEXT NOT NULL DEFAULT '' CHECK (length(sample_ref) <= 40),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_sickle_tests_patient ON sickle_tests(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sickle_tests_day ON sickle_tests(clinic_id, patient_id, tested_on, method) WHERE void_reason = '';
+
+CREATE TABLE IF NOT EXISTS sickle_reviews (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  seen_on TEXT NOT NULL,
+  penicillin TEXT NOT NULL CHECK (penicillin IN ('taking','not_taking','stopped')),
+  hydroxyurea TEXT NOT NULL CHECK (hydroxyurea IN ('taking','offered','declined','not_offered')),
+  tcd_cm_s INTEGER CHECK (tcd_cm_s IS NULL OR tcd_cm_s BETWEEN 1 AND 400),
+  note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_sickle_reviews_patient ON sickle_reviews(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sickle_reviews_day ON sickle_reviews(clinic_id, patient_id, seen_on) WHERE void_reason = '';

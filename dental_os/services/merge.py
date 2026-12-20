@@ -154,6 +154,9 @@ def merge(db, clinic, user_id, keep_id, dup_id, confirm):
     if db.execute("SELECT COUNT(*) FROM wasting_cases WHERE clinic_id = ? AND patient_id IN (?, ?) AND outcome = '' AND void_reason = ''",
                   (cid, keep_id, dup_id)).fetchone()[0] > 1:
         raise MergeError("Both records have a wasting case going on. Close or strike out the wrong one first, then merge.")     # 0.146
+    if db.execute("SELECT COUNT(DISTINCT result) FROM sickle_tests WHERE clinic_id = ? AND patient_id IN (?, ?) AND void_reason = ''",
+                  (cid, keep_id, dup_id)).fetchone()[0] > 1:
+        raise MergeError("The two records have different sickle cell results. Strike out the wrong test first, then merge.")     # 0.147
     moved, left = {}, []
     for t in TABLES:
         where = "patient_id = ? AND clinic_id = ?" if _has_clinic(t) else "patient_id = ?"
