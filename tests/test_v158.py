@@ -273,3 +273,34 @@ class Pages(Svc):
         self.assertEqual(dent.get("/falls/visit/9999").status_code, 404)
         self.assertIn("one year or less", self.page(dent, "/falls?start=2020-01-01&end=2026-12-31"))
         self.assertNotEqual(self.login("desk").get("/falls").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_edges(self):
+        a, d = self.user("asst"), self.user("dent")
+        done = self.stay(2)
+        V.finish(self.conn, self.clinic, 1, done, "home", now=mins(5))
+        self.conn.commit()
+        self.assertIn("going on", self.frefused(FA.assess, a, done, ALL))
+        vid = self.stay(1)
+        self.assertIn("from the list", self.frefused(FA.assess, a, vid, {"vision": True}))
+        self.assertIn("50 or over", self.frefused(FA.assess, a, self.stay(self.person("1977-12-01")), ALL, "Stroke"))
+        fid = self.fall(vid, at=60)
+        FA.examine(self.conn, self.clinic, d, fid, "none", at=stamp(mins(90)), now=mins(200))
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT examined_at FROM inpatient_falls").fetchone()[0], stamp(mins(90)))
+        for sql in ("UPDATE inpatient_falls SET injury_signs = 1, moved_safely = 1, examined_at = NULL, examined_by = NULL, harm = NULL",
+                    "UPDATE inpatient_falls SET examined_by = NULL"):
+            with self.assertRaises(Exception, msg=sql):
+                self.conn.execute(sql)
+            self.conn.rollback()
+
+    def test_anonymise_leaves_an_empty_condition_empty(self):
+        pid = self.person()
+        vid = self.stay(pid)
+        self.ass(vid)
+        V.finish(self.conn, self.clinic, 1, vid, "home", now=mins(40))
+        self.conn.commit()
+        privacy.anonymise(self.conn, self.clinic, self.user("mgr")["id"], pid, "Asked to be forgotten", privacy.ANONYMISE_WORD)
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT reason FROM falls_assessments").fetchone()[0], "")
