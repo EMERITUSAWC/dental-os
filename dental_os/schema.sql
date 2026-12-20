@@ -4774,3 +4774,49 @@ CREATE TABLE IF NOT EXISTS vte_doses (                    -- the first dose of d
   given_by INTEGER NOT NULL REFERENCES users(id)
 );
 CREATE INDEX IF NOT EXISTS idx_vte_doses_patient ON vte_doses(clinic_id, patient_id);
+
+-- 0.156: pressure ulcer prevention and care for adults admitted (services/pressure.py)
+CREATE TABLE IF NOT EXISTS pressure_assessments (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  kind TEXT NOT NULL CHECK (kind IN ('admission','review')),
+  risk TEXT NOT NULL CHECK (risk IN ('none','at_risk','high')),
+  scale TEXT NOT NULL CHECK (scale IN ('judgement','braden','waterlow','norton')),
+  score INTEGER CHECK (score IS NULL OR score BETWEEN 0 AND 99),
+  skin_checked INTEGER NOT NULL DEFAULT 0 CHECK (skin_checked IN (0,1)),
+  assessed_at TEXT NOT NULL,
+  assessed_by INTEGER NOT NULL REFERENCES users(id),
+  CHECK ((scale = 'judgement') = (score IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_pressure_admission_assessment ON pressure_assessments(visit_id) WHERE kind = 'admission';
+CREATE INDEX IF NOT EXISTS idx_pressure_assessments_patient ON pressure_assessments(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_pressure_assessments_visit ON pressure_assessments(clinic_id, visit_id);
+CREATE TABLE IF NOT EXISTS pressure_turns (               -- each change of position
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  turned_at TEXT NOT NULL,
+  turned_by INTEGER NOT NULL REFERENCES users(id),
+  UNIQUE (visit_id, turned_at)
+);
+CREATE INDEX IF NOT EXISTS idx_pressure_turns_patient ON pressure_turns(clinic_id, patient_id);
+CREATE TABLE IF NOT EXISTS pressure_ulcers (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  site TEXT NOT NULL CHECK (site != ''),                  -- where on the body, a word or two; cleared when the person is anonymised
+  category TEXT NOT NULL CHECK (category IN ('1','2','3','4','unstageable','deep_tissue','mucosal')),
+  on_admission INTEGER NOT NULL CHECK (on_admission IN (0,1)),
+  device_related INTEGER NOT NULL DEFAULT 0 CHECK (device_related IN (0,1)),
+  found_at TEXT NOT NULL,
+  found_by INTEGER NOT NULL REFERENCES users(id),
+  healed_at TEXT,
+  healed_by INTEGER REFERENCES users(id),
+  CHECK (healed_at IS NULL OR healed_at >= found_at),
+  CHECK ((healed_at IS NULL) = (healed_by IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_pressure_ulcers_patient ON pressure_ulcers(clinic_id, patient_id);

@@ -1,4 +1,4 @@
-# Dental OS, version 0.155
+# Dental OS, version 0.156
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.155: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.156: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -250,6 +250,7 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.153: ambulance pre-alerts, arrivals and handovers in the emergency department; waits marked at 15, 30 and 60 minutes (NHS England 2017); a handover report.
 - 0.154: sepsis screens for people aged 16 or over: band from NEWS2 and the clinician's criteria, timed review, lactate and antibiotics, overdue marks (antibiotics within 1 hour for high risk) and a report (NICE NG253).
 - 0.155: blood clot (VTE) risk assessment on admission for people aged 16 or over, reassessments, the first dose of drug prophylaxis within 14 hours, a list of stays waiting and a report (NICE NG89).
+- 0.156: pressure ulcer care for adults admitted: risk assessments, changes of position every 6 or 4 hours, ulcers by category present on admission or acquired, a board and a report (NICE CG179).
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 
