@@ -103,7 +103,8 @@ class Listing(Svc):
         self.assertIn("as text", self.mrefused(MR.add_item, self.user(), self.rid, 5, "", "", "oral", "continue"))
         self.assertIn("as text", self.mrefused(MR.add_item, self.user(), self.rid, "Metformin", 5, "", "oral", "continue"))
         self.assertIn("as text", self.mrefused(MR.add_item, self.user(), self.rid, "Metformin", "", 2, "oral", "continue"))
-        self.assertIn("route", self.mrefused(MR.add_item, self.user(), self.rid, "Metformin", "", "", "by drip", "continue"))
+        for bad in ("by drip", "drip", None, ["oral"]):
+            self.assertIn("route", self.mrefused(MR.add_item, self.user(), self.rid, "Metformin", "", "", bad, "continue"))
         self.assertIn("what is to happen", self.mrefused(MR.add_item, self.user(), self.rid, "Metformin", "", "", "oral", "later"))
         self.assertIn("difference", self.mrefused(MR.add_item, self.user(), self.rid, "Metformin", "", "", "oral", "continue", difference="1"))
         i = self.add(self.rid, name="  Metformin   modified release ", dose=" 500 mg ", often=None, route="oral", action="change", diff=True)
@@ -232,6 +233,7 @@ class Board(Svc):
         rows = MR.board(self.conn, self.clinic, now=mins(0))                          # due at 10:00 for a, 11:00 for b
         self.assertEqual([(r["id"], r["due"]) for r in rows], [(a, True), (b, False)])
         self.assertEqual([r["due"] for r in MR.board(self.conn, self.clinic, now=mins(-1))], [False, False])
+        self.assertEqual([r["hours_in"] for r in MR.board(self.conn, self.clinic, now=mins(40))], [2, 1])   # whole hours, never rounded up
         r = self.begin(a)
         self.assertEqual([(x["state"], x["due"]) for x in MR.board(self.conn, self.clinic, now=mins(0))], [("open", True), ("none", False)])
         self.src(r)
