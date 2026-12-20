@@ -4897,3 +4897,34 @@ CREATE TABLE IF NOT EXISTS inpatient_falls (
   UNIQUE (visit_id, fell_at)
 );
 CREATE INDEX IF NOT EXISTS idx_inpatient_falls_patient ON inpatient_falls(clinic_id, patient_id);
+CREATE TABLE IF NOT EXISTS nutrition_screens (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  kind TEXT NOT NULL CHECK (kind IN ('admission','review')),
+  weight_kg TEXT,                                          -- kept as text, one decimal place, so it reads back as written
+  height_cm INTEGER CHECK (height_cm IS NULL OR height_cm BETWEEN 50 AND 250),
+  bmi TEXT,
+  usual_weight_kg TEXT,
+  loss_percent TEXT,
+  acute INTEGER NOT NULL CHECK (acute IN (0,1)),
+  method TEXT NOT NULL CHECK (method IN ('measured','judged')),
+  total INTEGER CHECK (total IS NULL OR total BETWEEN 0 AND 6),
+  risk TEXT NOT NULL CHECK (risk IN ('low','medium','high')),
+  screened_at TEXT NOT NULL,
+  screened_by INTEGER NOT NULL REFERENCES users(id),
+  referred_at TEXT,
+  referred_by INTEGER REFERENCES users(id),
+  CHECK ((method = 'judged') = (total IS NULL)),
+  CHECK (method = 'judged' OR bmi IS NOT NULL OR loss_percent IS NOT NULL),
+  CHECK (method = 'measured' OR (bmi IS NULL AND loss_percent IS NULL)),
+  CHECK (total IS NULL OR risk = CASE WHEN total = 0 THEN 'low' WHEN total = 1 THEN 'medium' ELSE 'high' END),
+  CHECK (bmi IS NULL OR (weight_kg IS NOT NULL AND height_cm IS NOT NULL)),
+  CHECK (loss_percent IS NULL OR (weight_kg IS NOT NULL AND usual_weight_kg IS NOT NULL)),
+  CHECK ((referred_at IS NULL) = (referred_by IS NULL)),
+  CHECK (referred_at IS NULL OR (risk = 'high' AND referred_at >= screened_at))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_nutrition_admission_per_visit ON nutrition_screens(visit_id) WHERE kind = 'admission';
+CREATE INDEX IF NOT EXISTS idx_nutrition_screens_patient ON nutrition_screens(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_nutrition_screens_visit ON nutrition_screens(clinic_id, visit_id);

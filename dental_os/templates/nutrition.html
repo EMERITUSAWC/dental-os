@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Nutrition screening") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Nutrition screening") }}</h1>
+<p class="muted small">{{ _("Screen every adult admitted for malnutrition, and again each week (NICE CG32), with the Malnutrition Universal Screening Tool ('MUST'): body mass index, unplanned weight loss in the past 3 to 6 months, and the acute disease effect. Refer anyone at high risk to a dietitian.") }}
+  <a href="{{ url_for('wards.board') }}">{{ _("Wards and beds") }}</a></p>
+{% macro people(rows, empty) %}{% if rows %}<ul>{% for v in rows %}<li><a href="{{ url_for('nutrition.visit', vid=v.id) }}">{{ v.first_name }} {{ v.last_name }}</a>{% if v.last %} <span class="muted small">{{ _("last on %(t)s", t=v.last) }}</span>{% endif %}</li>{% endfor %}</ul>
+{% else %}<p class="muted">{{ empty }}</p>{% endif %}{% endmacro %}
+<section class="card"><h2>{{ _("High risk, not referred yet") }}</h2>{{ people(b.not_referred, _("Everyone at high risk has been referred.")) }}</section>
+<section class="card"><h2>{{ _("Not screened yet") }}</h2>{{ people(b.unscreened, _("Every adult admitted has been screened.")) }}</section>
+<section class="card"><h2>{{ _("Screen due again") }}</h2>{{ people(b.due, _("No screen is due again.")) }}</section>
+<section class="card"><h2>{{ _("Nutrition screening report") }}</h2>
+<form method="get" class="row inline-form"><label for="nu-s">{{ _("From") }}</label><input id="nu-s" type="date" name="start" value="{{ start }}">
+  <label for="nu-e">{{ _("To") }}</label><input id="nu-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<div class="tbl-wrap"><table>
+  <tr><td>{{ _("Stays started, adults") }}</td><td>{{ r.stays }}</td></tr>
+  <tr><td>{{ _("Screened") }}</td><td>{{ (r.screened ~ "%") if r.screened is not none else "-" }}</td></tr>
+  {% for k, l in risks.items() %}<tr><td>{{ _(l) }}</td><td>{{ r.risks[k] }}</td></tr>{% endfor %}
+  <tr><td>{{ _("High risk referred to a dietitian") }}</td><td>{{ (r.referred ~ "%") if r.referred is not none else "-" }}</td></tr>
+</table></div>{% endif %}
+</section>
+{% endblock %}
