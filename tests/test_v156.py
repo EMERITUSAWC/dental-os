@@ -258,3 +258,52 @@ class Pages(Svc):
         self.assertEqual(dent.get("/pressure/visit/9999").status_code, 404)
         self.assertIn("one year or less", self.page(dent, "/pressure?start=2020-01-01&end=2026-12-31"))
         self.assertNotEqual(self.login("desk").get("/pressure").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_edges(self):
+        d = self.user("dent")
+        done = self.stay(pid=2, at=0)
+        V.finish(self.conn, self.clinic, 1, done, "home", now=mins(5))
+        self.conn.commit()
+        self.assertIn("going on", self.prefused(PR.assess, d, done, "high"))
+        vid = self.stay(pid=1, at=0)
+        self.assertIn("scale used", self.prefused(PR.assess, d, vid, "high", None, 5))
+        self.ass(vid, "high", at=100)
+        self.assertEqual(PR.due(self.conn, 1, vid, mins(30))["hours"], 0)
+        self.turn(vid, 110)
+        self.turn(vid, 120)
+        self.assertEqual([t["turned_at"] for t in PR.for_visit(self.conn, 1, vid, mins(130))["turns"]], [stamp(mins(120)), stamp(mins(110))])
+        late = self.stay(pid=self.person(), at=24 * 60)
+        self.assertEqual(PR.report(self.conn, self.clinic, TODAY, TODAY)["stays"], 2)
+        self.assertNotIn(done, [v["id"] for v in PR.board(self.conn, self.clinic, now=mins(130))["unassessed"]])
+        self.assertTrue(late)
+
+    def test_rounding(self):
+        for i in range(3):
+            vid = self.stay(pid=self.person(), at=i)
+            if i < 2:
+                self.ass(vid, "high", skin=(i == 0), at=10 + i)
+        self.ass(self.stay(pid=1, at=5), "high", skin=True, at=20)
+        r = PR.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual((r["stays"], r["assessed"], r["high"], r["skin_checked"]), (4, 75, 3, 67))
+        self.ass(self.stay(pid=2, at=6), "none", "judgement", None, False, at=21)
+        self.assertEqual(PR.report(self.conn, self.clinic, TODAY, TODAY)["assessed"], 80)
+        self.conn.execute("UPDATE patients SET dob = '1950-01-01'")
+        for i in range(1):
+            self.stay(pid=self.person(), at=30)
+        self.assertEqual(PR.report(self.conn, self.clinic, TODAY, TODAY)["assessed"], 67)
+
+    def test_pages_skin_and_healed(self):
+        from dental_os.services.timeutil import now_local
+        now = now_local(self.clinic["timezone"])
+        vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
+        self.conn.commit()
+        dent = self.login("dent")
+        self.post(dent, f"/pressure/visit/{vid}/assess", {"risk": "high", "scale": "braden", "score": "10"})
+        self.assertEqual(self.conn.execute("SELECT skin_checked FROM pressure_assessments").fetchone()[0], 0)
+        self.post(dent, f"/pressure/visit/{vid}/ulcer", {"site": "Sacrum", "category": "2", "on_admission": "yes"})
+        u = self.conn.execute("SELECT id FROM pressure_ulcers").fetchone()[0]
+        self.assertIn(f"/pressure/ulcer/{u}/heal", self.page(dent, f"/pressure/visit/{vid}"))
+        self.post(dent, f"/pressure/ulcer/{u}/heal", {})
+        self.assertNotIn(f"/pressure/ulcer/{u}/heal", self.page(dent, f"/pressure/visit/{vid}"))
