@@ -26,7 +26,7 @@ Pharmacy had no repeats. A person on a long-term medicine needed a new prescript
 
 - `repeat_series`: one per authorising prescription (`UNIQUE (clinic_id, prescription_id)`); issues 2 to 13; interval 7 to 91; issues times interval at most 366; status active, on hold, finished or cancelled; a hold reason exactly when on hold; an end reason when cancelled.
 - `repeat_issues`: one row per issue (`UNIQUE (series_id, issue_no)`), and each issue's prescription belongs to one repeat only (`UNIQUE (prescription_id)`); both questions must be 1.
-- Privacy: `repeat_series` is in `DIRECT`, `repeat_issues` is its child. Merging two records moves the repeat with the person.
+- Privacy: `repeat_series` is in `DIRECT`, `repeat_issues` is its child. Merging two records moves the repeat with the person. Anonymising the person replaces the hold reason, the cancel reason and any early reason with `[removed]`.
 
 ## Not built
 

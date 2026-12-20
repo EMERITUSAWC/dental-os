@@ -289,6 +289,18 @@ class Lists(Svc):
     def test_records(self):
         self.assertIn("repeat_series", privacy.DIRECT)
         self.assertIn(("series_id", "repeat_series"), [privacy.CHILD.get("repeat_issues")])
+        sid, rx_id, _ = self.start(n=3, gap=7)
+        self.give(sid, 0, early_reason="Going to Kumasi")
+        R.hold(self.conn, self.clinic, self.user("asst"), sid, "Rash on the arm")
+        sid2, rx2, _ = self.start(n=2, gap=7)
+        R.cancel(self.conn, self.clinic, self.user("dent"), sid2, "Stopped by Dr Mensah")
+        self.conn.execute("UPDATE prescriptions SET status = 'cancelled'")
+        self.conn.commit()
+        privacy.anonymise(self.conn, self.clinic, 1, 1, "Asked to be forgotten", "ANONYMISE")
+        self.conn.commit()
+        self.assertEqual(R.get(self.conn, 1, sid)["hold_reason"], "[removed]")
+        self.assertEqual(R.get(self.conn, 1, sid2)["end_reason"], "[removed]")
+        self.assertEqual(R.issues(self.conn, sid)[1]["early_reason"], "[removed]")
 
 
 class DatabaseRules(Svc):
