@@ -35,4 +35,4 @@ What was run:
 
 - SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v178 tests.test_v179`, 267 tests, OK (2 skipped).
 - Deliberate breaks: 37 changes to the new code, one at a time. All 37 are caught.
-- PostgreSQL and the whole suite: not yet run for this step. It has not been tried in a real browser.
+- PostgreSQL 16: the same nearby run (tests.test_v09, test_v57, test_v87, test_v179 and the neighbours) ran 267 tests, OK (6 skipped). The whole suite has not been run for this step yet. It has not been tried in a real browser.
