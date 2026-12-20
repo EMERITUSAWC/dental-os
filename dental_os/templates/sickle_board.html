@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Sickle cell register") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Sickle cell register") }}</h1>
+<p class="muted small">{{ _("People whose tests show sickle cell disease, or whose tests disagree, the most due first. For HbSS: penicillin until the fifth birthday, a transcranial Doppler screen every year from 2 to 16, and hydroxyurea offered from 9 months (NHLBI Expert Panel, 2014).") }}
+  <a href="{{ url_for('problems.registers') }}">{{ _("Disease registers") }}</a></p>
+<section class="card"><h2>{{ _("People on the register") }}</h2>
+{% if b.rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Name") }}</th><th>{{ _("Age") }}</th><th>{{ _("Result") }}</th><th>{{ _("Last review") }}</th><th>{{ _("Due") }}</th></tr>
+  {% for r in b.rows %}<tr><td><a href="{{ url_for('sickle.patient', pid=r.id) }}">{{ r.name }}</a></td><td>{{ r.age if r.age is not none else "" }}</td>
+    <td>{% if r.status.result %}{{ _(sc_results[r.status.result]) }}{% endif %} <span class="pill {{ 'ok' if r.status.state == 'confirmed' else 'bad' if r.status.state == 'conflict' else 'warn' }}">{{ _(sc_states[r.status.state]) }}</span></td>
+    <td class="nw">{{ r.last.seen_on if r.last else "" }}</td>
+    <td>{% for d in r.due %}<span class="pill warn">{{ _(sc_dues[d]) }}</span> {% endfor %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No one is on the register.") }}</p>{% endif %}
+<p>{{ _("People with a sickle cell or haemoglobin C trait: %(n)s.", n=b.traits) }}</p>
+<div class="tbl-wrap"><table><tr><th>{{ _("For HbSS") }}</th><th>{{ _("Up to date") }}</th><th>{{ _("People it applies to") }}</th></tr>
+  <tr><td>{{ _("Penicillin (under 5)") }}</td><td>{{ b.cover.penicillin[0] }}</td><td>{{ b.cover.penicillin[1] }}</td></tr>
+  <tr><td>{{ _("TCD screen in the last year (2 to 16)") }}</td><td>{{ b.cover.tcd[0] }}</td><td>{{ b.cover.tcd[1] }}</td></tr>
+  <tr><td>{{ _("Hydroxyurea offered (9 months and over)") }}</td><td>{{ b.cover.hydroxyurea[0] }}</td><td>{{ b.cover.hydroxyurea[1] }}</td></tr></table></div></section>
+<section class="card"><h2>{{ _("Over a period") }}</h2>
+<form method="get" class="row inline-form"><label for="sb-s">{{ _("From") }}</label><input id="sb-s" type="date" name="start" value="{{ start }}">
+  <label for="sb-e">{{ _("To") }}</label><input id="sb-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<div class="tbl-wrap"><table>
+  <tr><td>{{ _("Tests") }}</td><td>{{ r.tests }}</td></tr>
+  {% for k, l in sc_results.items() %}<tr><td>&nbsp; {{ _(l) }}</td><td>{{ r.results[k] }}</td></tr>{% endfor %}
+  {% for k, l in sc_methods.items() %}<tr><td>&nbsp; {{ _(l) }}</td><td>{{ r.methods[k] }}</td></tr>{% endfor %}
+  <tr><td>{{ _("Reviews") }}</td><td>{{ r.reviews }}</td></tr>
+  <tr><td>{{ _("Reviews with a conditional or elevated TCD") }}</td><td>{{ r.tcd_high }}</td></tr></table></div>{% endif %}</section>
+{% endblock %}

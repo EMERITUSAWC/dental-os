@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Food and drink chart") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a>: {{ _("food and drink chart") }}</h1>
+<p class="small"><a href="{{ url_for('food.board') }}">{{ _("Food and drink charts") }}</a> <a href="{{ url_for('nutrition.visit', vid=v.id) }}">{{ _("Nutrition screening") }}</a></p>
+{% set open = v.status == 'in' and v.visit_type in stay_types %}
+{% if data.screen %}<section class="card"><h2>{{ _("Review after 3 days") }}</h2>
+  <p>{{ _("Medium risk on the screen of %(t)s.", t=data.screen.screened_at) }}</p>
+  <form method="post" action="{{ url_for('food.review', sid=data.screen.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select name="outcome" aria-label="{{ _('Outcome') }}">{% for k, l in outcomes.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+    <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the review') }}"><button type="submit">{{ _("Record the review") }}</button></form>
+</section>{% endif %}
+{% if data.reviews %}<section class="card"><h2>{{ _("Reviews") }}</h2><ul>{% for r in data.reviews %}<li>{{ r.reviewed_at }}: {{ _(outcomes[r.outcome]) }}</li>{% endfor %}</ul></section>{% endif %}
+<section class="card"><h2>{{ _("Chart") }}</h2>
+{% for d in data.days %}<h3>{{ d.date }} <span class="muted small">{{ _("Drinks %(ml)s ml", ml=d.drink_ml) }}{% if d.share is not none %}, {{ _("half or more eaten at %(p)s%% of meals", p=d.share) }}{% endif %}</span></h3>
+  <div class="tbl-wrap"><table>{% for e in d.entries %}<tr {% if e.struck %}class="muted"{% endif %}><td class="nw">{% if e.struck %}<s>{{ e.eaten_at[11:] }}</s>{% else %}{{ e.eaten_at[11:] }}{% endif %}</td>
+    <td>{% if e.meal %}{{ _(meals[e.meal]) }}: {{ _(portions[e.portion]) }}{% if e.supplement %}, {{ _("supplement taken") }}{% endif %}{% endif %}{% if e.drink_ml %} {{ _("%(ml)s ml to drink", ml=e.drink_ml) }}{% endif %}{% if e.struck %} ({{ _(reasons[e.struck_reason]) }}){% endif %}</td>
+    <td>{% if not e.struck %}<form method="post" action="{{ url_for('food.strike', eid=e.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for k, l in reasons.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select><button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("Nothing recorded yet.") }}</p>{% endfor %}
+{% if open %}<form method="post" action="{{ url_for('food.record', vid=v.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <select name="meal" aria-label="{{ _('Meal or snack') }}"><option value="">{{ _("Meal or snack") }}</option>{% for k, l in meals.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <select name="portion" aria-label="{{ _('How much was eaten') }}"><option value="">{{ _("How much was eaten") }}</option>{% for k, l in portions.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <label><input type="checkbox" name="supplement" value="1"> {{ _("Nutritional supplement taken") }}</label>
+  <input name="drink_ml" inputmode="numeric" placeholder="{{ _('Drinks, ml') }}" aria-label="{{ _('Drinks, ml') }}">
+  <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time') }}">
+  <button class="primary" type="submit">{{ _("Record") }}</button></form>{% endif %}
+</section>
+{% endblock %}

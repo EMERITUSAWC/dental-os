@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Repeats due") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Repeats due") }}</h1>
+<p class="muted small">{{ _("Repeats whose next issue can be made today, from seven days before it is due, and repeats on hold for the prescriber.") }}</p>
+<section class="card"><div class="tbl-wrap"><table>
+  <tr><th>{{ _("Person") }}</th><th>{{ _("Issue") }}</th><th>{{ _("Due") }}</th><th>{{ _("Status") }}</th></tr>
+  {% for v in rows %}<tr><td><a href="{{ url_for('repeats.series', sid=v.s.id) }}">{{ v.s.first_name }} {{ v.s.last_name }}</a></td>
+    <td>{{ v.next[0] if v.next else "-" }} / {{ v.s.issues }}</td><td>{{ v.next[1]|date if v.next else "-" }}{% if v.overdue %} <span class="pill bad">{{ _("Overdue") }}</span>{% endif %}</td>
+    <td>{{ _(status[v.s.status]) }}{% if v.s.status == 'on_hold' %}: {{ v.s.hold_reason }}{% endif %}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">{{ _("No repeats are due.") }}</td></tr>{% endfor %}
+</table></div></section>
+{% endblock %}

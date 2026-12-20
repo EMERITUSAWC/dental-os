@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Children's readings") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Children's readings") }}</h1>
+<p class="small"><a href="{{ url_for('nursing.board') }}">{{ _("Nursing") }}</a> | <a href="{{ url_for('childobs.limits') }}">{{ _("Children's limits") }}</a></p>
+<p class="muted small">{{ _("Every child here with the latest set of readings, checked against the clinic's own limits for their age. A flagged set needs a response.") }}</p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Child") }}</th><th>{{ _("Latest set") }}</th><th>{{ _("Minutes ago") }}</th><th>{{ _("Flags") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('childobs.patient', pid=r.patient_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td>
+    <td class="nw">{{ r.taken_at }}</td><td>{{ r.minutes }}</td>
+    <td>{% for f in r.flags %}<span class="pill bad">{{ _(flag_words[f]) }}</span> {% endfor %}{% if r.needs_response %}<span class="pill warn">{{ _("Response needed") }}</span>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No child here has readings yet.") }}</p>{% endif %}
+</section>
+{% endblock %}

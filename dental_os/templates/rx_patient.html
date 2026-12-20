@@ -38,9 +38,10 @@
 </section>
 {% endif %}
 <section class="card"><h2>{{ _("Written before") }}</h2>
+  <p class="small"><a href="{{ url_for('repeats.patient', pid=p.id) }}">{{ _("Repeat prescriptions") }}</a></p>
   {% for x in rows %}<div class="rxline"><p><a href="{{ url_for('care.prescription_print', rx_id=x.rx.id) }}">{{ x.rx.issued_on|date }}</a>, {{ x.rx.provider_name }}
-    {% if x.rx.status == 'cancelled' %}<span class="pill bad">{{ _("Cancelled") }}</span>{% endif %}</p>
-    <ul class="small">{% for it in x.items %}<li>{{ it.name }} {{ it.strength }} {{ it.form }}: {{ it.dose }}{% if it.days %}, {{ _("%(n)s days", n=it.days) }}{% endif %}</li>{% endfor %}</ul></div>
+    {% if x.rx.status == 'cancelled' %}<span class="pill bad">{{ _("Cancelled") }}</span>{% else %}<a class="small" href="{{ url_for('repeats.authorise', rx_id=x.rx.id) }}">{{ _("Repeat") }}</a>{% endif %}</p>
+    <ul class="small">{% for it in x['items'] %}<li>{{ it.name }} {{ it.strength }} {{ it.form }}: {{ it.dose }}{% if it.days %}, {{ _("%(n)s days", n=it.days) }}{% endif %}</li>{% endfor %}</ul></div>
   {% else %}<p class="muted">{{ _("No prescriptions yet.") }}</p>{% endfor %}
 </section>
 {% endblock %}

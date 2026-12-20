@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ _("VTE assessments") }}{% endblock %}
+{% block body %}
+<h1>{{ _("VTE assessments") }}</h1>
+<p class="muted small">{{ _("Assess every admitted person aged 16 or over for blood clot (VTE) risk and bleeding risk as soon as possible after admission, and again at the consultant review or when their condition changes. Start drug prophylaxis within 14 hours of the decision to admit when it is planned (NICE NG89). Use the published assessment tool your clinic has chosen and record its result here.") }}
+  <a href="{{ url_for('wards.board') }}">{{ _("Wards and beds") }}</a></p>
+<section class="card"><h2>{{ _("Not assessed yet") }}</h2>
+{% if w.unassessed %}<div class="tbl-wrap"><table><tr><th>{{ _("Person") }}</th><th>{{ _("Since the decision to admit") }}</th></tr>
+  {% for v in w.unassessed %}<tr><td><a href="{{ url_for('vte.visit', vid=v.id) }}">{{ v.first_name }} {{ v.last_name }}</a></td>
+    <td class="nw">{{ _("%(h)s hours", h=v.hours) }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("Everyone admitted has an assessment.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Drug prophylaxis not given after %(h)s hours", h=limit) }}</h2>
+{% if w.late %}<div class="tbl-wrap"><table><tr><th>{{ _("Person") }}</th><th>{{ _("Since the decision to admit") }}</th></tr>
+  {% for v in w.late %}<tr><td><a href="{{ url_for('vte.visit', vid=v.id) }}">{{ v.first_name }} {{ v.last_name }}</a></td>
+    <td class="nw"><span class="pill bad">{{ _("%(h)s hours", h=v.hours) }}</span></td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No planned first dose is late.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("VTE report") }}</h2>
+<form method="get" class="row inline-form"><label for="vt-s">{{ _("From") }}</label><input id="vt-s" type="date" name="start" value="{{ start }}">
+  <label for="vt-e">{{ _("To") }}</label><input id="vt-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% macro p(x) %}{{ (x ~ "%") if x is not none else "-" }}{% endmacro %}
+{% if r %}<div class="tbl-wrap"><table>
+  <tr><td>{{ _("Stays started, aged 16 or over") }}</td><td>{{ r.stays }}</td></tr>
+  <tr><td>{{ _("Assessed") }}</td><td>{{ p(r.assessed) }}</td></tr>
+  <tr><td>{{ _("Assessed within 24 hours") }}</td><td>{{ p(r.assessed_24h) }}</td></tr>
+  <tr><td>{{ _("At increased risk") }}</td><td>{{ r.increased }}</td></tr>
+  <tr><td>{{ _("Of those, given information") }}</td><td>{{ p(r.informed) }}</td></tr>
+  <tr><td>{{ _("Drug prophylaxis planned at admission") }}</td><td>{{ r.drug_planned }}</td></tr>
+  <tr><td>{{ _("First dose within 14 hours") }}</td><td>{{ p(r.started_14h) }}</td></tr>
+  <tr><td>{{ _("Median hours to the first dose") }}</td><td>{{ r.median_hours_to_dose if r.median_hours_to_dose is not none else "-" }}</td></tr>
+</table></div>{% endif %}</section>
+{% endblock %}

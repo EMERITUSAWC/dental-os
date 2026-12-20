@@ -40,13 +40,13 @@ DIRECT = ["erx_sends", "xray_ai_reads", "aftercare_given", "refunds", "reactivat
           "tooth_conditions", "perio_charts", "clinical_notes", "consents", "patient_files", "treatment_plans", "memberships",
           "payment_plans", "patient_cover", "claims", "invoices", "outbox", "booking_requests", "intake_submissions", "lab_cases",
           "data_requests", "prescriptions", "referrals_out", "vitals", "letters", "contact_log", "image_mounts", "tasks", "pay_links",
-          "calls", "steri_packs", "nhs_courses", "imaging_requests", "ortho_cases", "statement_items", "staff_messages", "saved_cards", "card_charges", "form_responses", "external_results", "external_orders", "visits", "dispenses", "lab_orders", "imaging_orders", "ed_episodes", "theatre_cases", "nursing_observations", "nursing_notes", "nursing_care_items", "nursing_fluids", "surgery_waiting", "pregnancies", "anc_contacts", "deliveries", "births", "postnatal_contacts", "newborn_checks", "fp_visits", "cwc_visits", "tb_cases", "malaria_cases", "iptp_doses", "mews_readings", "deaths", "labour_records", "immunisations", "lab_alerts", "clinic_referrals", "patient_problems", "register_reviews", "ward_med_orders", "ward_med_doses"]
+          "calls", "steri_packs", "nhs_courses", "imaging_requests", "ortho_cases", "statement_items", "staff_messages", "saved_cards", "card_charges", "form_responses", "external_results", "external_orders", "visits", "dispenses", "lab_orders", "imaging_orders", "ed_episodes", "theatre_cases", "nursing_observations", "nursing_notes", "nursing_care_items", "nursing_fluids", "surgery_waiting", "pregnancies", "anc_contacts", "deliveries", "births", "postnatal_contacts", "newborn_checks", "fp_visits", "cwc_visits", "tb_cases", "malaria_cases", "iptp_doses", "mews_readings", "deaths", "labour_records", "immunisations", "lab_alerts", "clinic_referrals", "patient_problems", "register_reviews", "ward_med_orders", "ward_med_doses", "blood_groupings", "transfusions", "pph_episodes", "wasting_cases", "sickle_tests", "sickle_reviews", "hiv_cases", "cervical_screens", "imaging_alerts", "ambulance_arrivals", "sepsis_screens", "vte_assessments", "vte_doses", "pressure_assessments", "pressure_turns", "pressure_ulcers", "handover_entries", "falls_assessments", "inpatient_falls", "nutrition_screens", "delirium_screens", "food_intake", "food_reviews", "repeat_series", "dispense_owings", "theatre_counts", "theatre_item_uses", "theatre_checklists", "recovery_stays", "discharge_plans", "child_observations", "infection_alerts", "invasive_devices"]
 # child table -> (column that points at the parent, parent table). Rows are found through the parent.
-CHILD = {"rx_links": ("prescription_id", "prescriptions"), "death_reviews": ("death_id", "deaths"), "death_review_actions": ("review_id", "death_reviews"), "labour_observations": ("labour_id", "labour_records"), "tb_tests": ("case_id", "tb_cases"), "tb_doses": ("case_id", "tb_cases"), "tb_contacts": ("case_id", "tb_cases"), "malaria_case_moves": ("case_id", "malaria_cases"), "iptp_dose_moves": ("dose_id", "iptp_doses"), "fp_visit_moves": ("visit_id", "fp_visits"), "xray_checks": ("file_id", "patient_files"), "xray_ai_findings": ("read_id", "xray_ai_reads"), "kit_uses": ("procedure_id", "procedures"), "complaint_steps": ("complaint_id", "complaints"), "perio_readings": ("chart_id", "perio_charts"), "plan_items": ("plan_id", "treatment_plans"),
+CHILD = {"rx_links": ("prescription_id", "prescriptions"), "death_reviews": ("death_id", "deaths"), "death_review_actions": ("review_id", "death_reviews"), "perinatal_reviews": ("death_id", "deaths"), "perinatal_review_actions": ("review_id", "perinatal_reviews"), "civil_notices": ("death_id", "deaths"), "anaesthetic_records": ("case_id", "theatre_cases"), "anaesthetic_readings": ("record_id", "anaesthetic_records"), "anaesthetic_drugs": ("record_id", "anaesthetic_records"), "transfusion_observations": ("transfusion_id", "transfusions"), "pph_losses": ("delivery_id", "deliveries"), "kmc_sessions": ("birth_id", "births"), "wasting_visits": ("case_id", "wasting_cases"), "hiv_viral_loads": ("case_id", "hiv_cases"), "hiv_counselling": ("case_id", "hiv_cases"), "labour_observations": ("labour_id", "labour_records"), "tb_tests": ("case_id", "tb_cases"), "tb_doses": ("case_id", "tb_cases"), "tb_contacts": ("case_id", "tb_cases"), "malaria_case_moves": ("case_id", "malaria_cases"), "iptp_dose_moves": ("dose_id", "iptp_doses"), "fp_visit_moves": ("visit_id", "fp_visits"), "xray_checks": ("file_id", "patient_files"), "xray_ai_findings": ("read_id", "xray_ai_reads"), "kit_uses": ("procedure_id", "procedures"), "complaint_steps": ("complaint_id", "complaints"), "perio_readings": ("chart_id", "perio_charts"), "plan_items": ("plan_id", "treatment_plans"),
          "plan_events": ("plan_id", "treatment_plans"), "membership_charges": ("membership_id", "memberships"),
          "membership_uses": ("membership_id", "memberships"), "instalments": ("payment_plan_id", "payment_plans"),
          "claim_items": ("claim_id", "claims"), "invoice_lines": ("invoice_id", "invoices"), "invoice_tax": ("invoice_id", "invoices"),
-         "lab_events": ("case_id", "lab_cases"), "prescription_items": ("prescription_id", "prescriptions"),
+         "lab_events": ("case_id", "lab_cases"), "prescription_items": ("prescription_id", "prescriptions"), "repeat_issues": ("series_id", "repeat_series"), "owing_batches": ("owing_id", "dispense_owings"), "theatre_count_resolutions": ("case_id", "theatre_cases"), "theatre_use_batches": ("use_id", "theatre_item_uses"), "theatre_checklist_answers": ("checklist_id", "theatre_checklists"), "theatre_team": ("case_id", "theatre_cases"), "recovery_scores": ("stay_id", "recovery_stays"), "theatre_urgency": ("case_id", "theatre_cases"), "theatre_bumps": ("case_id", "theatre_cases"), "sepsis_screen_readings": ("screen_id", "sepsis_screens"), "discharge_plan_changes": ("plan_id", "discharge_plans"), "device_reviews": ("device_id", "invasive_devices"),
          "image_mount_slots": ("mount_id", "image_mounts"), "cover_benefits": ("cover_id", "patient_cover"),
          "cover_limits": ("cover_id", "patient_cover"), "ortho_visits": ("case_id", "ortho_cases"),
          "ortho_contracts": ("case_id", "ortho_cases"), "ortho_charges": ("contract_id", "ortho_contracts"), "bed_stays": ("visit_id", "visits"), "bed_stay_charges": ("bed_stay_id", "bed_stays"), "visit_charges": ("visit_id", "visits"), "theatre_case_charges": ("case_id", "theatre_cases"),
@@ -257,6 +257,13 @@ def anonymise(db, clinic, user_id, pid, reason, confirm, request_id=None):
     db.execute("UPDATE external_orders SET note = '', reason = '', ordered_by = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE visits SET reason = '', location = '', note = '', payer_ref = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE lab_alerts SET told = '(removed)' WHERE clinic_id = ? AND patient_id = ? AND told != ''", (cid, pid))
+    db.execute("UPDATE imaging_alerts SET told = '(removed)', action = '(removed)' WHERE clinic_id = ? AND patient_id = ? AND told != ''", (cid, pid))   # 0.164
+    db.execute("UPDATE ambulance_arrivals SET summary = '', crew_name = '(removed)' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))   # 0.165
+    db.execute("UPDATE pressure_ulcers SET site = '(removed)' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))   # 0.168
+    db.execute("""UPDATE handover_entries SET situation = '(removed)', background = '', assessment = '(removed)', recommendation = '(removed)'
+                  WHERE clinic_id = ? AND patient_id = ?""", (cid, pid))   # 0.169
+    db.execute("UPDATE falls_assessments SET reason = '(removed)' WHERE clinic_id = ? AND patient_id = ? AND reason != ''", (cid, pid))   # 0.170
+    db.execute("UPDATE delirium_screens SET reason = '(removed)' WHERE clinic_id = ? AND patient_id = ? AND reason != ''", (cid, pid))   # 0.172
     db.execute("UPDATE clinic_referrals SET reason = '(removed)' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))      # 0.96
     db.execute("UPDATE patient_problems SET title = '(removed)' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))      # 0.99: the code stays
     db.execute("UPDATE lab_result_changes SET reason = '' WHERE clinic_id = ? AND order_id IN (SELECT id FROM lab_orders WHERE clinic_id = ? AND patient_id = ?)",
@@ -277,6 +284,19 @@ def anonymise(db, clinic, user_id, pid, reason, confirm, request_id=None):
     db.execute("UPDATE deaths SET external_how = '', surgery_reason = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.142
     db.execute("""UPDATE death_reviews SET summary = 'Removed', factors = '' WHERE clinic_id = ?
                   AND death_id IN (SELECT id FROM deaths WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))     # 0.144
+    db.execute("""UPDATE perinatal_reviews SET summary = 'Removed', factors = '' WHERE clinic_id = ? AND (death_id IN (SELECT id FROM deaths WHERE clinic_id = ?
+                  AND patient_id = ?) OR birth_id IN (SELECT id FROM births WHERE clinic_id = ? AND patient_id = ?))""", (cid, cid, pid, cid, pid))     # 0.151
+    db.execute("""UPDATE civil_notices SET reference = '' WHERE clinic_id = ? AND (death_id IN (SELECT id FROM deaths WHERE clinic_id = ?
+                  AND patient_id = ?) OR birth_id IN (SELECT id FROM births WHERE clinic_id = ? AND patient_id = ?))""", (cid, cid, pid, cid, pid))     # 0.152
+    db.execute("UPDATE blood_groupings SET sample_ref = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.153
+    db.execute("UPDATE sickle_tests SET sample_ref = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.159
+    db.execute("UPDATE sickle_reviews SET note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.159
+    db.execute("UPDATE hiv_cases SET regimen = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.160
+    db.execute("UPDATE hiv_counselling SET note = '' WHERE clinic_id = ? AND case_id IN (SELECT id FROM hiv_cases WHERE clinic_id = ? AND patient_id = ?)",
+               (cid, cid, pid))     # 0.160
+    db.execute("""UPDATE anaesthetic_records SET plan_note = '', complications = '' WHERE clinic_id = ?
+                  AND case_id IN (SELECT id FROM theatre_cases WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))     # 0.162
+    db.execute("UPDATE transfusions SET note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.154
     db.execute("UPDATE labour_records SET risk_factors = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.143
     db.execute("""UPDATE labour_observations SET assessment = '', plan = '' WHERE clinic_id = ?
                   AND labour_id IN (SELECT id FROM labour_records WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))     # 0.143
@@ -286,6 +306,15 @@ def anonymise(db, clinic, user_id, pid, reason, confirm, request_id=None):
     db.execute("UPDATE imaging_report_changes SET reason = '' WHERE clinic_id = ? AND order_id IN (SELECT id FROM imaging_orders WHERE clinic_id = ? AND patient_id = ?)",
                (cid, cid, pid))
     db.execute("UPDATE dispenses SET safety_reason = '' WHERE clinic_id = ? AND patient_id = ? AND safety_reason IS NOT NULL", (cid, pid))
+    db.execute("UPDATE repeat_series SET hold_reason = '[removed]' WHERE clinic_id = ? AND patient_id = ? AND hold_reason != ''", (cid, pid))   # 0.178
+    db.execute("UPDATE repeat_series SET end_reason = '[removed]' WHERE clinic_id = ? AND patient_id = ? AND end_reason != ''", (cid, pid))
+    db.execute("""UPDATE repeat_issues SET early_reason = '[removed]' WHERE clinic_id = ? AND early_reason != ''
+                  AND series_id IN (SELECT id FROM repeat_series WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))
+    db.execute("UPDATE dispense_owings SET safety_reason = '' WHERE clinic_id = ? AND patient_id = ? AND safety_reason IS NOT NULL", (cid, pid))   # 0.179
+    db.execute("""UPDATE theatre_count_resolutions SET note = '[removed]' WHERE clinic_id = ?
+                  AND case_id IN (SELECT id FROM theatre_cases WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))   # 0.180
+    db.execute("UPDATE theatre_item_uses SET return_reason = '[removed]' WHERE clinic_id = ? AND patient_id = ? AND return_reason != ''", (cid, pid))   # 0.181
+    db.execute("UPDATE dispense_owings SET close_reason = '[removed]' WHERE clinic_id = ? AND patient_id = ? AND close_reason != ''", (cid, pid))
     webhooks.redact_patient(db, cid, pid)
     audit.log(db, cid, user_id, "patient.anonymise", "patient", pid, reason[:120])
     if request_id:

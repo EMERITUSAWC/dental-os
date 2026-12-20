@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Sepsis screens") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Sepsis screens") }}</h1>
+<p class="muted small">{{ _("Suspected sepsis in people aged 16 or over, sorted by the NEWS2 score and the clinician's criteria (NICE NG253). High risk: antibiotics within 1 hour. Moderate risk: a review with the lactate result within 1 hour. Low risk: a review within 1 hour, and antibiotics may wait up to 6 hours.") }}
+  <a href="{{ url_for('emergency.board') }}">{{ _("Emergency department") }}</a></p>
+{% set due_words = {'antibiotics': _("Antibiotics overdue"), 'review': _("Review overdue"), 'lactate': _("Lactate overdue"), 'decision': _("Antibiotics decision overdue")} %}
+<section class="card"><h2>{{ _("Open screens") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Person") }}</th><th>{{ _("Risk") }}</th><th>{{ _("Since the screen") }}</th><th>{{ _("Overdue") }}</th></tr>
+  {% for s in rows %}<tr><td><a href="{{ url_for('sepsis.patient', pid=s.patient_id) }}">{{ s.first_name }} {{ s.last_name }}</a></td>
+    <td><span class="pill {{ 'bad' if s.band == 'high' else ('warn' if s.band == 'moderate' else '') }}">{{ _(bands[s.band]) }}</span> <span class="muted small">NEWS2 {{ s.news2 }}</span></td>
+    <td class="nw">{{ _("%(n)s minutes", n=s.minutes) }}</td>
+    <td>{% for d in s.overdue %}<span class="pill bad">{{ due_words[d] }}</span> {% endfor %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No sepsis screen is open.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Sepsis report") }}</h2>
+<form method="get" class="row inline-form"><label for="sp-s">{{ _("From") }}</label><input id="sp-s" type="date" name="start" value="{{ start }}">
+  <label for="sp-e">{{ _("To") }}</label><input id="sp-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<div class="tbl-wrap"><table>
+  <tr><td>{{ _("Screens") }}</td><td>{{ r.screens }}</td></tr>
+  {% for k, l in bands.items() %}<tr><td>{{ _(l) }}</td><td>{{ r.by_band[k] }}</td></tr>{% endfor %}
+  {% for k, l in outcomes.items() %}<tr><td>{{ _(l) }}</td><td>{{ r.by_outcome[k] }}</td></tr>{% endfor %}
+  <tr><td>{{ _("Still open") }}</td><td>{{ r.open }}</td></tr>
+  <tr><td>{{ _("High risk with antibiotics within 1 hour") }}</td><td>{{ (r.high_abx_in_hour ~ "%") if r.high_abx_in_hour is not none else "-" }}</td></tr>
+  <tr><td>{{ _("Median minutes to antibiotics, high risk") }}</td><td>{{ r.high_abx_median if r.high_abx_median is not none else "-" }}</td></tr>
+  <tr><td>{{ _("Moderate and low risk reviewed within 1 hour") }}</td><td>{{ (r.reviewed_in_hour ~ "%") if r.reviewed_in_hour is not none else "-" }}</td></tr>
+</table></div>{% endif %}</section>
+{% endblock %}

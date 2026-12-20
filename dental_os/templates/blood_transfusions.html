@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Transfusions") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Transfusions") }}</h1>
+<p class="muted small">{{ _("Units issued and not finished, and transfusions ended in the last day that are missing observations. Observations follow NHS Lothian's guideline: within the hour before the start, at about 15 minutes, and within the hour after the end; each unit finished within four hours of leaving the fridge.") }}
+  <a href="{{ url_for('blood.fridge') }}">{{ _("Blood fridge") }}</a></p>
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Unit number") }}</th><th>{{ _("Issued") }}</th><th>{{ _("Status") }}</th></tr>
+  {% for t in rows %}<tr><td><a href="{{ url_for('blood.patient', pid=t.patient_id) }}">{{ t.name }}</a></td><td>{{ t.unit_number }} ({{ _(products[t.product]) }})</td><td class="nw">{{ t.issued_at }}</td>
+    <td>{{ _(outcomes[t.outcome]) if t.outcome else _(steps[t.step]) }}{% if t.over_limit %} <span class="pill bad">{{ _("More than four hours since the unit left the fridge") }}</span>{% endif %}
+      {% for m in t.missing %} <span class="pill bad">{{ _(missing_words[m]) }}</span>{% endfor %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No transfusion needs attention.") }}</p>{% endif %}
+{% endblock %}

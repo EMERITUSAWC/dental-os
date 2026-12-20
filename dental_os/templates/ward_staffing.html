@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Ward staffing") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Ward staffing") }}</h1>
+<p class="small"><a href="{{ url_for('wards.board') }}">{{ _("Wards and beds") }}</a></p>
+<p class="muted small">{{ _("Who is on duty on each ward now, against the ward's own targets. Registered nurses and midwives are counted. No numbers are built in: each clinic sets its own.") }}</p>
+{% for w in b %}<section class="card"><h2>{{ w.ward.name }}
+  {% if w.below_minimum %}<span class="pill bad">{{ _("Below the minimum") }}</span>{% endif %}{% if w.over_ratio %} <span class="pill bad">{{ _("Too many patients for each registered member") }}</span>{% endif %}</h2>
+  <p>{{ _("%(p)s patients in beds, %(r)s registered and %(o)s other staff on duty.", p=w.patients, r=w.registered, o=w.others) }}
+    {% if w.per_registered is not none %}{{ _("%(n)s patients for each registered member.", n=w.per_registered) }}{% endif %}</p>
+  <p class="small muted">{{ _("Targets") }}: {% if w.target %}{{ _("at most %(n)s patients for each registered member", n=w.target) }}{% else %}{{ _("no patient target") }}{% endif %},
+    {% if w.minimum %}{{ _("at least %(n)s registered on duty", n=w.minimum) }}{% else %}{{ _("no minimum") }}{% endif %}</p>
+  {% if w.on_duty %}<ul class="small">{% for s in w.on_duty %}<li>{{ s.display_name }}, {{ _(roles[s.role]) }}, <span class="nw">{{ s.starts_at }} &ndash; {{ s.ends_at }}</span></li>{% endfor %}</ul>{% endif %}
+  {% if user.role == 'manager' %}<form method="post" action="{{ url_for('wards.staffing_targets', wid=w.ward.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input name="max_patients" value="{{ w.target or '' }}" inputmode="numeric" aria-label="{{ _('Most patients for each registered member') }}" placeholder="{{ _('Most patients each') }}" style="width:130px">
+    <input name="min_registered" value="{{ w.minimum or '' }}" inputmode="numeric" aria-label="{{ _('Fewest registered on duty') }}" placeholder="{{ _('Fewest registered') }}" style="width:130px">
+    <button type="submit">{{ _("Save the targets") }}</button></form>{% endif %}
+</section>{% else %}<p class="muted">{{ _("No wards have been set up yet.") }}</p>{% endfor %}
+{% if user.role == 'manager' %}<section class="card"><h2>{{ _("Add a shift") }}</h2>
+  <form method="post" action="{{ url_for('wards.staffing_add') }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">
+      <div><label for="ward_id">{{ _("Ward") }}</label><select id="ward_id" name="ward_id">{% for w in wards %}<option value="{{ w.id }}">{{ w.name }}</option>{% endfor %}</select></div>
+      <div><label for="user_id">{{ _("Member of staff") }}</label><select id="user_id" name="user_id">{% for u in staff %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></div>
+      <div><label for="role">{{ _("Role") }}</label><select id="role" name="role">{% for k, l in roles.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select></div>
+      <div><label for="starts_at">{{ _("Starts") }}</label><input id="starts_at" name="starts_at" type="datetime-local" required></div>
+      <div><label for="ends_at">{{ _("Ends") }}</label><input id="ends_at" name="ends_at" type="datetime-local" required></div>
+    </div>
+    <p class="row"><button class="primary" type="submit">{{ _("Add the shift") }}</button></p></form>
+</section>{% endif %}
+<section class="card"><h2>{{ _("Shifts now and to come") }}</h2>
+{% if upcoming %}<div class="tbl-wrap"><table><tr><th>{{ _("Ward") }}</th><th>{{ _("Member of staff") }}</th><th>{{ _("Role") }}</th><th>{{ _("Starts") }}</th><th>{{ _("Ends") }}</th><th></th></tr>
+  {% for s in upcoming %}<tr><td>{{ s.ward_name }}</td><td>{{ s.display_name }}</td><td>{{ _(roles[s.role]) }}</td><td class="nw">{{ s.starts_at }}</td><td class="nw">{{ s.ends_at }}</td>
+    <td>{% if user.role == 'manager' %}<form method="post" action="{{ url_for('wards.staffing_cancel', sid=s.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <select name="reason" aria-label="{{ _('Why it is cancelled') }}">{% for k, l in reasons.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select><button type="submit">{{ _("Cancel") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No shifts are planned.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Staffed hours") }}</h2>
+  <form method="get" class="row inline-form"><input type="date" name="start" value="{{ start }}" aria-label="{{ _('From') }}"><input type="date" name="end" value="{{ end }}" aria-label="{{ _('To') }}"><button type="submit">{{ _("Show") }}</button></form>
+  {% if r %}<div class="tbl-wrap"><table><tr><th>{{ _("Ward") }}</th><th>{{ _("Shifts") }}</th>{% for k, l in roles.items() %}<th>{{ _(l) }}</th>{% endfor %}</tr>
+    {% for x in r %}<tr><td>{{ x.name }}</td><td>{{ x.shifts }}</td>{% for k in roles %}<td>{{ x.hours[k] }}</td>{% endfor %}</tr>{% endfor %}</table></div>{% endif %}
+</section>
+{% endblock %}

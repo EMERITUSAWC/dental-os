@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required
 from .db import get_db
 from .safeurl import local_path
-from .services import childwelfare as CW, familyplanning as FP, iptp as IPTP, labour as LB, maternity as M, mchreport as MCH, mews as MEWS, newborn as NB, patients as P, postnatal as PN
+from .services import childwelfare as CW, familyplanning as FP, iptp as IPTP, labour as LB, perinatal as PNR, maternity as M, mchreport as MCH, mews as MEWS, newborn as NB, patients as P, postnatal as PN
 
 bp = Blueprint("maternity", __name__)
 
@@ -487,3 +487,355 @@ def labour_strike(obs_id):
         abort(404)
     return _do(lambda: LB.strike(get_db(), g.clinic, g.user, obs_id, request.form.get("reason")), "The observations are struck out.",
                url_for("maternity.labour_patient", pid=row["patient_id"]))
+
+
+# ------------------------------------------------------------------------------------------------------------------- 0.151 perinatal death review
+def _pn_words():
+    from .services import deathreview as DR, deaths as D
+    return {"timings": PNR.TIMINGS, "icd_pm": PNR.ICD_PM, "maternal": PNR.MATERNAL, "answers": DR.ANSWERS, "delays": DR.DELAYS,
+            "action_states": DR.ACTION_STATES, "strike_reasons": M.STRIKE_REASONS}
+
+
+def _pn_do(work, done, back):
+    from .services.deaths import DeathError
+    db = get_db()
+    try:
+        work()
+        db.commit()
+        flash(done, "ok")
+    except DeathError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(back)
+
+
+def _pn_case(kind, case_id):
+    from .services.deaths import DeathError
+    try:
+        return PNR.for_case(get_db(), g.clinic, birth_id=case_id if kind == "stillbirth" else None, death_id=case_id if kind == "newborn" else None)
+    except DeathError:
+        abort(404)
+
+
+def _pn_back(review_id):
+    row = get_db().execute("SELECT birth_id, death_id FROM perinatal_reviews WHERE id = ? AND clinic_id = ?", (review_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    if row["birth_id"]:
+        return url_for("maternity.perinatal_case", kind="stillbirth", case_id=row["birth_id"])
+    return url_for("maternity.perinatal_case", kind="newborn", case_id=row["death_id"])
+
+
+@bp.get("/antenatal/perinatal")
+@clinical_required
+def perinatal_board():
+    from .services.deaths import DeathError
+    from .services.timeutil import now_local
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(month=1, day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = PNR.summary(get_db(), g.clinic, start, end)
+    except DeathError as exc:
+        flash(str(exc), "error")
+    return render_template("perinatal_board.html", w=PNR.worklist(get_db(), g.clinic), s=data, start=start, end=end, **_pn_words())
+
+
+@bp.get("/antenatal/perinatal/<any(stillbirth, newborn):kind>/<int:case_id>")
+@clinical_required
+def perinatal_case(kind, case_id):
+    c = _pn_case(kind, case_id)
+    p = _patient(c["case"]["patient_id"])
+    return render_template("perinatal_case.html", p=p, c=c, kind=kind, **_pn_words())
+
+
+@bp.post("/antenatal/perinatal/<any(stillbirth, newborn):kind>/<int:case_id>/review")
+@clinical_required
+def perinatal_review(kind, case_id):
+    _pn_case(kind, case_id)
+    f = request.form
+    return _pn_do(lambda: PNR.add_review(get_db(), g.clinic, g.user, f.get("summary") or "", f.get("timing") or "", f.get("icd_pm") or "",
+                                         f.get("maternal") or "", f.get("avoidable") or "", {k: f.get(k) or "" for k in ("delay_seeking", "delay_reaching", "delay_receiving")},
+                                         birth_id=case_id if kind == "stillbirth" else None, death_id=case_id if kind == "newborn" else None,
+                                         reviewed_on=(f.get("reviewed_on") or "").strip() or None, factors=f.get("factors") or ""),
+                  "The review is recorded.", url_for("maternity.perinatal_case", kind=kind, case_id=case_id))
+
+
+@bp.post("/antenatal/perinatal/review/<int:review_id>/strike")
+@clinical_required
+def perinatal_strike(review_id):
+    back = _pn_back(review_id)
+    return _pn_do(lambda: PNR.strike_review(get_db(), g.clinic, g.user, review_id, request.form.get("reason")), "The review is struck out.", back)
+
+
+@bp.post("/antenatal/perinatal/review/<int:review_id>/action")
+@clinical_required
+def perinatal_action(review_id):
+    back = _pn_back(review_id)
+    f = request.form
+    return _pn_do(lambda: PNR.add_action(get_db(), g.clinic, g.user, review_id, f.get("action") or "", f.get("owner") or "", (f.get("due_on") or "").strip()),
+                  "The action is added.", back)
+
+
+@bp.post("/antenatal/perinatal/action/<int:action_id>/close")
+@clinical_required
+def perinatal_close(action_id):
+    row = get_db().execute("SELECT review_id FROM perinatal_review_actions WHERE id = ? AND clinic_id = ?", (action_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    back = url_for("maternity.perinatal_board") if request.form.get("back") == "list" else _pn_back(row["review_id"])
+    return _pn_do(lambda: PNR.close_action(get_db(), g.clinic, g.user, action_id, request.form.get("status") or ""), "The action is closed.", back)
+
+
+# ------------------------------------------------------------------------------------------------------------------- 0.155 postpartum haemorrhage
+def _pph_words():
+    from .services import pph as PPH
+    return {"pph_methods": PPH.METHODS, "pph_triggers": PPH.TRIGGERS, "pph_elements": PPH.ELEMENTS, "pph_outcomes": PPH.OUTCOMES, "pph_core": PPH.CORE,
+            "strike_reasons": M.STRIKE_REASONS}
+
+
+def _pph_back(table, row_id):
+    col = "delivery_id"
+    row = get_db().execute(f"SELECT {col} FROM {table} WHERE id = ? AND clinic_id = ?", (row_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return url_for("maternity.pph_delivery", delivery_id=row[col])
+
+
+@bp.get("/antenatal/pph")
+@clinical_required
+def pph_board():
+    from .services import pph as PPH
+    from .services.timeutil import now_local
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(month=1, day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = PPH.report(get_db(), g.clinic, start, end)
+    except M.MaternityError as exc:
+        flash(str(exc), "error")
+    return render_template("pph_board.html", rows=PPH.board(get_db(), g.clinic), r=data, start=start, end=end, **_pph_words())
+
+
+@bp.get("/antenatal/pph/delivery/<int:delivery_id>")
+@clinical_required
+def pph_delivery(delivery_id):
+    from .services import pph as PPH
+    try:
+        c = PPH.for_delivery(get_db(), g.clinic, delivery_id)
+    except M.MaternityError:
+        abort(404)
+    p = _patient(c["delivery"]["patient_id"])
+    return render_template("pph_delivery.html", p=p, c=c, **_pph_words())
+
+
+@bp.post("/antenatal/pph/delivery/<int:delivery_id>/loss")
+@clinical_required
+def pph_loss(delivery_id):
+    from .services import pph as PPH
+    if not get_db().execute("SELECT 1 FROM deliveries WHERE id = ? AND clinic_id = ?", (delivery_id, g.clinic["id"])).fetchone():
+        abort(404)
+    f = request.form
+    return _do(lambda: PPH.record_loss(get_db(), g.clinic, g.user, delivery_id, _whole(f.get("loss_ml"), -1), f.get("method") or "", f.get("abnormal") == "1",
+                                       (f.get("taken_at") or "").strip() or None),
+               "The blood loss is recorded.", url_for("maternity.pph_delivery", delivery_id=delivery_id))
+
+
+@bp.post("/antenatal/pph/delivery/<int:delivery_id>/judgement")
+@clinical_required
+def pph_judgement(delivery_id):
+    from .services import pph as PPH
+    if not get_db().execute("SELECT 1 FROM deliveries WHERE id = ? AND clinic_id = ?", (delivery_id, g.clinic["id"])).fetchone():
+        abort(404)
+    return _do(lambda: PPH.open_on_judgement(get_db(), g.clinic, g.user, delivery_id, (request.form.get("at") or "").strip() or None),
+               "The haemorrhage is recorded. Start the bundle.", url_for("maternity.pph_delivery", delivery_id=delivery_id))
+
+
+@bp.post("/antenatal/pph/<int:eid>/give/<element>")
+@clinical_required
+def pph_give(eid, element):
+    from .services import pph as PPH
+    back = _pph_back("pph_episodes", eid)
+    return _do(lambda: PPH.give(get_db(), g.clinic, g.user, eid, element, (request.form.get("at") or "").strip() or None), "The time is recorded.", back)
+
+
+@bp.post("/antenatal/pph/<int:eid>/close")
+@clinical_required
+def pph_close(eid):
+    from .services import pph as PPH
+    back = _pph_back("pph_episodes", eid)
+    f = request.form
+    return _do(lambda: PPH.close(get_db(), g.clinic, g.user, eid, f.get("outcome") or "", _whole(f.get("final_loss_ml"), -1), (f.get("at") or "").strip() or None),
+               "The haemorrhage record is closed.", back)
+
+
+@bp.post("/antenatal/pph/<int:eid>/strike")
+@clinical_required
+def pph_strike(eid):
+    from .services import pph as PPH
+    back = _pph_back("pph_episodes", eid)
+    return _do(lambda: PPH.strike(get_db(), g.clinic, g.user, eid, request.form.get("reason")), "The haemorrhage record is struck out.", back)
+
+
+@bp.post("/antenatal/pph/loss/<int:reading_id>/strike")
+@clinical_required
+def pph_loss_strike(reading_id):
+    from .services import pph as PPH
+    back = _pph_back("pph_losses", reading_id)
+    return _do(lambda: PPH.strike_loss(get_db(), g.clinic, g.user, reading_id, request.form.get("reason")), "The reading is struck out.", back)
+
+
+# ------------------------------------------------------------------------------------------------------------------- 0.157 kangaroo mother care
+@bp.get("/antenatal/kmc")
+@clinical_required
+def kmc_board():
+    from .services import kmc as KMC
+    from .services.timeutil import now_local
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(month=1, day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = KMC.report(get_db(), g.clinic, start, end)
+    except M.MaternityError as exc:
+        flash(str(exc), "error")
+    return render_template("kmc_board.html", rows=KMC.board(get_db(), g.clinic), r=data, start=start, end=end, carers=KMC.CARERS)
+
+
+@bp.get("/antenatal/kmc/baby/<int:birth_id>")
+@clinical_required
+def kmc_baby(birth_id):
+    from .services import kmc as KMC
+    try:
+        c = KMC.for_baby(get_db(), g.clinic, birth_id)
+    except M.MaternityError:
+        abort(404)
+    p = _patient(c["baby"]["patient_id"])
+    return render_template("kmc_baby.html", p=p, c=c, carers=KMC.CARERS, strike_reasons=M.STRIKE_REASONS)
+
+
+@bp.post("/antenatal/kmc/baby/<int:birth_id>/start")
+@clinical_required
+def kmc_start(birth_id):
+    from .services import kmc as KMC
+    try:
+        KMC.for_baby(get_db(), g.clinic, birth_id)
+    except M.MaternityError:
+        abort(404)
+    f = request.form
+    return _do(lambda: KMC.start(get_db(), g.clinic, g.user, birth_id, f.get("carer") or "", (f.get("at") or "").strip() or None),
+               "Kangaroo care has started.", url_for("maternity.kmc_baby", birth_id=birth_id))
+
+
+def _kmc_back(session_id):
+    row = get_db().execute("SELECT birth_id FROM kmc_sessions WHERE id = ? AND clinic_id = ?", (session_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return url_for("maternity.kmc_baby", birth_id=row["birth_id"])
+
+
+@bp.post("/antenatal/kmc/spell/<int:session_id>/end")
+@clinical_required
+def kmc_end(session_id):
+    from .services import kmc as KMC
+    back = _kmc_back(session_id)
+    return _do(lambda: KMC.end(get_db(), g.clinic, g.user, session_id, (request.form.get("at") or "").strip() or None), "Kangaroo care has ended.", back)
+
+
+@bp.post("/antenatal/kmc/spell/<int:session_id>/strike")
+@clinical_required
+def kmc_strike(session_id):
+    from .services import kmc as KMC
+    back = _kmc_back(session_id)
+    return _do(lambda: KMC.strike(get_db(), g.clinic, g.user, session_id, request.form.get("reason")), "The spell of care is struck out.", back)
+
+
+# ------------------------------------------------------------------------------------------------------------------- 0.158 treatment for wasting
+def _ws_words():
+    from .services import wasting as WS
+    return {"ws_oedema": WS.OEDEMA, "ws_categories": WS.CATEGORIES, "ws_care": WS.CARE, "ws_outcomes": WS.OUTCOMES, "strike_reasons": M.STRIKE_REASONS}
+
+
+def _ws_measures(f):
+    return (_whole(f.get("muac_mm"), -1), (f.get("whz") or "").strip() or None, f.get("oedema") or "", _whole(f.get("weight_g"), -1),
+            _whole(f.get("rutf"), 0))
+
+
+@bp.get("/child-welfare/wasting")
+@clinical_required
+def wasting_board():
+    from .services import wasting as WS
+    from .services.timeutil import now_local
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(month=1, day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = WS.report(get_db(), g.clinic, start, end)
+    except M.MaternityError as exc:
+        flash(str(exc), "error")
+    return render_template("wasting_board.html", rows=WS.board(get_db(), g.clinic), r=data, start=start, end=end, **_ws_words())
+
+
+@bp.get("/child-welfare/wasting/patient/<int:pid>")
+@clinical_required
+def wasting_patient(pid):
+    from .services import wasting as WS
+    p = _patient(pid)
+    from .services.timeutil import now_local
+    return render_template("wasting_patient.html", p=p, w=WS.for_patient(get_db(), g.clinic, pid), today=now_local(g.clinic["timezone"]).date().isoformat(),
+                           **_ws_words())
+
+
+@bp.post("/child-welfare/wasting/patient/<int:pid>")
+@clinical_required
+def wasting_open(pid):
+    from .services import wasting as WS
+    _patient(pid)
+    f = request.form
+    muac, whz, oedema, weight, rutf = _ws_measures(f)
+    return _do(lambda: WS.open_case(get_db(), g.clinic, g.user, pid, muac, whz, oedema, weight, f.get("care") or "", rutf, (f.get("seen_on") or "").strip() or None),
+               "The case is opened.", url_for("maternity.wasting_patient", pid=pid))
+
+
+def _ws_back(table, row_id):
+    sql = ("SELECT c.patient_id FROM wasting_visits v JOIN wasting_cases c ON c.id = v.case_id AND c.clinic_id = v.clinic_id WHERE v.id = ? AND v.clinic_id = ?"
+           if table == "visit" else "SELECT patient_id FROM wasting_cases WHERE id = ? AND clinic_id = ?")
+    row = get_db().execute(sql, (row_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return url_for("maternity.wasting_patient", pid=row["patient_id"])
+
+
+@bp.post("/child-welfare/wasting/case/<int:case_id>/visit")
+@clinical_required
+def wasting_visit(case_id):
+    from .services import wasting as WS
+    back = _ws_back("case", case_id)
+    f = request.form
+    muac, whz, oedema, weight, rutf = _ws_measures(f)
+    return _do(lambda: WS.add_visit(get_db(), g.clinic, g.user, case_id, muac, whz, oedema, weight, rutf, (f.get("seen_on") or "").strip() or None),
+               "The visit is recorded.", back)
+
+
+@bp.post("/child-welfare/wasting/case/<int:case_id>/close")
+@clinical_required
+def wasting_close(case_id):
+    from .services import wasting as WS
+    back = _ws_back("case", case_id)
+    f = request.form
+    return _do(lambda: WS.close(get_db(), g.clinic, g.user, case_id, f.get("outcome") or "", (f.get("closed_on") or "").strip() or None), "The case is closed.", back)
+
+
+@bp.post("/child-welfare/wasting/case/<int:case_id>/strike")
+@clinical_required
+def wasting_strike(case_id):
+    from .services import wasting as WS
+    back = _ws_back("case", case_id)
+    return _do(lambda: WS.strike_case(get_db(), g.clinic, g.user, case_id, request.form.get("reason")), "The case is struck out.", back)
+
+
+@bp.post("/child-welfare/wasting/visit/<int:visit_id>/strike")
+@clinical_required
+def wasting_visit_strike(visit_id):
+    from .services import wasting as WS
+    back = _ws_back("visit", visit_id)
+    return _do(lambda: WS.strike_visit(get_db(), g.clinic, g.user, visit_id, request.form.get("reason")), "The visit is struck out.", back)

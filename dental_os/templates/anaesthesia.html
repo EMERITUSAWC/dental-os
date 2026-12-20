@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Anaesthetic record") }}{% endblock %}
+{% block body %}
+{% set r = a.record %}
+<h1><a href="{{ url_for('theatre.patient', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("anaesthetic record") }}</h1>
+<p>{{ c.procedure_name }}, {{ c.planned_start }}. <span class="pill">{{ _(status_words[c.status]) }}</span></p>
+<p class="muted small">{{ _("Assess and take consent, check the equipment and medicines, then start. Watch oxygen saturation and heart rate all the time and take the blood pressure at least every five minutes. Hand over in recovery with a pain score (WHO-WFSA standards, 2018).") }}</p>
+{% if a.missing %}<p>{% for m in a.missing %}<span class="pill warn">{{ _(missing_words[m]) }}</span> {% endfor %}</p>{% endif %}
+{% for gap in a.gaps %}<p><span class="pill bad">{{ _("No blood pressure for %(n)s minutes, %(a)s to %(b)s", n=gap[2], a=gap[0], b=gap[1]) }}</span></p>{% endfor %}
+<section class="card"><h2>{{ _("Assessment") }}</h2>
+  {% if r %}<p>{{ _(asa_words[r.asa]) }}{% if r.emergency %}, {{ _("emergency") }}{% endif %}{% if r.airway_difficult %}, <span class="pill bad">{{ _("difficult airway") }}</span>{% endif %}. {{ _(plans[r.plan]) }}. {{ _("Consent taken.") }} {{ _("Assessed %(t)s", t=r.assessed_at) }}</p>
+    {% if r.plan_note %}<p>{{ r.plan_note }}</p>{% endif %}{% endif %}
+  {% if not r or not r.induced_at %}<form method="post" action="{{ url_for('theatre.an_assess', cid=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="aa-a">{{ _("ASA class") }}</label><select id="aa-a" name="asa">{% for k, l in asa_words.items() %}<option value="{{ k }}" {{ 'selected' if r and r.asa == k }}>{{ _(l) }}</option>{% endfor %}</select>
+    <label><input type="checkbox" name="emergency" value="1" {{ 'checked' if r and r.emergency }}> {{ _("Emergency") }}</label>
+    <label><input type="checkbox" name="airway" value="1" {{ 'checked' if r and r.airway_difficult }}> {{ _("Difficult airway expected") }}</label>
+    <label><input type="checkbox" name="consent" value="1" {{ 'checked' if r }}> {{ _("Consent taken") }}</label>
+    <label for="aa-p">{{ _("Plan") }}</label><select id="aa-p" name="plan">{% for k, l in plans.items() %}<option value="{{ k }}" {{ 'selected' if r and r.plan == k }}>{{ _(l) }}</option>{% endfor %}</select>
+    <label for="aa-n">{{ _("Note") }}</label><input id="aa-n" name="note" maxlength="300" value="{{ r.plan_note if r else '' }}">
+    <button type="submit">{{ _("Save the assessment") }}</button></form>{% endif %}</section>
+{% if r %}<section class="card"><h2>{{ _("Before the start") }}</h2>
+  {% if r.checked_at %}<p>{{ _("Equipment and medicines checked %(t)s", t=r.checked_at) }}</p>{% endif %}
+  {% if not r.induced_at %}<form method="post" action="{{ url_for('theatre.an_check', cid=c.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Equipment and medicines checked") }}</button></form>
+  <form method="post" action="{{ url_for('theatre.an_start', cid=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="as-t">{{ _("Time") }}</label><input id="as-t" type="datetime-local" name="at" value="{{ now }}" max="{{ now }}"><button type="submit">{{ _("Start the anaesthetic") }}</button></form>
+  {% else %}<p>{{ _("Anaesthetic started %(t)s", t=r.induced_at) }}{% if r.emerged_at %}, {{ _("ended %(t)s", t=r.emerged_at) }}{% endif %}</p>{% endif %}</section>{% endif %}
+{% if r and r.induced_at %}<section class="card"><h2>{{ _("Readings") }}</h2>
+  {% if not r.emerged_at %}<form method="post" action="{{ url_for('theatre.an_reading', cid=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="ar-t">{{ _("Time") }}</label><input id="ar-t" type="datetime-local" name="at" value="{{ now }}" max="{{ now }}">
+    <label for="ar-s">SpO₂</label><input id="ar-s" name="spo2" inputmode="numeric" size="3" required>
+    <label for="ar-h">{{ _("Heart rate") }}</label><input id="ar-h" name="heart_rate" inputmode="numeric" size="3" required>
+    <label for="ar-bs">{{ _("Systolic") }}</label><input id="ar-bs" name="systolic" inputmode="numeric" size="3">
+    <label for="ar-bd">{{ _("Diastolic") }}</label><input id="ar-bd" name="diastolic" inputmode="numeric" size="3">
+    <label for="ar-c">EtCO₂</label><input id="ar-c" name="etco2" inputmode="numeric" size="3">
+    <label for="ar-tp">{{ _("Temperature (°C)") }}</label><input id="ar-tp" name="temp" inputmode="decimal" size="4">
+    <button type="submit">{{ _("Record the reading") }}</button></form>
+  <form method="post" action="{{ url_for('theatre.an_drug', cid=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="ad-t">{{ _("Time") }}</label><input id="ad-t" type="datetime-local" name="at" value="{{ now }}" max="{{ now }}">
+    <label for="ad-d">{{ _("Drug") }}</label><input id="ad-d" name="drug" maxlength="60">
+    <label for="ad-q">{{ _("Dose") }}</label><input id="ad-q" name="dose" maxlength="30">
+    <button type="submit">{{ _("Record the drug") }}</button></form>{% endif %}
+  {% if a.readings %}<div class="tbl-wrap"><table><tr><th>{{ _("Time") }}</th><th>SpO₂</th><th>{{ _("Heart rate") }}</th><th>{{ _("Blood pressure") }}</th><th>EtCO₂</th><th>{{ _("Temperature (°C)") }}</th></tr>
+    {% for x in a.readings %}<tr><td class="nw">{{ x.at }}</td><td>{{ x.spo2 }}</td><td>{{ x.heart_rate }}</td><td>{% if x.systolic %}{{ x.systolic }}/{{ x.diastolic }}{% endif %}</td>
+      <td>{{ x.etco2 if x.etco2 is not none else "" }}</td><td>{{ x.temp if x.temp is not none else "" }}</td></tr>{% endfor %}</table></div>{% endif %}
+  {% if a.drugs %}<div class="tbl-wrap"><table><tr><th>{{ _("Time") }}</th><th>{{ _("Drug") }}</th><th>{{ _("Dose") }}</th></tr>
+    {% for d in a.drugs %}<tr><td class="nw">{{ d.at }}</td><td>{{ d.drug }}</td><td>{{ d.dose }}</td></tr>{% endfor %}</table></div>{% endif %}</section>
+<section class="card"><h2>{{ _("End and handover") }}</h2>
+  {% if not r.emerged_at %}<form method="post" action="{{ url_for('theatre.an_end', cid=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="ae-t">{{ _("Time") }}</label><input id="ae-t" type="datetime-local" name="at" value="{{ now }}" max="{{ now }}">
+    <label for="ae-c">{{ _("Complications, if any") }}</label><input id="ae-c" name="complications" maxlength="500">
+    <button type="submit">{{ _("End the anaesthetic") }}</button></form>
+  {% else %}{% if r.complications %}<p><span class="pill bad">{{ _("Complications") }}</span> {{ r.complications }}</p>{% else %}<p>{{ _("No complications recorded.") }}</p>{% endif %}
+    {% if r.handed_over_at %}<p>{{ _("Handed over to %(n)s at %(t)s, pain %(s)s out of 10.", n=r.handed_to_name, t=r.handed_over_at, s=r.pain_score) }}</p>
+    {% else %}<form method="post" action="{{ url_for('theatre.an_handover', cid=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <label for="ah-t">{{ _("Time") }}</label><input id="ah-t" type="datetime-local" name="at" value="{{ now }}" max="{{ now }}">
+      <label for="ah-u">{{ _("Handed over to") }}</label><select id="ah-u" name="to_user">{% for u in staff %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select>
+      <label for="ah-p">{{ _("Pain score (0 to 10)") }}</label><input id="ah-p" name="pain" inputmode="numeric" size="2">
+      <button type="submit">{{ _("Record the handover") }}</button></form>{% endif %}{% endif %}</section>{% endif %}
+{% endblock %}

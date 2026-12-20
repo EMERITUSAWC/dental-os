@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ _("VTE assessment") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a>: {{ _("VTE assessment") }}</h1>
+<p class="small"><a href="{{ url_for('vte.worklist') }}">{{ _("VTE assessments") }}</a> · {{ _("Decision to admit") }}: {{ admitted or "-" }}</p>
+<section class="card"><h2>{{ _("Assessments") }}</h2>
+{% if data.assessments %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("Kind") }}</th><th>{{ _("VTE risk") }}</th><th>{{ _("Bleeding risk") }}</th><th>{{ _("Plan") }}</th><th>{{ _("Information given") }}</th></tr>
+  {% for a in data.assessments %}<tr><td class="nw">{{ a.assessed_at }}</td><td>{{ _("On admission") if a.kind == 'admission' else _("Reassessment") }}</td>
+    <td>{{ _(risk[a.vte_risk]) }}</td><td>{{ _(risk[a.bleeding_risk]) }}</td><td>{{ _(plans[a.plan]) }}</td><td>{{ _("Yes") if a.info_given else _("No") }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No assessment yet.") }}</p>{% endif %}
+{% if data.dose %}<p>{{ _("First dose of drug prophylaxis") }}: {{ data.dose.given_at }}</p>{% endif %}
+</section>
+{% if v.status == 'in' and v.visit_type in stay_types %}<section class="card"><h2>{{ _("Record an assessment") }}</h2>
+<form method="post" action="{{ url_for('vte.assess', vid=v.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label for="vt-r">{{ _("VTE risk") }}</label><select id="vt-r" name="vte_risk">{% for k, l in risk.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <label for="vt-b">{{ _("Bleeding risk") }}</label><select id="vt-b" name="bleeding_risk">{% for k, l in risk.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <label for="vt-p">{{ _("Plan") }}</label><select id="vt-p" name="plan">{% for k, l in plans.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <label><input type="checkbox" name="info_given" value="1"> {{ _("Spoken and written information given") }}</label>
+  <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the assessment') }}">
+  <button class="primary" type="submit">{{ _("Record the assessment") }}</button></form>
+{% if not data.dose %}<form method="post" action="{{ url_for('vte.dose', vid=v.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the first dose') }}"><button type="submit">{{ _("First dose given") }}</button></form>{% endif %}
+</section>{% endif %}
+{% endblock %}

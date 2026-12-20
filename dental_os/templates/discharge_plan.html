@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Expected day of discharge") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('visits.patient', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a>: {{ _("going home") }}</h1>
+<p class="small"><a href="{{ url_for('wards.discharges') }}">{{ _("Expected discharges") }}</a> | <a href="{{ url_for('wards.board') }}">{{ _("Wards and beds") }}</a></p>
+<section class="card">
+  <p>{{ _("Expected day of discharge") }}: <strong>{{ plan.day if plan and plan.day else _("not set") }}</strong>{% if plan and plan.first_day and plan.first_day != plan.day %} <span class="muted small">{{ _("first set for %(d)s", d=plan.first_day) }}</span>{% endif %}</p>
+  <p>{% if plan and plan.ready_at %}<span class="pill warn">{{ _("Ready to leave") }}</span> {{ _("since %(t)s", t=plan.ready_at) }}{% else %}{{ _("Not marked ready to leave yet.") }}{% endif %}</p>
+  {% if plan and plan.changes %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("From") }}</th><th>{{ _("To") }}</th><th>{{ _("Why") }}</th></tr>
+    {% for c in plan.changes %}<tr><td class="nw small">{{ c.changed_at }}</td><td>{{ c.old_day or "" }}</td><td>{{ c.new_day }}</td><td>{{ _(reasons[c.reason]) if c.reason else _("First set") }}</td></tr>{% endfor %}</table></div>{% endif %}
+</section>
+{% if going_on %}<section class="card"><h2>{% if plan and plan.day %}{{ _("Change the expected day") }}{% else %}{{ _("Set the expected day") }}{% endif %}</h2>
+  <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">
+      <div><label for="day">{{ _("Expected day of discharge") }}</label><input id="day" name="day" type="date" required></div>
+      {% if plan and plan.day %}<div><label for="reason">{{ _("Why it changed") }}</label><select id="reason" name="reason">{% for k, l in reasons.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select></div>{% endif %}
+    </div>
+    <p class="row"><button class="primary" type="submit">{{ _("Save the day") }}</button></p>
+  </form>
+</section>
+{% if can_ready and not (plan and plan.ready_at) %}<section class="card"><h2>{{ _("Ready to leave") }}</h2>
+  <form method="post" action="{{ url_for('wards.discharge_ready', vid=v.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input name="at" type="datetime-local" aria-label="{{ _('Ready since, blank for now') }}"><button type="submit">{{ _("Mark ready to leave") }}</button></form>
+</section>{% endif %}
+{% else %}<p class="muted">{{ _("This is not an inpatient stay that is going on.") }}</p>{% endif %}
+{% endblock %}

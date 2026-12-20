@@ -4,7 +4,7 @@
 {% block body %}
 <h1>{{ _("Emergency department") }}</h1>
 <p class="muted small">{{ _("Those waiting come first: the most urgent, then whoever has waited longest. A person is over target when they have waited longer than the clinic's target for their level without being seen. Register an arrival from the person's emergency page.") }}
-  <a href="{{ url_for('emergency.report') }}">{{ _("Waiting time report") }}</a>{% if user.role == 'manager' %} · <a href="{{ url_for('emergency.targets') }}">{{ _("Waiting targets") }}</a>{% endif %}</p>
+  <a href="{{ url_for('emergency.report') }}">{{ _("Waiting time report") }}</a> | <a href="{{ url_for('emergency.ambulances') }}">{{ _("Ambulances") }}</a> | <a href="{{ url_for('sepsis.board') }}">{{ _("Sepsis screens") }}</a> | <a href="{{ url_for('edflow.admissions') }}">{{ _("Waiting for admission") }}</a>{% if user.role == 'manager' %} | <a href="{{ url_for('emergency.targets') }}">{{ _("Waiting targets") }}</a>{% endif %}</p>
 {% set back = url_for('emergency.board') %}
 {% if b.total == 0 %}<p class="muted">{{ _("Nobody is in the emergency department.") }}</p>{% endif %}
 {% if b.total %}<p>{{ _("%(n)s waiting, %(m)s seen, %(o)s over target.", n=b.waiting_count, m=b.seen_count, o=b.over_count) }}{% if b.over_4h_count %} {{ _("%(n)s here for more than four hours.", n=b.over_4h_count) }}{% endif %}

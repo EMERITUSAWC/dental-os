@@ -13,6 +13,7 @@
     <p>{{ _("Still open: %(v)s visits to come, %(r)s check-up recalls, %(m)s messages waiting.", v=still, r=recalls_on, m=waiting) }}</p>
     <p><button type="submit">{{ _("Cancel the visits, switch off the recalls and skip the messages") }}</button></p></form>{% endif %}</section>
 {% set rv = review.standing %}
+{% if 'neonatal' in s.marks %}<p><a href="{{ url_for('maternity.perinatal_case', kind='newborn', case_id=s.id) }}">{{ _("Perinatal death review") }}</a></p>{% endif %}
 <section class="card"><h2>{{ _("Death review") }}</h2>
 {% if rv %}<p>{{ _("Reviewed on %(d)s.", d=rv.reviewed_on) }} {{ _("Avoidable") }}: {{ _(answers[rv.avoidable]) }}.
     {% if rv.icd_mm_group %}{{ _("Cause group") }}: {{ rv.icd_mm_group }}. {{ _(icd_mm[rv.icd_mm_group]) }} ({{ _(type_words[rv.type]) }}).{% endif %}</p>

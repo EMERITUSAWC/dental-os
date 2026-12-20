@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Waiting for urgent surgery") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Waiting for urgent surgery") }}</h1>
+<p class="small"><a href="{{ url_for('theatre.day') }}">{{ _("Theatre list") }}</a> | <a href="{{ url_for('theatre.report') }}">{{ _("Theatre report") }}</a></p>
+<p class="muted small">{{ _("Booked cases with NCEPOD category 1, 2 or 3 whose person has not been brought in yet, most urgent first. Minutes run from the decision to operate.") }}</p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Urgency") }}</th><th>{{ _("Person") }}</th><th>{{ _("Operation") }}</th><th>{{ _("Decision to operate") }}</th><th>{{ _("Minutes waited") }}</th><th>{{ _("Target") }}</th></tr>
+  {% for r in rows %}<tr><td><span class="pill {{ 'bad' if r.category == 'immediate' else 'warn' }}">{{ categories[r.category][0] }} {{ _(categories[r.category][3]) }}</span></td>
+    <td><a href="{{ url_for('theatre.patient', pid=r.patient_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td>
+    <td><a href="{{ url_for('theatre.urgency', cid=r.id) }}">{{ r.procedure_name }}</a><br><span class="small nw">{{ r.planned_start }}</span></td>
+    <td class="nw">{{ r.decided_at }}</td><td>{{ r.minutes }}{% if r.over %} <span class="pill bad">{{ _("Over the target") }}</span>{% endif %}</td>
+    <td>{% if r.target is none %}<span class="muted">{{ _("No target set") }}</span>{% else %}{{ r.target }}{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("Nobody is waiting for urgent surgery.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("The clinic's targets") }}</h2>
+  <p class="muted small">{{ _("NCEPOD says within minutes, within hours and within days, and gives no number. Each clinic sets its own, in minutes from the decision to operate to the person being brought in.") }}</p>
+  {% if user.role == 'manager' %}<form method="post" action="{{ url_for('theatre.urgent_targets') }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">{% for k in targeted %}<div><label for="minutes_{{ k }}">{{ categories[k][0] }} {{ _(categories[k][3]) }}: {{ _("minutes, blank for none") }}</label>
+      <input id="minutes_{{ k }}" name="minutes_{{ k }}" inputmode="numeric" value="{{ targets.get(k, '') }}"></div>{% endfor %}</div>
+    <p class="row"><button class="primary" type="submit">{{ _("Save the targets") }}</button></p>
+  </form>{% else %}<ul>{% for k in targeted %}<li>{{ categories[k][0] }} {{ _(categories[k][3]) }}: {% if k in targets %}{{ targets[k] }} {{ _("minutes") }}{% else %}{{ _("No target set") }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+</section>
+{% endblock %}

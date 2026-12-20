@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Food and drink charts") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Food and drink charts") }}</h1>
+<p class="muted small">{{ _("For a person at medium risk on 'MUST', record what they eat for 3 days, then review whether their intake is adequate. If it is not, follow local policy, set goals and improve their intake (BAPEN).") }}
+  <a href="{{ url_for('nutrition.board') }}">{{ _("Nutrition screening") }}</a></p>
+<section class="card"><h2>{{ _("On the 3-day chart") }}</h2>
+{% if b.charting %}<ul>{% for v in b.charting %}<li><a href="{{ url_for('food.visit', vid=v.id) }}">{{ v.first_name }} {{ v.last_name }}</a>
+  {% if v.due %}<span class="pill warn">{{ _("Review due") }}</span>{% else %}<span class="muted small">{{ _("Day %(d)s of %(n)s", d=v.day, n=days) }}</span>{% endif %}</li>{% endfor %}</ul>
+{% else %}<p class="muted">{{ _("Nobody is on a 3-day food chart.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Intake found inadequate") }}</h2>
+{% if b.inadequate %}<ul>{% for v in b.inadequate %}<li><a href="{{ url_for('food.visit', vid=v.id) }}">{{ v.first_name }} {{ v.last_name }}</a></li>{% endfor %}</ul>
+{% else %}<p class="muted">{{ _("Nobody's intake is recorded as inadequate.") }}</p>{% endif %}</section>
+{% endblock %}

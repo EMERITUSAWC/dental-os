@@ -4,6 +4,7 @@
 {% block body %}
 <h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("emergency department") }}</h1>
 {{ tabs(p, 'emergency') }}
+<p class="small"><a href="{{ url_for('sepsis.patient', pid=p.id) }}">{{ _("Sepsis screens") }}</a></p>
 <section class="card"><h2>{{ _("Register an arrival") }}</h2>
   <form method="post" action="{{ url_for('emergency.register', pid=p.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <select name="triage_level" aria-label="{{ _('Triage level') }}" required><option value="">{{ _("Triage level") }}</option>{% for k, label in triage.items() %}<option value="{{ k }}">{{ k }}: {{ _(label) }}</option>{% endfor %}</select>
