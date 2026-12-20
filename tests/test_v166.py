@@ -232,6 +232,11 @@ class Ending(Svc):
         self.conn.commit()
         s = R.get(self.conn, 1, sid)
         self.assertEqual((s["status"], s["end_reason"]), ("cancelled", "The prescription was cancelled."))
+        sid3, rx3, _ = self.start()
+        R.hold(self.conn, self.clinic, self.user("asst"), sid3, "Rash")
+        RX.cancel(self.conn, self.clinic, self.user("dent"), rx3, "Wrong dose")
+        self.conn.commit()
+        self.assertEqual(R.get(self.conn, 1, sid3)["status"], "cancelled")
         sid2, rx2, _ = self.start()
         R.cancel(self.conn, self.clinic, self.user("dent"), sid2, "Stopped")
         RX.cancel(self.conn, self.clinic, self.user("dent"), rx2, "Wrong dose")
@@ -270,8 +275,12 @@ class Lists(Svc):
         got = R.due(self.conn, self.clinic, now=self.on(21))
         self.assertEqual([v["s"]["id"] for v in got], [sid2, sid])
         self.assertTrue(got[0]["overdue"])
+        due_day = R.due(self.conn, self.clinic, now=self.on(28))
+        self.assertEqual([(v["s"]["id"], v["overdue"]) for v in due_day], [(sid2, True), (sid, False)])
         R.hold(self.conn, self.clinic, self.user("asst"), sid, "Rash")
         self.conn.commit()
+        held = [v for v in R.due(self.conn, self.clinic, now=self.on(40)) if v["s"]["id"] == sid][0]
+        self.assertEqual((held["ready"], held["overdue"]), (False, False))
         got = R.due(self.conn, self.clinic, now=self.on(0))
         self.assertEqual([(v["s"]["id"], v["ready"]) for v in got], [(sid, False)])
         self.assertEqual(R.due(self.conn, self.other, now=self.on(21)), [])
@@ -358,6 +367,8 @@ class Pages(Svc):
         self.assertNotIn("Cancel the rest of the repeat", page)
         self.assertIn("Cancel the rest of the repeat", self.page(dent, f"/repeats/{sid}"))
         self.assertIn("both questions", self.post(asst, f"/repeats/{sid}/issue", {"item": [str(i) for i in items], "still_taking": "1", "early_reason": "Travelling"},
+                                                  follow_redirects=True).get_data(as_text=True))
+        self.assertIn("both questions", self.post(asst, f"/repeats/{sid}/issue", {"item": [str(i) for i in items], "no_concerns": "1", "early_reason": "Travelling"},
                                                   follow_redirects=True).get_data(as_text=True))
         self.assertIn("not due yet", self.post(asst, f"/repeats/{sid}/issue", {"item": [str(i) for i in items], "still_taking": "1", "no_concerns": "1"},
                                                follow_redirects=True).get_data(as_text=True))
