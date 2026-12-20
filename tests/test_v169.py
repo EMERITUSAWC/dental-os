@@ -53,6 +53,12 @@ class PriceList(Svc):
         self.assertEqual((rows[self.hip]["unit_price_p"], rows[self.gauze]["unit_price_p"], rows[self.gauze]["active"]), (self.p("650"), 0, 0))
         self.assertEqual([r["item_id"] for r in TI.price_list(self.conn, 1, active_only=True)], [self.hip])
         self.assertEqual(TI.price_list(self.conn, 2), [])
+        other_item = ST.save_item(self.conn, self.other, 1, None, "Other clinic stem", unit="each")
+        off_item = ST.save_item(self.conn, self.clinic, 1, None, "Old stem", unit="each")
+        self.conn.execute("UPDATE stock_items SET active = 0 WHERE id = ?", (off_item,))
+        self.conn.commit()
+        for bad in (other_item, off_item):
+            self.assertIn("Pick a stock item", self.irefused(TI.set_price, m, bad, "implant", "5"))
         self.assertEqual(self.count("theatre_item_prices"), 2)
 
 
@@ -78,12 +84,29 @@ class Using(Svc):
         self.assertEqual(ST.level(self.conn, 1, self.hip), 4)
         self.assertEqual([(b["batch_no"], b["qty"]) for b in ST.batches(self.conn, 1, self.hip) if b["id"] == self.lot_a], [("LOT-A1", 2)])
         self.assertEqual(self.balance(), self.p("500"))
+        kept = TI.use(self.conn, self.clinic, a, cid, self.hip, 1, self.lot_a, lot="OTHER-9", now=mins(80))
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT lot FROM theatre_item_uses WHERE id = ?", (kept,)).fetchone()[0], "LOT-A1")
+        TI.take_back(self.conn, self.clinic, self.user("mgr"), kept, "Recorded twice")
+        self.conn.commit()
         typed = TI.use(self.conn, self.clinic, a, cid, self.hip, 1, self.lot_b, lot="xy-77", now=mins(81))
         self.conn.commit()
+        left = {b["id"]: b["qty"] for b in ST.batches(self.conn, 1, self.hip)}
+        self.assertEqual((left[self.lot_a], left[self.lot_b]), (2, 1))
         self.assertEqual(self.conn.execute("SELECT lot FROM theatre_item_uses WHERE id = ?", (typed,)).fetchone()[0], "XY-77")
         self.assertEqual(self.conn.execute("SELECT batch_move_id, qty FROM theatre_use_batches WHERE use_id = ?", (typed,)).fetchone()[:], (self.lot_b, 1))
         self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'theatre.item_use'").fetchone()[0], "implant, 1 units")
         self.assertEqual([r["lot"] for r in TI.implants_for_patient(self.conn, 1, 1)], ["LOT-A1", "XY-77"])
+
+    def test_an_item_off_the_list_cannot_be_used(self):
+        cid = self.in_theatre()
+        TI.set_price(self.conn, self.clinic, self.user("mgr"), self.gauze, "consumable", "2", active=False)
+        self.conn.commit()
+        self.assertIn("price list", self.irefused(TI.use, self.user("asst"), cid, self.gauze, 1))
+        TI.set_price(self.conn, self.clinic, self.user("mgr"), self.gauze, "consumable", "2", active=True)
+        self.conn.execute("UPDATE stock_items SET active = 0 WHERE id = ?", (self.gauze,))
+        self.conn.commit()
+        self.assertIn("price list", self.irefused(TI.use, self.user("asst"), cid, self.gauze, 1))
 
     def test_a_recalled_or_empty_lot_cannot_be_picked(self):
         cid = self.in_theatre()
