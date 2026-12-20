@@ -1,6 +1,6 @@
-"""French for version 0.130: readings at emergency triage."""
+"""French for version 0.136: readings at emergency triage."""
 
-STAFF87 = {
+STAFF132 = {
     'Arrivals with at least one set of readings': 'Arrivées avec au moins une série de constantes',
     'Check the triage level': 'Vérifier le niveau de triage',
     'Early warning score': 'Score d’alerte précoce',
@@ -10,4 +10,4 @@ STAFF87 = {
         'Le score d’alerte précoce est le NEWS2 des dernières constantes de la page soins infirmiers, pour les adultes seulement. Un score élevé (7 ou plus) avec un niveau de triage 3, 4 ou 5 est signalé pour inviter à revoir le niveau.',
 }
 
-MESSAGES87 = {}
+MESSAGES132 = {}

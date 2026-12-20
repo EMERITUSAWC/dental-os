@@ -1,182 +1,167 @@
-"""v0.138: after a death. No message is queued, refreshed or sent to a person with a standing death record, by any channel (the send list,
-WhatsApp, SMS, email, the appointment and recall links); a death can be followed by cancelling the visits still to come, switching off check-up
-recalls and skipping waiting messages; and the record shows the death. All data here is made up."""
-import json
-from datetime import timedelta
-
-from tests.test_v07 import Comms, now
-from tests.test_v11 import Fake, KEY, SECRET as WA_SECRET, TOKEN
-from tests.test_v31 import FakeServer, FORM, SECRET as MAIL_SECRET
-from tests.test_v33 import Company, SECRET as SMS_SECRET
-from dental_os.services import deaths as D, mailer as ML, messaging, outbox, sms as SM, whatsapp as WA
+"""v0.138: malaria prevention in pregnancy with sulfadoxine-pyrimethamine (IPTp-SP): doses in an ongoing pregnancy from 13 weeks, at least one
+month apart, none for a woman on co-trimoxazole, a due mark, and the counts on the Mother and child summary. All data here is made up."""
+from tests.test_v115 import Svc as Base, day, iso
+from dental_os.services import iptp as IP, maternity as M, mchreport as MCH, privacy
 
 
-def record_death(conn, pid=1, at=None, void=""):
-    at = at or (now() - timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
-    conn.execute("""INSERT INTO deaths(clinic_id, patient_id, died_at, place, cause_a, manner, surgery, autopsy, certified_by, void_reason, voided_at)
-                    VALUES (1, ?, ?, 'here', 'Made-up cause', 'disease', 'no', 'no', 1, ?, ?)""", (pid, at, void, now().date().isoformat() if void else None))
-    conn.commit()
-    return conn.execute("SELECT MAX(id) FROM deaths").fetchone()[0]
+class Svc(Base):
+    def give(self, g, on=None, user="dent"):
+        d = IP.give(self.conn, self.clinic, self.user(user), g, given_on=on, now=day())
+        self.conn.commit()
+        return d
+
+    def irefused(self, fn, *a, **kw):
+        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM iptp_doses ORDER BY id")] + [tuple(r) for r in self.conn.execute("SELECT * FROM pregnancies ORDER BY id")]
+        with self.assertRaises(M.MaternityError) as cm:
+            fn(*a, **kw)
+        self.conn.rollback()
+        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM iptp_doses ORDER BY id")] + [tuple(r) for r in self.conn.execute("SELECT * FROM pregnancies ORDER BY id")], snap)
+        return str(cm.exception)
+
+    def status(self):
+        return M.for_patient(self.conn, self.clinic, 1, now=day())["current"]["iptp"]
 
 
-class Messages(Comms):
-    def test_nothing_is_queued_for_a_person_who_died(self):
-        self.consent(1)
-        self.consent(2)
-        self.appt(days=1, pid=1)
-        self.appt(days=1, pid=2)
-        conn = self.db()
-        record_death(conn, 1)
-        self.build()
-        self.assertEqual([r["patient_id"] for r in self.queued("reminder")], [2])
-        self.assertIsNone(D.died(conn, 1, 2))
-        self.assertEqual(D.died(conn, 2, 1), None)                 # another clinic sees no death
+class Give(Svc):
+    def test_a_dose_is_stored(self):
+        g = self.book(weeks=10, at=-40)                               # booked 40 days ago at 10 weeks; 15+5 today
+        d = self.give(g, on=iso(-5))
+        r = self.conn.execute("SELECT * FROM iptp_doses WHERE id = ?", (d,)).fetchone()
+        self.assertEqual((r["patient_id"], r["pregnancy_id"], r["given_on"], r["gestation_days"]), (1, g, iso(-5), 105))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'iptp.dose'").fetchone()[0], "sp")
 
-    def test_build_alone_queues_nothing(self):
-        self.consent(1)
-        self.appt(days=1, pid=1)
-        conn = self.db()
-        record_death(conn, 1)
-        outbox.build(conn, self.clinic())
-        conn.commit()
-        self.assertEqual(self.queued("reminder"), [])
+    def test_the_rules(self):
+        g = self.book(weeks=10, at=-40)                               # day 91 (13 weeks) is iso(-19)
+        for on, words in ((iso(1), "future"), (iso(-41), "booked"), (iso(-20), "first trimester"), ("soon", "2026-12-31")):
+            self.assertIn(words, self.irefused(IP.give, self.conn, self.clinic, self.user(), g, given_on=on, now=day()))
+        self.assertIn("not going on", self.irefused(IP.give, self.conn, self.clinic, self.user(), 9999, now=day()))
+        self.give(g, on=iso(-19))                                     # exactly 13 weeks
+        self.assertIn("one month apart", self.irefused(IP.give, self.conn, self.clinic, self.user(), g, now=day()))
+        self.assertEqual(IP.add_months(day() if not hasattr(day(), "date") else day().date(), 0) is not None, True)
 
-    def test_a_struck_death_stops_nothing(self):
-        self.consent(1)
-        self.appt(days=1, pid=1)
-        record_death(self.db(), 1, void="wrong_person")
-        self.build()
-        self.assertEqual(len(self.queued("reminder")), 1)
+    def test_one_month_apart_both_ways(self):
+        g = self.book(weeks=20, at=-120)                              # 37+1 today
+        self.give(g, on="2026-10-08")
+        self.assertIn("one month apart", self.irefused(IP.give, self.conn, self.clinic, self.user(), g, given_on="2026-11-07", now=day()))
+        self.assertIn("one month apart", self.irefused(IP.give, self.conn, self.clinic, self.user(), g, given_on="2026-09-09", now=day()))
+        self.give(g, on="2026-11-08")
+        self.give(g, on="2026-09-08")                                 # a month before the first, recorded late
+        self.assertEqual(self.status()["count"], 3)
 
-    def test_waiting_messages_are_skipped_and_sending_is_refused(self):
-        self.consent(1)
-        self.appt(days=1, pid=1)
-        self.build()
-        oid = self.queued("reminder")[0]["id"]
-        conn = self.db()
-        record_death(conn, 1)
-        with self.assertRaises(outbox.MessageError) as cm:
-            outbox.send(conn, self.clinic(), 1, oid)
-        self.assertEqual(str(cm.exception), D.DIED_MESSAGE)
-        conn.rollback()
-        outbox.refresh(conn, self.clinic())
-        conn.commit()
-        self.assertEqual(tuple(self.one("SELECT status, skip_reason FROM outbox WHERE id = ?", oid)), ("skipped", "The person has died"))
+    def test_too_late_and_ended_pregnancies(self):
+        g = self.book(weeks=41, at=-40)                               # 46+5 today, past 45 weeks
+        self.assertIn("45 weeks", self.irefused(IP.give, self.conn, self.clinic, self.user(), g, now=day()))
+        M.end(self.conn, self.clinic, self.user(), g, "miscarriage", now=day())
+        self.conn.commit()
+        self.assertIn("not going on", self.irefused(IP.give, self.conn, self.clinic, self.user(), g, given_on=iso(-30), now=day()))
+        self.assertIn("not going on", self.irefused(IP.set_cotrimoxazole, self.conn, self.clinic, self.user(), g, True))
 
-    def test_the_message_links_are_refused(self):
-        self.consent(1)
-        aid = self.appt(days=1, pid=1)
-        conn = self.db()
-        record_death(conn, 1)
-        p = conn.execute("SELECT * FROM patients WHERE id = 1").fetchone()
-        a = conn.execute("SELECT * FROM appointments WHERE id = ?", (aid,)).fetchone()
-        for fn in (lambda: messaging.prepare(conn, self.clinic(), 1, p, a, "reminder"), lambda: messaging.prepare_recall(conn, self.clinic(), 1, p, None)):
-            with self.assertRaises(PermissionError) as cm:
-                fn()
-            self.assertEqual(str(cm.exception), D.DIED_MESSAGE)
-        self.assertEqual(conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0], 0)
+    def test_cotrimoxazole(self):
+        g = self.book(weeks=10, at=-40)
+        self.assertIn("yes or no", self.irefused(IP.set_cotrimoxazole, self.conn, self.clinic, self.user(), g, 1))
+        IP.set_cotrimoxazole(self.conn, self.clinic, self.user(), g, True)
+        self.conn.commit()
+        self.assertIn("co-trimoxazole", self.irefused(IP.give, self.conn, self.clinic, self.user(), g, now=day()))
+        s = self.status()
+        self.assertEqual((s["on_cotrimoxazole"], s["due"], s["next_on"]), (True, False, None))
+        IP.set_cotrimoxazole(self.conn, self.clinic, self.user(), g, False)
+        self.conn.commit()
+        self.give(g)
+        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'iptp.cotrimoxazole' ORDER BY id")], ["on", "off"])
 
-    def test_whatsapp_refuses(self):
-        conn = self.db()
-        WA.save_account(conn, self.clinic(), None, KEY, True, "1234567890", TOKEN, WA_SECRET, "v22.0", False)
-        WA.save_mapping(conn, self.clinic(), None, "reminder", "en", "visit_reminder", "", "first_name,clinic,dentist,day,time")
-        conn.commit()
-        self.consent(1)
-        self.appt(days=1, pid=1)
-        self.build()
-        oid = self.queued("reminder")[0]["id"]
-        conn = self.db()
-        record_death(conn, 1)
-        fake = Fake()
-        with self.assertRaises(outbox.MessageError) as cm:
-            WA.deliver_outbox(conn, self.clinic(), 1, KEY, oid, fake)
-        self.assertIn("has died", str(cm.exception))
-        self.assertEqual(fake.calls, [])
-
-    def test_email_and_sms_refuse(self):
-        conn = self.db()
-        conn.execute("UPDATE patients SET email = 'ama@example.com' WHERE id = 1")
-        ML.save_account(conn, dict(self.clinic()), 1, MAIL_SECRET, FORM)
-        SM.save_account(conn, dict(self.clinic()), 1, SMS_SECRET, {"provider": "hubtel", "sender": "SmileDent", "api_user": "hubid",
-                                                                   "api_secret": "hubsecret", "enabled": "1"})
-        conn.execute("INSERT INTO outbox(clinic_id, patient_id, kind, purpose, dedupe_key, due_on) VALUES (1, 1, 'birthday', 'care', 'x1', date('now'))")
-        conn.commit()
-        oid = conn.execute("SELECT MAX(id) FROM outbox").fetchone()[0]
-        record_death(conn, 1)
-        mail, company = FakeServer(), Company()
-        for fn in (lambda: ML.deliver_outbox(conn, dict(self.clinic()), 1, MAIL_SECRET, oid, mail),
-                   lambda: SM.deliver_outbox(conn, dict(self.clinic()), 1, SMS_SECRET, oid, company)):
-            with self.assertRaises(outbox.MessageError) as cm:
-                fn()
-            self.assertEqual(str(cm.exception), D.DIED_MESSAGE)
-        self.assertEqual((mail.sent, company.calls), ([], []))
+    def test_strike(self):
+        g = self.book(weeks=10, at=-40)
+        d = self.give(g, user="asst")
+        self.assertIn("Only the person", self.irefused(IP.strike, self.conn, self.clinic, self.user("desk"), d, "duplicate", now=day()))
+        self.assertIn("Pick why", self.irefused(IP.strike, self.conn, self.clinic, self.user("asst"), d, "x", now=day()))
+        IP.strike(self.conn, self.clinic, self.user("asst"), d, "duplicate", now=day())
+        self.conn.commit()
+        self.assertIn("not found", self.irefused(IP.strike, self.conn, self.clinic, self.user(), d, "duplicate", now=day()))
+        self.give(g)                                                  # a struck dose does not block the month
+        self.assertEqual(self.status()["count"], 1)
 
 
-class Close(Comms):
-    def setUp(self):
-        super().setUp()
-        self.past = self.appt(days=-2, pid=1, status="complete")
-        self.soon = self.appt(days=2, pid=1)
-        self.other = self.appt(days=2, pid=2)
-        conn = self.db()
-        conn.execute("""INSERT INTO appointments(clinic_id, patient_id, duration_min, status) VALUES (1, 1, 30, 'asap')""")
-        self.waiting = conn.execute("SELECT MAX(id) FROM appointments").fetchone()[0]
-        conn.execute("INSERT INTO outbox(clinic_id, patient_id, kind, purpose, dedupe_key, due_on) VALUES (1, 1, 'birthday', 'care', 'b1', date('now'))")
-        conn.execute("INSERT INTO outbox(clinic_id, patient_id, kind, purpose, dedupe_key, due_on) VALUES (1, 2, 'birthday', 'care', 'b2', date('now'))")
-        conn.execute("INSERT INTO recall_types(clinic_id, name, interval_months) VALUES (1, 'Made-up check', 6)")
-        t = conn.execute("SELECT MAX(id) FROM recall_types").fetchone()[0]
-        conn.execute("INSERT INTO recalls(clinic_id, patient_id, type_id, due_on) VALUES (1, 1, ?, date('now'))", (t,))
-        conn.execute("INSERT INTO recalls(clinic_id, patient_id, type_id, due_on) VALUES (1, 2, ?, date('now'))", (t,))
-        conn.commit()
+class Due(Svc):
+    def test_due_and_next(self):
+        g = self.book(weeks=10, at=0)                                 # 10 weeks today
+        s = self.status()
+        self.assertEqual((s["due"], s["next_on"]), (False, iso(21)))
+        self.conn.execute("UPDATE pregnancies SET lmp = ?, edd = ? WHERE id = ?", (iso(-91), iso(189), g))
+        self.conn.commit()
+        self.assertEqual((self.status()["due"], self.status()["next_on"]), (True, iso(0)))
+        self.give(g)
+        s = self.status()
+        self.assertEqual((s["due"], s["next_on"], s["count"]), (False, "2027-01-08", 1))
+        b = M.board(self.conn, self.clinic, now=day())
+        self.assertEqual(b["iptp_due"], 0)
+        self.conn.execute("UPDATE iptp_doses SET given_on = '2026-11-08'")
+        self.conn.commit()
+        self.assertEqual((self.status()["due"], M.board(self.conn, self.clinic, now=day())["iptp_due"]), (True, 1))
 
-    def test_close_after_death(self):
-        conn = self.db()
-        dent = dict(self.user("dent"))
-        with self.assertRaises(D.DeathError) as cm:
-            D.close_after_death(conn, self.clinic(), dent, 1)
-        self.assertIn("No death", str(cm.exception))
-        record_death(conn, 1)
-        with self.assertRaises(D.DeathError) as cm:
-            D.close_after_death(conn, self.clinic(), dict(self.user("asst")), 1)
-        self.assertIn("dentist or a manager", str(cm.exception))
-        self.assertEqual([a["id"] for a in D.open_visits(conn, 1, 1, now())], [self.soon, self.waiting])
-        n = D.close_after_death(conn, self.clinic(), dent, 1)
-        conn.commit()
-        self.assertEqual(n, {"visits": 2, "recalls": 1, "messages": 1})
-        rows = {r["id"]: (r["status"], r["break_reason"]) for r in conn.execute("SELECT * FROM appointments")}
-        self.assertEqual((rows[self.soon], rows[self.waiting], rows[self.past], rows[self.other]),
-                         (("broken", "cancelled"), ("broken", "cancelled"), ("complete", None), ("scheduled", None)))
-        self.assertEqual([tuple(r) for r in conn.execute("SELECT patient_id, status FROM recalls ORDER BY patient_id")], [(1, "disabled"), (2, "due")])
-        self.assertEqual([tuple(r) for r in conn.execute("SELECT patient_id, status, skip_reason FROM outbox ORDER BY patient_id")],
-                         [(1, "skipped", "The person has died"), (2, "queued", None)])
-        self.assertEqual(conn.execute("SELECT detail FROM audit_log WHERE action = 'death.close'").fetchone()[0], "2 visits, 1 recalls, 1 messages")
-        self.assertEqual(D.close_after_death(conn, self.clinic(), dent, 1), {"visits": 0, "recalls": 0, "messages": 0})
-        with self.assertRaises(D.DeathError):
-            D.close_after_death(conn, self.clinic(), dent, "1")
 
-    def test_a_visit_that_has_begun_is_left_alone(self):
-        conn = self.db()
-        record_death(conn, 1)
-        start = D.parse_dt(conn.execute("SELECT start_at FROM appointments WHERE id = ?", (self.soon,)).fetchone()[0])
-        self.assertEqual([a["id"] for a in D.open_visits(conn, 1, 1, start)], [self.soon, self.waiting])
-        self.assertEqual([a["id"] for a in D.open_visits(conn, 1, 1, start + timedelta(minutes=1))], [self.waiting])
+class Summary(Svc):
+    def test_counts(self):
+        g = self.book(weeks=20, at=-120)
+        self.give(g, on="2026-09-08")
+        self.give(g, on="2026-10-08")
+        self.give(g, on="2026-11-08")
+        x = self.give(g, on="2026-12-08")
+        IP.strike(self.conn, self.clinic, self.user(), x, "duplicate", now=day())
+        M.record_delivery(self.conn, self.clinic, self.user(), 1, "vaginal", 200, [{"sex": "female", "outcome": "live", "weight_g": 3100, "apgar1": 8, "apgar5": 9, "resuscitated": False}], now=day())
+        self.conn.commit()
+        r = MCH.report(self.conn, self.clinic, iso(-120), iso(0))["iptp"]
+        self.assertEqual(r, {"given": 3, "by_doses": {"0": 0, "1": 0, "2": 0, "3+": 1}})
+        r = MCH.report(self.conn, self.clinic, "2026-10-01", "2026-10-31")["iptp"]
+        self.assertEqual(r, {"given": 1, "by_doses": {"0": 0, "1": 0, "2": 0, "3+": 0}})
 
-    def test_pages(self):
-        conn = self.db()
-        c = self.login("dent")
-        self.assertNotIn("Died ", self.page(c, "/patients/1"))
-        did = record_death(conn, 1)
-        page = self.page(c, "/patients/1")
-        self.assertIn("/deaths/patient/1", page)
-        page = self.page(c, "/deaths/patient/1")
-        for word in ("No message is sent to a person who has died.", "Still open: 2 visits to come, 1 check-up recalls, 1 messages waiting."):
+    def test_privacy(self):
+        self.assertIn("iptp_doses", privacy.DIRECT)
+
+
+class Pages(Svc):
+    def test_give_on_the_page(self):
+        from dental_os.services.timeutil import now_local
+        import datetime
+        today = now_local(self.clinic["timezone"]).date()
+        g = M.book(self.conn, self.clinic, self.user(), 1, 1, 0, lmp=(today - datetime.timedelta(days=120)).isoformat())
+        self.conn.execute("UPDATE pregnancies SET booked_on = ? WHERE id = ?", ((today - datetime.timedelta(days=60)).isoformat(), g))
+        self.conn.commit()
+        dent = self.login("dent")
+        page = self.page(dent, "/antenatal/patient/1")
+        for word in ("Malaria prevention: IPTp-SP", "A dose can be given at this visit", "Record an SP dose"):
             self.assertIn(word, page)
-        r = self.post(c, "/deaths/patient/1/close", {}, follow_redirects=True)
-        self.assertIn("The visits still to come are cancelled", r.get_data(as_text=True))
-        self.assertNotIn("Still open:", self.page(c, "/deaths/patient/1"))
-        r = self.post(c, "/deaths/patient/2/close", {}, follow_redirects=True)
-        self.assertIn("No death is recorded for this person.", r.get_data(as_text=True))
-        self.assertEqual(self.post(c, "/deaths/patient/9999/close", {}).status_code, 404)
-        conn.execute("UPDATE deaths SET void_reason = 'duplicate', voided_at = date('now') WHERE id = ?", (did,))
-        conn.commit()
-        self.assertNotIn("/deaths/patient/1\"", self.page(c, "/patients/1").split("<h1>")[1].split("</h1>")[0])
+        self.assertIn("SP dose due", self.page(dent, "/antenatal"))
+        self.post(dent, f"/antenatal/pregnancy/{g}/iptp", {"given_on": ""})
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM iptp_doses").fetchone()[0], 1)
+        r = self.post(dent, f"/antenatal/pregnancy/{g}/iptp", {"given_on": ""}, follow_redirects=True)
+        self.assertIn("Doses must be at least one month apart.", r.get_data(as_text=True))
+        d = self.conn.execute("SELECT id FROM iptp_doses").fetchone()[0]
+        self.post(dent, f"/antenatal/iptp/{d}/strike", {"reason": "duplicate"})
+        self.post(dent, f"/antenatal/pregnancy/{g}/cotrimoxazole", {"on": "1"})
+        self.assertIn("On co-trimoxazole: no SP", self.page(dent, "/antenatal/patient/1"))
+        self.assertIn("Malaria prevention in pregnancy (IPTp-SP)", self.page(dent, "/antenatal/summary"))
+        for url in ("/antenatal/pregnancy/9999/iptp", "/antenatal/pregnancy/9999/cotrimoxazole", "/antenatal/iptp/9999/strike"):
+            self.assertEqual(self.post(dent, url, {"reason": "duplicate"}).status_code, 404)
+
+
+class Edges(Svc):
+    def test_the_45_week_edge(self):
+        g = self.book(weeks=20, at=-120)
+        self.conn.execute("UPDATE pregnancies SET edd = ? WHERE id = ?", (iso(-36), g))      # 316 days today
+        self.conn.commit()
+        self.assertIn("45 weeks", self.irefused(IP.give, self.conn, self.clinic, self.user(), g, now=day()))
+        self.conn.execute("UPDATE pregnancies SET edd = ? WHERE id = ?", (iso(-35), g))      # 315 days today
+        self.conn.commit()
+        self.give(g)
+
+    def test_struck_doses_do_not_count_in_the_summary(self):
+        g = self.book(weeks=20, at=-120)
+        self.give(g, on="2026-09-08")
+        self.give(g, on="2026-10-08")
+        x = self.give(g, on="2026-11-08")
+        IP.strike(self.conn, self.clinic, self.user(), x, "duplicate", now=day())
+        M.record_delivery(self.conn, self.clinic, self.user(), 1, "vaginal", 200, [{"sex": "female", "outcome": "live", "weight_g": 3100, "apgar1": 8, "apgar5": 9, "resuscitated": False}], now=day())
+        self.conn.commit()
+        self.assertEqual(MCH.report(self.conn, self.clinic, iso(-120), iso(0))["iptp"]["by_doses"], {"0": 0, "1": 0, "2": 1, "3+": 0})
+        past = M.for_patient(self.conn, self.clinic, 1, now=day())["past"][0]["iptp"]
+        self.assertEqual((past["due"], past["next_on"], past["count"]), (False, None, 2))

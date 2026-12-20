@@ -101,7 +101,7 @@ def end(gid):
                "The pregnancy is ended.", url_for("maternity.patient", pid=row["patient_id"]))
 
 
-# ----------------------------------------------------------------------------------------------------------------------------- IPTp-SP (0.132)
+# ----------------------------------------------------------------------------------------------------------------------------- IPTp-SP (0.138)
 @bp.post("/antenatal/pregnancy/<int:gid>/iptp")
 @clinical_required
 def iptp_give(gid):
@@ -365,7 +365,7 @@ def cwc_strike(vid):
                url_for("maternity.cwc_patient", pid=row["patient_id"]))
 
 
-# ------------------------------------------------------------------------------------------------------------------- 0.134 maternity early warning score
+# ------------------------------------------------------------------------------------------------------------------- 0.140 maternity early warning score
 def _mews_words():
     return {"periods": MEWS.PERIODS, "contact_words": MEWS.CONTACT_WORDS, "repeat_words": MEWS.REPEAT_WORDS, "strike_reasons": M.STRIKE_REASONS,
             "mews_parts": MEWS.PART_WORDS}
@@ -405,7 +405,7 @@ def mews_strike(rid):
                url_for("maternity.mews_patient", pid=row["patient_id"]))
 
 
-# ------------------------------------------------------------------------------------------------------------------- 0.136 WHO Labour Care Guide
+# ------------------------------------------------------------------------------------------------------------------- 0.142 WHO Labour Care Guide
 def _lb_words():
     return {"ynd": LB.YND, "postures": LB.POSTURES, "decelerations": LB.DECELERATIONS, "fluids": LB.FLUIDS, "positions": LB.POSITIONS,
             "urine": LB.URINE, "grades": LB.GRADES, "stop_reasons": LB.STOP_REASONS, "alert_words": LB.ALERT_WORDS, "strike_reasons": M.STRIKE_REASONS}

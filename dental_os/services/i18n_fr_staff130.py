@@ -1,6 +1,6 @@
 """French for version 0.128: TB contact tracing."""
 
-STAFF85 = {
+STAFF130 = {
     "A household contact shared the same enclosed living space as the person with TB. Children under 5 with no signs of TB should get TB preventive treatment, whatever their HIV and BCG status; a child under 5 who cannot take it is watched closely for a year. For older contacts it is the clinician's choice.":
         'Un contact familial a partagé le même espace de vie fermé que la personne atteinte de TB. Les enfants de moins de 5 ans sans signe de TB doivent recevoir un traitement préventif de la TB, quel que soit leur statut VIH et BCG ; un enfant de moins de 5 ans qui ne peut pas le prendre est surveillé de près pendant un an. Pour les contacts plus âgés, le choix revient au clinicien.',
     'Add a contact': 'Ajouter un contact',
@@ -17,7 +17,7 @@ STAFF85 = {
     'under 5': 'moins de 5 ans',
 }
 
-MESSAGES85 = {
+MESSAGES130 = {
     'A person cannot be their own contact.': 'Une personne ne peut pas être son propre contact.',
     'Active TB found': 'TB active trouvée',
     'Give the age as a whole number of years from 0 to 120.': 'Indiquez l’âge en années, un nombre entier de 0 à 120.',

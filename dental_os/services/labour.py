@@ -1,4 +1,4 @@
-"""The WHO Labour Care Guide (version 0.136). When a woman with a pregnancy going on here is in the active first stage of labour (from 5 cm), a
+"""The WHO Labour Care Guide (version 0.142). When a woman with a pregnancy going on here is in the active first stage of labour (from 5 cm), a
 labour record is started, and each set of observations is recorded against it as the Guide lays them out:
 
 - supportive care: companion, pain relief, oral fluid (yes, no, declined) and posture (supine or mobile);

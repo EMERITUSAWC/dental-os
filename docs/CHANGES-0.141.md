@@ -1,4 +1,4 @@
-# Changes in 0.135: the death register
+# Changes in 0.141: the death register
 
 A hospital has to certify every death, report deaths to the national system, and review every maternal and newborn death. Until now Dental OS had
 "died" as an outcome in a few places (a visit, the TB register, the surgery list) but no record of the death itself.
@@ -45,4 +45,4 @@ death questions and the fetal or infant death questions.
   national DHIMS2 format.
 - A death does not yet close the person's open visit, ward stay or appointments; staff close them as now.
 
-Tests: `tests/test_v135.py` (19). All 63 deliberate breaks of the new code are caught.
+Tests: `tests/test_v141.py` (19). All 63 deliberate breaks of the new code are caught.

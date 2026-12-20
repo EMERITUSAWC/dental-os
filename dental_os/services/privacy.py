@@ -269,12 +269,12 @@ def anonymise(db, clinic, user_id, pid, reason, confirm, request_id=None):
     db.execute("UPDATE cwc_visits SET note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.125
     db.execute("UPDATE tb_cases SET note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.126
     db.execute("UPDATE malaria_cases SET note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.129
-    db.execute("UPDATE deaths SET external_how = '', surgery_reason = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.135
+    db.execute("UPDATE deaths SET external_how = '', surgery_reason = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.141
     db.execute("""UPDATE death_reviews SET summary = 'Removed', factors = '' WHERE clinic_id = ?
-                  AND death_id IN (SELECT id FROM deaths WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))     # 0.137
-    db.execute("UPDATE labour_records SET risk_factors = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.136
+                  AND death_id IN (SELECT id FROM deaths WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))     # 0.143
+    db.execute("UPDATE labour_records SET risk_factors = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.142
     db.execute("""UPDATE labour_observations SET assessment = '', plan = '' WHERE clinic_id = ?
-                  AND labour_id IN (SELECT id FROM labour_records WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))     # 0.136
+                  AND labour_id IN (SELECT id FROM labour_records WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))     # 0.142
     db.execute("""UPDATE tb_contacts SET name = 'Contact', contact_patient_id = NULL WHERE clinic_id = ?
                   AND case_id IN (SELECT id FROM tb_cases WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))     # 0.128
     db.execute("UPDATE tb_contacts SET name = 'Contact', contact_patient_id = NULL WHERE clinic_id = ? AND contact_patient_id = ?", (cid, pid))

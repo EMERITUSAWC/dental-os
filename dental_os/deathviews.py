@@ -1,4 +1,4 @@
-"""Death register screens (version 0.135): one person's death page (record a death as the WHO medical certificate of cause of death lays it out,
+"""Death register screens (version 0.141): one person's death page (record a death as the WHO medical certificate of cause of death lays it out,
 strike a wrong record out), a printable certificate, and the deaths report for any dates. Clinical staff only (not front desk); recording and striking
 need a dentist or a manager, which the service checks."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
@@ -123,7 +123,7 @@ def certificate(death_id):
     return render_template("deaths_certificate.html", p=_patient(row["patient_id"]), r=D._show(row), certifier=certifier, **_words())
 
 
-# ------------------------------------------------------------------------------------------------------------------- 0.137 death review
+# ------------------------------------------------------------------------------------------------------------------- 0.143 death review
 def _death_patient(death_id):
     row = get_db().execute("SELECT patient_id FROM deaths WHERE id = ? AND clinic_id = ?", (death_id, g.clinic["id"])).fetchone()
     if not row:

@@ -1,4 +1,4 @@
-"""v0.134: the maternity early warning score (MEWS). Six readings for a woman who is pregnant or within 42 days of a birth recorded here, each scoring
+"""v0.140: the maternity early warning score (MEWS). Six readings for a woman who is pregnant or within 42 days of a birth recorded here, each scoring
 0, 1 or 2 on the bands of the national MEWS for England (BMJ Medicine 2024, tables 2 and 3: only the pulse bands differ after birth), with the
 contact and repeat prompts from the same paper. All data here is made up."""
 import datetime

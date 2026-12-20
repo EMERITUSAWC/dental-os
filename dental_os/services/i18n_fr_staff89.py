@@ -1,4 +1,4 @@
-"""French for version 0.132: IPTp-SP in pregnancy."""
+"""French for version 0.138: IPTp-SP in pregnancy."""
 
 STAFF89 = {
     'A dose can be given at this visit': 'Une dose peut être donnée à cette visite',

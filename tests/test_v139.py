@@ -1,7 +1,7 @@
-"""v0.133: malaria supplies from stock. A manager links the RDT kit, each antimalarial and SP for IPTp to stock items; a case or an SP dose takes
+"""v0.139: malaria supplies from stock. A manager links the RDT kit, each antimalarial and SP for IPTp to stock items; a case or an SP dose takes
 them, soonest expiry first; a struck-out record puts them back unless they were used; the batch page lists who was given them. All data here is
 made up."""
-from tests.test_v132 import Svc as Base
+from tests.test_v138 import Svc as Base
 from tests.test_v115 import day, iso
 from dental_os.services import iptp as IP, malaria as MAL, privacy, stock
 

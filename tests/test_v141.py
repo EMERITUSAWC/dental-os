@@ -1,4 +1,4 @@
-"""v0.135: the death register, laid out as the WHO international form of medical certificate of cause of death (fields from WHO's DORIS exchange
+"""v0.141: the death register, laid out as the WHO international form of medical certificate of cause of death (fields from WHO's DORIS exchange
 format): Part 1 lines a to d with the time from onset, Part 2, manner of death, external cause, surgery, autopsy, pregnancy for women, details for a
 baby before age one, and the marks for maternal and perinatal death review. All data here is made up."""
 import datetime

@@ -1,4 +1,4 @@
-"""French for version 0.138: after a death."""
+"""French for version 0.144: after a death."""
 
 STAFF95 = {
     'Cancel the visits, switch off the recalls and skip the messages': 'Annuler les rendez-vous, arrêter les rappels et ignorer les messages',

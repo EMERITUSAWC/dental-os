@@ -1,4 +1,4 @@
-"""French for version 0.137: maternal and perinatal death review."""
+"""French for version 0.143: maternal and perinatal death review."""
 
 STAFF94 = {
     '%(n)s open, %(o)s overdue.': '%(n)s ouvertes, %(o)s en retard.',

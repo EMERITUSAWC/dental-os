@@ -3977,7 +3977,7 @@ CREATE INDEX IF NOT EXISTS idx_malaria_cases_seen ON malaria_cases(clinic_id, se
 CREATE INDEX IF NOT EXISTS idx_malaria_cases_patient ON malaria_cases(clinic_id, patient_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_malaria_cases_day ON malaria_cases(clinic_id, patient_id, seen_on) WHERE void_reason = '';
 
--- 0.132: intermittent preventive treatment of malaria in pregnancy with sulfadoxine-pyrimethamine (IPTp-SP). One row per dose given in a pregnancy.
+-- 0.138: intermittent preventive treatment of malaria in pregnancy with sulfadoxine-pyrimethamine (IPTp-SP). One row per dose given in a pregnancy.
 CREATE TABLE IF NOT EXISTS iptp_doses (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),
@@ -3995,7 +3995,7 @@ CREATE TABLE IF NOT EXISTS iptp_doses (
 CREATE INDEX IF NOT EXISTS idx_iptp_doses_pregnancy ON iptp_doses(clinic_id, pregnancy_id, given_on);
 CREATE INDEX IF NOT EXISTS idx_iptp_doses_patient ON iptp_doses(clinic_id, patient_id);
 
--- 0.133: malaria supplies from stock. A manager links each kind of malaria supply (the RDT kit, each antimalarial, SP for IPTp) to a stock item
+-- 0.139: malaria supplies from stock. A manager links each kind of malaria supply (the RDT kit, each antimalarial, SP for IPTp) to a stock item
 -- and how many units one use takes. Recording a case or an SP dose then takes them from stock, soonest expiry first, and the moves are kept.
 CREATE TABLE IF NOT EXISTS malaria_stock_links (
   id INTEGER PRIMARY KEY,
@@ -4021,7 +4021,7 @@ CREATE TABLE IF NOT EXISTS iptp_dose_moves (
 );
 CREATE INDEX IF NOT EXISTS idx_iptp_dose_moves_dose ON iptp_dose_moves(clinic_id, dose_id);
 
--- 0.134: the maternity early warning score (MEWS). One set of six readings for a woman who is pregnant or within 42 days of a birth here, with the
+-- 0.140: the maternity early warning score (MEWS). One set of six readings for a woman who is pregnant or within 42 days of a birth here, with the
 -- score worked out from the national MEWS bands (antenatal, or postnatal with its own pulse bands) and whether a midwife or clinician was concerned.
 CREATE TABLE IF NOT EXISTS mews_readings (
   id INTEGER PRIMARY KEY,
@@ -4047,7 +4047,7 @@ CREATE TABLE IF NOT EXISTS mews_readings (
 );
 CREATE INDEX IF NOT EXISTS idx_mews_readings_patient ON mews_readings(clinic_id, patient_id, taken_at);
 
--- 0.135: the death register. One standing record of a death per person, laid out as the WHO international form of medical certificate of cause of
+-- 0.141: the death register. One standing record of a death per person, laid out as the WHO international form of medical certificate of cause of
 -- death (the fields of WHO's DORIS exchange format): Part 1, the chain of conditions from the immediate cause (line a) down to the underlying cause,
 -- each with the time from onset to death; Part 2, other conditions that contributed; the manner of death; external causes; surgery; autopsy;
 -- pregnancy for women of reproductive age; and details for a baby who died before age one.
@@ -4098,7 +4098,7 @@ CREATE TABLE IF NOT EXISTS deaths (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_deaths_standing ON deaths(clinic_id, patient_id) WHERE void_reason = '';
 CREATE INDEX IF NOT EXISTS idx_deaths_died ON deaths(clinic_id, died_at);
 
--- 0.136: the WHO Labour Care Guide. A labour record starts in the active first stage (from 5 cm) of a pregnancy going on here; observations are
+-- 0.142: the WHO Labour Care Guide. A labour record starts in the active first stage (from 5 cm) of a pregnancy going on here; observations are
 -- recorded against it, each row holding whichever readings were taken at that time. The birth itself is still recorded as a delivery (0.116).
 CREATE TABLE IF NOT EXISTS labour_records (
   id INTEGER PRIMARY KEY,
@@ -4157,7 +4157,7 @@ CREATE TABLE IF NOT EXISTS labour_observations (
 );
 CREATE INDEX IF NOT EXISTS idx_labour_observations_labour ON labour_observations(clinic_id, labour_id, taken_at);
 
--- 0.137: maternal and perinatal death review. A review of a death in the register (0.135): when the review meeting sat, a short summary, the cause
+-- 0.143: maternal and perinatal death review. A review of a death in the register (0.141): when the review meeting sat, a short summary, the cause
 -- group of a death in pregnancy (WHO ICD-MM groups 1 to 9), the three delays (seeking care, reaching care, receiving care), whether the death was
 -- avoidable and the factors that contributed; and the actions agreed, each with who owns it, when it is due and whether it is done.
 CREATE TABLE IF NOT EXISTS death_reviews (

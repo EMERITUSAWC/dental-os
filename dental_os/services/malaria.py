@@ -12,7 +12,7 @@ The marks are prompts for the clinic's own quality checks, not orders: the clini
 for: suspected, tested, positive (and under 5), the test positivity rate, severe cases, and the marks.
 Audit entries say what happened and the result code, never a note.
 
-0.133, supplies from stock: a manager links each kind of supply (the RDT kit, each antimalarial in the list, and SP for IPTp) to a stock item and
+0.139, supplies from stock: a manager links each kind of supply (the RDT kit, each antimalarial in the list, and SP for IPTp) to a stock item and
 the units one use takes. Recording a case then takes an RDT kit for an RDT and the linked treatment, and an SP dose (services/iptp.py) takes the
 SP, each from batches in date and not recalled, soonest expiry first. A case is refused when the stock is short, so the count never goes below
 zero. Striking out a case or a dose puts the supplies back unless the person striking it says they were used. "Another antimalarial" and "No
@@ -123,7 +123,7 @@ def strike(db, clinic, user, case_id, reason, now=None, put_back=True):
     audit.log(db, cid, user["id"], "malaria.strike", "malaria_case", case_id, reason)
 
 
-# ----------------------------------------------------------------------------------------------------------------------------- supplies from stock (0.133)
+# ----------------------------------------------------------------------------------------------------------------------------- supplies from stock (0.139)
 def link_stock(db, clinic, user, kind, item_id, quantity=1):
     """A manager links a kind of supply to a stock item and the units one use takes, or unlinks it (item_id None)."""
     from . import stock
