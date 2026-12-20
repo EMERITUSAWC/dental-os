@@ -189,6 +189,7 @@ LOCKED = ("audit_log", "audit_seals")        # 0.67: rows go in and are never ch
 LOCKED_MESSAGE = "The activity log cannot be changed or deleted."
 
 
+REAGENT_LOCKED_MESSAGE = "Reagent, calibration and lot records are never changed or deleted. Retire a lot instead."
 IMPORT_LOCKED_MESSAGE = "An import record is never changed or deleted."
 SHARE_LOCKED_MESSAGE = "A result share is never changed or deleted. Withdraw it with a reason instead."
 QC_LOCKED_MESSAGE = "A quality control run cannot be changed or deleted. Run the control again."
@@ -242,8 +243,24 @@ def lock_logs(conn):
         conn.execute(f"CREATE TRIGGER IF NOT EXISTS lis_share_no_delete BEFORE DELETE ON lis_shares BEGIN SELECT RAISE(ABORT, '{SHARE_LOCKED_MESSAGE}'); END")
         for trig, ev in (("lis_import_keep", "UPDATE"), ("lis_import_no_delete", "DELETE")):
             conn.execute(f"CREATE TRIGGER IF NOT EXISTS {trig} BEFORE {ev} ON lis_imports BEGIN SELECT RAISE(ABORT, '{IMPORT_LOCKED_MESSAGE}'); END")
+        conn.execute("CREATE TRIGGER IF NOT EXISTS lis_reagent_keep BEFORE UPDATE ON lis_reagents WHEN OLD.status <> 'active' OR NEW.status <> 'retired' "
+                     "OR NEW.clinic_id IS NOT OLD.clinic_id OR NEW.test_id IS NOT OLD.test_id OR NEW.name IS NOT OLD.name OR NEW.lot IS NOT OLD.lot "
+                     "OR NEW.expires_on IS NOT OLD.expires_on OR NEW.added_at IS NOT OLD.added_at OR NEW.added_by IS NOT OLD.added_by "
+                     f"BEGIN SELECT RAISE(ABORT, '{REAGENT_LOCKED_MESSAGE}'); END")
+        for tbl, ev in (("lis_reagents", "DELETE"), ("lis_calibrations", "UPDATE"), ("lis_calibrations", "DELETE"), ("lis_result_lots", "UPDATE"), ("lis_result_lots", "DELETE")):
+            conn.execute(f"CREATE TRIGGER IF NOT EXISTS {tbl}_{ev.lower()}_locked BEFORE {ev} ON {tbl} BEGIN SELECT RAISE(ABORT, '{REAGENT_LOCKED_MESSAGE}'); END")
         conn.commit()
         return
+    conn._exec("CREATE OR REPLACE FUNCTION dos_keep_reagent() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+               "IF TG_OP = 'DELETE' OR OLD.status <> 'active' OR NEW.status <> 'retired' OR NEW.clinic_id IS DISTINCT FROM OLD.clinic_id "
+               "OR NEW.test_id IS DISTINCT FROM OLD.test_id OR NEW.name IS DISTINCT FROM OLD.name OR NEW.lot IS DISTINCT FROM OLD.lot "
+               "OR NEW.expires_on IS DISTINCT FROM OLD.expires_on OR NEW.added_at IS DISTINCT FROM OLD.added_at OR NEW.added_by IS DISTINCT FROM OLD.added_by "
+               f"THEN RAISE EXCEPTION '{REAGENT_LOCKED_MESSAGE}'; END IF; RETURN NEW; END $$")
+    conn._exec("CREATE OR REPLACE TRIGGER lis_reagent_keep BEFORE UPDATE OR DELETE ON lis_reagents FOR EACH ROW EXECUTE FUNCTION dos_keep_reagent()")
+    conn._exec("CREATE OR REPLACE FUNCTION dos_lock_reagent_logs() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+               f"RAISE EXCEPTION '{REAGENT_LOCKED_MESSAGE}'; END $$")
+    for tbl in ("lis_calibrations", "lis_result_lots"):
+        conn._exec(f"CREATE OR REPLACE TRIGGER {tbl}_locked BEFORE UPDATE OR DELETE ON {tbl} FOR EACH ROW EXECUTE FUNCTION dos_lock_reagent_logs()")
     conn._exec("CREATE OR REPLACE FUNCTION dos_keep_import() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
                f"RAISE EXCEPTION '{IMPORT_LOCKED_MESSAGE}'; END $$")
     conn._exec("CREATE OR REPLACE TRIGGER lis_import_keep BEFORE UPDATE OR DELETE ON lis_imports FOR EACH ROW EXECUTE FUNCTION dos_keep_import()")

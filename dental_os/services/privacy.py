@@ -50,7 +50,7 @@ CHILD = {"rx_links": ("prescription_id", "prescriptions"), "xray_checks": ("file
          "image_mount_slots": ("mount_id", "image_mounts"), "cover_benefits": ("cover_id", "patient_cover"),
          "cover_limits": ("cover_id", "patient_cover"), "ortho_visits": ("case_id", "ortho_cases"),
          "ortho_contracts": ("case_id", "ortho_cases"), "ortho_charges": ("contract_id", "ortho_contracts"),
-         "lis_order_items": ("order_id", "lis_orders"), "lis_corrections": ("item_id", "lis_order_items"), "lis_shares": ("order_id", "lis_orders")}
+         "lis_order_items": ("order_id", "lis_orders"), "lis_corrections": ("item_id", "lis_order_items"), "lis_shares": ("order_id", "lis_orders"), "lis_result_lots": ("item_id", "lis_order_items")}
 NOT_RECORDS = {"erx_network": "the clinic's e-prescribing network, its address and its key (encrypted); nothing about any patient",
                "xray_ai_account": "the clinic's X-ray AI company, its address and its key (encrypted); nothing about any patient",
                "aftercare_sheets": "the clinic's own printed advice for each kind of treatment; nothing about any patient",

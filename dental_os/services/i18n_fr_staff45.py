@@ -1,0 +1,42 @@
+"""French for version 0.81: reagent lots and calibration."""
+
+STAFF45 = {
+    'Add a reagent lot': 'Ajouter un lot de réactif',
+    'Add each reagent lot when it arrives. Once a test has a lot, its results are held when no lot is in date. Once a test has a calibration, its results are held when the last one failed or is overdue. Each result records the lot used. A test with neither is never held. Records are kept for ever; a lot can only be retired.': 'Ajoutez chaque lot de réactif à son arrivée. Dès qu’une analyse a un lot, ses résultats sont bloqués lorsqu’aucun lot n’est valide. Dès qu’une analyse a un étalonnage, ses résultats sont bloqués lorsque le dernier a échoué ou est en retard. Chaque résultat enregistre le lot utilisé. Une analyse sans lot ni étalonnage n’est jamais bloquée. Les enregistrements sont conservés pour toujours ; un lot ne peut qu’être retiré.',
+    'Add lot': 'Ajouter le lot',
+    'Expires on': 'Date de péremption',
+    'Expires soon': 'Expire bientôt',
+    'In date': 'Valide',
+    'Lot number': 'Numéro de lot',
+    'Next due': 'Prochaine échéance',
+    'No reagent lots yet.': 'Aucun lot de réactif pour le moment.',
+    'Reagent lots': 'Lots de réactifs',
+    'Reagent lots used:': 'Lots de réactifs utilisés :',
+    'Reagent name': 'Nom du réactif',
+    'Reagents and calibration': 'Réactifs et étalonnage',
+    'Record a calibration': 'Enregistrer un étalonnage',
+    'Record calibration': 'Enregistrer l’étalonnage',
+    'Retire': 'Retirer',
+    'Retired': 'Retiré',
+}
+
+MESSAGES45 = {
+    'Calibration recorded.': 'Étalonnage enregistré.',
+    'Reagent lot added.': 'Lot de réactif ajouté.',
+    'Reagent lot retired.': 'Lot de réactif retiré.',
+    'Pick passed or failed.': 'Choisissez réussi ou échoué.',
+    'Say why the lot is being retired.': 'Indiquez pourquoi le lot est retiré.',
+    'That lot has already expired, so it cannot be added.': 'Ce lot est déjà périmé et ne peut pas être ajouté.',
+    'That lot is already on file for this test.': 'Ce lot est déjà enregistré pour cette analyse.',
+    'That lot is already retired.': 'Ce lot est déjà retiré.',
+    'That reagent lot was not found.': 'Ce lot de réactif est introuvable.',
+    'That test was not found.': 'Cette analyse est introuvable.',
+    'The next calibration date cannot be in the past.': 'La date du prochain étalonnage ne peut pas être passée.',
+    'Write the lot number.': 'Écrivez le numéro de lot.',
+    "Write the reagent's name.": 'Écrivez le nom du réactif.',
+    'Enter the expiry as a date.': 'Saisissez la date de péremption sous forme de date.',
+    'Enter the next due date as a date.': 'Saisissez la prochaine échéance sous forme de date.',
+    'Every reagent lot for this test is expired or retired. Add a lot that is in date before entering results.': 'Tous les lots de réactif de cette analyse sont périmés ou retirés. Ajoutez un lot valide avant de saisir des résultats.',
+    'The last calibration for this test failed. Results are held until a calibration passes.': 'Le dernier étalonnage de cette analyse a échoué. Les résultats sont bloqués jusqu’à un étalonnage réussi.',
+    'Calibration for this test is overdue. Record a new calibration before entering results.': 'L’étalonnage de cette analyse est en retard. Enregistrez un nouvel étalonnage avant de saisir des résultats.',
+}

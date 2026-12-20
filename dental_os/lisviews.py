@@ -3,7 +3,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import barcode as BC, lis as L, instrument as IM, lisqc as Q, permissions, portalres
+from .services import barcode as BC, lis as L, instrument as IM, lisqc as Q, lisreagent as RG, permissions, portalres
 from .views import _patient_or_404
 
 bp = Blueprint("lis", __name__)
@@ -56,6 +56,52 @@ def catalogue():
     return render_template("lis_catalogue.html", rows=L.tests(db, g.clinic["id"]))
 
 
+@bp.route("/lis/reagents", methods=["GET", "POST"])
+@manager_required
+def reagents():
+    db = get_db()
+    if request.method == "POST":
+        f = request.form
+        try:
+            RG.add_reagent(db, g.clinic, g.user["id"], f.get("test_id", type=int), f.get("name"), f.get("lot"), f.get("expires_on"))
+            db.commit()
+            flash("Reagent lot added.", "ok")
+        except RG.ReagentError as exc:
+            _fail(exc)
+        return redirect(url_for("lis.reagents"))
+    return render_template("lis_reagents.html", rows=RG.reagents(db, g.clinic), cals=RG.calibrations(db, g.clinic["id"]), tests=L.tests(db, g.clinic["id"], active_only=True),
+                           states=RG.STATE, outcomes=RG.OUTCOMES)
+
+
+@bp.post("/lis/reagents/<int:rid>/retire")
+@manager_required
+def reagent_retire(rid):
+    db = get_db()
+    if not db.execute("SELECT 1 FROM lis_reagents WHERE id = ? AND clinic_id = ?", (rid, g.clinic["id"])).fetchone():
+        abort(404)
+    try:
+        RG.retire(db, g.clinic, g.user["id"], rid, request.form.get("reason"))
+        db.commit()
+        flash("Reagent lot retired.", "ok")
+    except RG.ReagentError as exc:
+        _fail(exc)
+    return redirect(url_for("lis.reagents"))
+
+
+@bp.post("/lis/calibrations")
+@manager_required
+def calibration_add():
+    db = get_db()
+    f = request.form
+    try:
+        RG.record_calibration(db, g.clinic, g.user["id"], f.get("test_id", type=int), f.get("outcome"), f.get("next_due"), f.get("note"))
+        db.commit()
+        flash("Calibration recorded.", "ok")
+    except RG.ReagentError as exc:
+        _fail(exc)
+    return redirect(url_for("lis.reagents"))
+
+
 @bp.route("/lis/orders/new", methods=["GET", "POST"])
 @clinical_required
 def order_new():
@@ -85,7 +131,7 @@ def order(oid):
     patient = db.execute("SELECT * FROM patients WHERE id = ? AND clinic_id = ?", (o["patient_id"], cid)).fetchone()
     return render_template("lis_order.html", o=o, p=patient, items=L.items(db, cid, oid), eff=L.effective(db, cid, oid),
                            labels=L.STATUS, flags=L.FLAGS, can_sign=permissions.can_sign(g.user),
-                           shared=portalres.active_share(db, cid, oid))
+                           shared=portalres.active_share(db, cid, oid), lots=RG.lots_for_order(db, cid, oid))
 
 
 @bp.post("/lis/orders/<int:oid>/collect")

@@ -2972,3 +2972,38 @@ CREATE TABLE IF NOT EXISTS lis_imports (
   skipped INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_lis_imports ON lis_imports(clinic_id, id);
+
+-- Version 0.81: reagent lots, calibration records and the lot used for each result. Append-only; a lot can only be retired.
+CREATE TABLE IF NOT EXISTS lis_reagents (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  test_id INTEGER NOT NULL REFERENCES lis_tests(id),
+  name TEXT NOT NULL,
+  lot TEXT NOT NULL,
+  expires_on TEXT NOT NULL,
+  added_at TEXT NOT NULL,
+  added_by INTEGER REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','retired')),
+  retired_at TEXT,
+  retired_by INTEGER REFERENCES users(id),
+  retire_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_lis_reagents ON lis_reagents(clinic_id, test_id, status);
+CREATE TABLE IF NOT EXISTS lis_calibrations (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  test_id INTEGER NOT NULL REFERENCES lis_tests(id),
+  done_at TEXT NOT NULL,
+  done_by INTEGER REFERENCES users(id),
+  outcome TEXT NOT NULL CHECK (outcome IN ('pass','fail')),
+  next_due TEXT,
+  note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_lis_calibrations ON lis_calibrations(clinic_id, test_id, id);
+CREATE TABLE IF NOT EXISTS lis_result_lots (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  item_id INTEGER NOT NULL REFERENCES lis_order_items(id),
+  reagent_id INTEGER NOT NULL REFERENCES lis_reagents(id)
+);
+CREATE INDEX IF NOT EXISTS idx_lis_result_lots ON lis_result_lots(clinic_id, item_id);

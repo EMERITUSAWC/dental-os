@@ -19,7 +19,7 @@ No web framework here."""
 import re
 from decimal import Decimal, InvalidOperation
 
-from . import audit, lisqc
+from . import audit, lisqc, lisreagent
 from .timeutil import now_local
 
 STATUS = {"ordered": "Waiting for the specimen", "collected": "Waiting for results", "resulted": "Ready to release",
@@ -190,7 +190,7 @@ def _item(db, clinic, item_id):
 def record_result(db, clinic, user_id, item_id, value):
     item = _item(db, clinic, item_id)
     _need(db, clinic, item["order_id"], ("collected", "resulted"), "Results can be entered only after the specimen is collected and before release.")
-    held = lisqc.hold_reason(db, clinic, item["test_id"])
+    held = lisqc.hold_reason(db, clinic, item["test_id"]) or lisreagent.hold_reason(db, clinic, item["test_id"])
     if held:
         raise LisError(held)
     clean = _clean_value(value, item)
@@ -199,6 +199,7 @@ def record_result(db, clinic, user_id, item_id, value):
                (clean, flag, _stamp(clinic), user_id, item_id, clinic["id"]))
     left = db.execute("SELECT COUNT(*) FROM lis_order_items WHERE order_id = ? AND result_value IS NULL", (item["order_id"],)).fetchone()[0]
     db.execute("UPDATE lis_orders SET status = ? WHERE id = ? AND clinic_id = ?", ("resulted" if left == 0 else "collected", item["order_id"], clinic["id"]))
+    lisreagent.note_lot_used(db, clinic, item_id, item["test_id"])
     audit.log(db, clinic["id"], user_id, "lis.result", "lis_order_item", item_id)
 
 
@@ -262,7 +263,9 @@ def attention(db, cid):
     def n(sql, *a):
         return db.execute(sql, (cid,) + a).fetchone()[0]
     qc = lisqc.attention(db, {"id": cid, "timezone": db.execute("SELECT timezone FROM clinics WHERE id = ?", (cid,)).fetchone()["timezone"]})
-    return {"qc_failed": qc["failed"], "qc_due": qc["due"], "to_collect": n("SELECT COUNT(*) FROM lis_orders WHERE clinic_id = ? AND status = 'ordered'"),
+    rg = lisreagent.attention(db, {"id": cid, "timezone": db.execute("SELECT timezone FROM clinics WHERE id = ?", (cid,)).fetchone()["timezone"]})
+    return {"reagent_expired": rg["expired"], "reagent_soon": rg["soon"], "calibration_bad": rg["calibration_bad"],
+            "qc_failed": qc["failed"], "qc_due": qc["due"], "to_collect": n("SELECT COUNT(*) FROM lis_orders WHERE clinic_id = ? AND status = 'ordered'"),
             "to_result": n("SELECT COUNT(*) FROM lis_orders WHERE clinic_id = ? AND status = 'collected'"),
             "to_release": n("SELECT COUNT(*) FROM lis_orders WHERE clinic_id = ? AND status = 'resulted'"),
             "critical": n("SELECT COUNT(*) FROM lis_order_items i JOIN lis_orders o ON o.id = i.order_id WHERE i.clinic_id = ? "

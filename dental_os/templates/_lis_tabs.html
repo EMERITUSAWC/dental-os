@@ -3,6 +3,7 @@
   <a href="{{ url_for('lis.home') }}" class="{{ 'on' if active == 'home' }}">{{ _("Orders") }}</a>
   <a href="{{ url_for('lis.qc') }}" class="{{ 'on' if active == 'qc' }}">{{ _("Quality control") }}</a>
   {% if user.role in ('manager', 'dentist') %}<a href="{{ url_for('lis.import_results') }}" class="{{ 'on' if active == 'import' }}">{{ _("Import results") }}</a>{% endif %}
-  {% if user.role == 'manager' %}<a href="{{ url_for('lis.catalogue') }}" class="{{ 'on' if active == 'catalogue' }}">{{ _("Test catalogue") }}</a>{% endif %}
+  {% if user.role == 'manager' %}<a href="{{ url_for('lis.reagents') }}" class="{{ 'on' if active == 'reagents' }}">{{ _("Reagents and calibration") }}</a>
+  <a href="{{ url_for('lis.catalogue') }}" class="{{ 'on' if active == 'catalogue' }}">{{ _("Test catalogue") }}</a>{% endif %}
 </nav>
 {% endmacro %}

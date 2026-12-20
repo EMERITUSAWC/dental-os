@@ -30,6 +30,7 @@
       <button type="submit">{{ _("Correct") }}</button></form>{% endif %}</td>
 </tr>{% endfor %}
 </tbody></table></section>
+{% if lots %}<p class="muted">{{ _("Reagent lots used:") }} {% for u in lots %}{{ u.name }} ({{ u.lot }}){{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
 {% if can_sign %}
 {% if o.status == 'resulted' %}<form method="post" action="{{ url_for('lis.release', oid=o.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
   <button class="primary" type="submit">{{ _("Release results") }}</button></form>{% endif %}

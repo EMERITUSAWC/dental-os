@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_lis_tabs.html" import tabs with context %}
+{% block title %}{{ _("Reagents and calibration") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Reagents and calibration") }}</h1>
+{{ tabs('reagents') }}
+<p class="muted">{{ _("Add each reagent lot when it arrives. Once a test has a lot, its results are held when no lot is in date. Once a test has a calibration, its results are held when the last one failed or is overdue. Each result records the lot used. A test with neither is never held. Records are kept for ever; a lot can only be retired.") }}</p>
+<section class="card"><h2>{{ _("Add a reagent lot") }}</h2>
+<form method="post" class="row"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label for="rt">{{ _("Test") }}</label><select id="rt" name="test_id" required>{% for t in tests %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select>
+  <label for="rn">{{ _("Reagent name") }}</label><input id="rn" name="name" maxlength="100" required>
+  <label for="rl">{{ _("Lot number") }}</label><input id="rl" name="lot" maxlength="60" required>
+  <label for="re">{{ _("Expires on") }}</label><input id="re" type="date" name="expires_on" required>
+  <button type="submit">{{ _("Add lot") }}</button></form></section>
+<section class="card"><h2>{{ _("Reagent lots") }}</h2>
+{% if rows %}<table><thead><tr><th>{{ _("Test") }}</th><th>{{ _("Reagent name") }}</th><th>{{ _("Lot number") }}</th><th>{{ _("Expires on") }}</th><th>{{ _("Status") }}</th><th></th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.test_name }}</td><td>{{ r.name }}</td><td>{{ r.lot }}</td><td>{{ r.expires_on }}</td><td>{{ _(states[r.state]) }}{% if r.retire_reason %}: {{ r.retire_reason }}{% endif %}</td>
+<td>{% if r.status == 'active' %}<form method="post" action="{{ url_for('lis.reagent_retire', rid=r.id) }}" class="row"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input name="reason" maxlength="200" placeholder="{{ _('Reason') }}" required><button type="submit">{{ _("Retire") }}</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
+{% else %}<p>{{ _("No reagent lots yet.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Record a calibration") }}</h2>
+<form method="post" action="{{ url_for('lis.calibration_add') }}" class="row"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label for="ct">{{ _("Test") }}</label><select id="ct" name="test_id" required>{% for t in tests %}<option value="{{ t.id }}">{{ t.name }}</option>{% endfor %}</select>
+  <label for="co">{{ _("Outcome") }}</label><select id="co" name="outcome">{% for k, v in outcomes.items() %}<option value="{{ k }}">{{ _(v) }}</option>{% endfor %}</select>
+  <label for="cd">{{ _("Next due") }}</label><input id="cd" type="date" name="next_due">
+  <label for="cn">{{ _("Note") }}</label><input id="cn" name="note" maxlength="200">
+  <button type="submit">{{ _("Record calibration") }}</button></form>
+{% if cals %}<table><thead><tr><th>{{ _("When") }}</th><th>{{ _("Test") }}</th><th>{{ _("Outcome") }}</th><th>{{ _("Next due") }}</th><th>{{ _("By") }}</th><th>{{ _("Note") }}</th></tr></thead><tbody>
+{% for c in cals %}<tr><td>{{ c.done_at }}</td><td>{{ c.test_name }}</td><td>{{ _(outcomes[c.outcome]) }}</td><td>{{ c.next_due or "" }}</td><td>{{ c.by_name }}</td><td>{{ c.note }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+</section>
+{% endblock %}
