@@ -35,6 +35,9 @@ IMPORT_COLUMNS = {"code": {"code", "g-drg", "gdrg", "g drg", "drg", "tariff code
                   "name": {"name", "description", "descript", "group", "group name", "service"},
                   "applies_to": {"applies to", "type", "kind", "visit type", "for"},
                   "price": {"price", "fee", "tariff", "tariff price", "amount", "rate"}}
+OPTIONAL_COLUMNS = {"starts_on": {"starts on", "start", "start date", "starts", "effective from", "effective", "effective date", "from",
+                                  "valid from"}}
+DAY_CELL = re.compile(r"(\d{4}-\d{2}-\d{2})(?: \d{2}:\d{2}(?::\d{2})?)?")
 APPLY_WORDS = {"outpatient": "outpatient", "opd": "outpatient", "out patient": "outpatient", "out-patient": "outpatient",
                "day case": "day_case", "day_case": "day_case", "daycase": "day_case", "inpatient": "inpatient", "ipd": "inpatient",
                "in patient": "inpatient", "in-patient": "inpatient", "admission": "inpatient", "emergency": "emergency", "a&e": "emergency",
@@ -103,6 +106,15 @@ def _day(value):
     if not FIRST_DAY <= text <= LAST_DAY:
         raise HospitalBillError("Give the day the price starts, between 2000 and 2100.")
     return text
+
+
+def _row_day(cell):
+    """The start day typed on one row of a list: blank means none; Excel dates arrive as year-month-day, maybe with a time, which is dropped."""
+    text = cell.strip() if isinstance(cell, str) else ""
+    if not text:
+        return None
+    found = DAY_CELL.fullmatch(text)
+    return _day(found.group(1) if found else text)
 
 
 def schedule_price(db, clinic, user_id, code_id, price, effective_from):
@@ -273,7 +285,7 @@ def _columns(header):
     found = {}
     for i, h in enumerate(header):
         n = re.sub(r"[_\s]+", " ", (h or "").replace("﻿", "").strip().lower())
-        for field, names in IMPORT_COLUMNS.items():
+        for field, names in (*IMPORT_COLUMNS.items(), *OPTIONAL_COLUMNS.items()):
             if field not in found and n in names:
                 found[field] = i
     return found
@@ -283,7 +295,9 @@ def import_list(db, clinic, user_id, file_name, data, payer_id=None, keep=False,
     """Bring a tariff list in from a CSV or Excel file. Without keep, everything is undone at the end, so the result is a true preview.
     With starts_on (0.133), the prices on the list start on that day: each group already here gets a dated price, and a new group takes its
     price straight away. With a payer (0.134) the dated price is that payer's own; the payer's single price stays for earlier days.
-    Returns {"new", "changed", "dated", "rows", "problems": [{"file", "line", "text"}], "starts_on"}. The file itself is not kept."""
+    A list may also carry an optional starts on column (0.150): a row's own day beats the day given for the file, a blank cell uses the day
+    given for the file, and with neither the price changes at once. "row_days" counts the rows that had a day of their own.
+    Returns {"new", "changed", "dated", "row_days", "rows", "problems": [{"file", "line", "text"}], "starts_on"}. The file itself is not kept."""
     cid = clinic["id"]
     payer_id = _payer(db, cid, payer_id)
     starts_on = starts_on.strip() if isinstance(starts_on, str) else starts_on
@@ -302,7 +316,7 @@ def import_list(db, clinic, user_id, file_name, data, payer_id=None, keep=False,
     if sum(len(u[2]) for u in usable) > MAX_ROWS:
         raise HospitalBillError("That list has more than 5,000 rows. Split it into smaller files.")
     _begin(db)
-    out = {"new": 0, "changed": 0, "dated": 0, "rows": 0, "problems": [], "starts_on": starts_on}
+    out = {"new": 0, "changed": 0, "dated": 0, "row_days": 0, "rows": 0, "problems": [], "starts_on": starts_on}
     seen = set()
     try:
         for name, header, rows, cols in usable:
@@ -316,10 +330,12 @@ def import_list(db, clinic, user_id, file_name, data, payer_id=None, keep=False,
                     if code in seen:
                         raise HospitalBillError("This code is on the list twice. Only the first is used.")
                     seen.add(code)
+                    own = _row_day(cells[cols["starts_on"]]) if cols.get("starts_on", len(cells)) < len(cells) else None
                     outcome, _, dated = _save(db, clinic, code, _name_text(get("name")), _applies(get("applies_to")), _price(get("price"), clinic),
-                                              payer_id, starts_on, user_id)
+                                              payer_id, own or starts_on, user_id)
                     out[outcome] += 1
                     out["dated"] += dated
+                    out["row_days"] += bool(own)
                 except HospitalBillError as exc:
                     out["problems"].append({"file": name, "line": line, "text": str(exc)})
     except Exception:
@@ -327,7 +343,8 @@ def import_list(db, clinic, user_id, file_name, data, payer_id=None, keep=False,
         raise
     if keep:
         audit.log(db, cid, user_id, "tariff.import", "payer" if payer_id else None, payer_id,
-                  f"{out['new']} new, {out['changed']} changed, {len(out['problems'])} not read" + (f", starts {starts_on}" if starts_on else ""))
+                  f"{out['new']} new, {out['changed']} changed, {len(out['problems'])} not read" + (f", starts {starts_on}" if starts_on else "")
+                  + (f", {out['row_days']} with their own day" if out["row_days"] else ""))
         db.commit()
     else:
         db.rollback()

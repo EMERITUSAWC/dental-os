@@ -247,6 +247,9 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.143: WHO Labour Care Guide: a labour record from 5 cm, observations with the Guide's alert criteria, dilatation and second-stage time limits, when the next fetal heart rate is due, and a list of women in labour.
 - 0.144: maternal and perinatal death review: the review of a death (ICD-MM cause group, the three delays, avoidable or not), actions with owners and due dates, and a list of deaths waiting for review.
 - 0.145: after a death: no message to a person who has died on any channel, one step to cancel visits still to come, switch off recalls and skip waiting messages, and the death shown on the patient's page.
+- 0.150: a start day on each row of a tariff list: an imported file may have an optional starts on column; a row's own day beats the day given
+  for the file, a blank cell uses the file's day, and a group that is new takes its price at once. (Numbered 0.150 because another build had
+  already used 0.136 to 0.144 on its own branch.)
 - 0.151: stillbirths and newborn deaths reviewed with WHO ICD-PM cause groups, the mother's condition, the three delays and actions, with a waiting list and a summary.
 - 0.152: birth and death notices: each birth, stillbirth and death at the facility tracked until it is notified to the District Registrar (seven days in Ghana), with what is overdue and a report of notices on time and late.
 - 0.153: blood groups and the blood fridge: ABO and RhD groupings confirmed on two samples, units in stock with expiry, and the units that suit a person, best choice first.

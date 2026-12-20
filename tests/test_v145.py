@@ -4,11 +4,29 @@ recalls and skipping waiting messages; and the record shows the death. All data 
 import json
 from datetime import timedelta
 
-from tests.test_v07 import Comms, now
+from tests.test_v07 import Comms as _Comms, now
 from tests.test_v11 import Fake, KEY, SECRET as WA_SECRET, TOKEN
 from tests.test_v31 import FakeServer, FORM, SECRET as MAIL_SECRET
 from tests.test_v33 import Company, SECRET as SMS_SECRET
 from dental_os.services import deaths as D, mailer as ML, messaging, outbox, sms as SM, whatsapp as WA
+
+
+
+class Comms(_Comms):
+    def db(self):
+        """Each connection a test opens is closed before the test's own clean-up, so none is left in a transaction that would hold up the
+        removal of the PostgreSQL test schema when the run ends."""
+        conn = super().db()
+        self.__dict__.setdefault("_opened", []).append(conn)
+        return conn
+
+    def tearDown(self):
+        for conn in self.__dict__.pop("_opened", []):
+            try:
+                conn.close()
+            except Exception:
+                pass
+        super().tearDown()
 
 
 def record_death(conn, pid=1, at=None, void=""):
