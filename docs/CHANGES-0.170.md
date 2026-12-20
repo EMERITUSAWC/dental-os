@@ -35,4 +35,11 @@ Since 0.87 the theatre steps record when the sign in, time out and sign out chec
 
 ## Tests
 
-`tests.test_v170` (8 tests).
+`tests.test_v170` (9 tests).
+
+What was run:
+
+- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v150 tests.test_v168 tests.test_v169 tests.test_v170`, 290 tests, OK (2 skipped).
+- PostgreSQL 16: the same modules, 290 tests, OK (6 skipped).
+- Deliberate breaks: 41 changes to the new code, one at a time. 39 are caught. The two that survive change nothing a user can see: a case id given as True or False is still refused by the theatre step itself, and the counts gate at the sign out is also checked by the theatre step (0.168), with the same words.
+- The whole suite was not run for this step, and it has not been tried in a real browser.

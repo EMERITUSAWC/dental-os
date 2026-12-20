@@ -68,6 +68,7 @@ class Phases(Svc):
             self.assertIn("Stop", self.wrefused(WC.answer, a, cid, "time_out", ans(TIME_OUT, **{key: "no"}), at=stamp(mins(60)), now=mins(60)))
         given = ans(TIME_OUT, antibiotic="yes")
         self.assertIn("Give the time", self.wrefused(WC.answer, a, cid, "time_out", given, at=stamp(mins(60)), now=mins(60)))
+        self.assertEqual(self.wrefused(WC.answer, a, cid, "time_out", given, "", stamp(mins(60)), now=mins(60)), "Give the time the antibiotic was given.")
         self.assertIn("more than 60 minutes", self.wrefused(WC.answer, a, cid, "time_out", given, stamp(mins(-1)), stamp(mins(60)), now=mins(60)))
         self.assertIn("after the time out", self.wrefused(WC.answer, a, cid, "time_out", given, stamp(mins(61)), stamp(mins(60)), now=mins(70)))
         self.assertNotEqual(self.wrefused(WC.answer, a, cid, "time_out", given, "soon", stamp(mins(60)), now=mins(60)), "")
@@ -102,6 +103,21 @@ class Phases(Svc):
         self.assertEqual(WC.for_case(self.conn, 1, cid)["sign_out"]["answers"]["equipment"], "yes")
         self.assertIsNotNone(self.case(cid)["signed_out_at"])
 
+    def test_sign_out_after_resolved_counts(self):
+        cid = self.in_theatre()
+        self.go(cid, "sign_in", SIGN_IN, 52)
+        self.rec(cid, "baseline", at=53)
+        self.go(cid, "time_out", TIME_OUT, 54)
+        self.step("start", cid, 60)
+        self.step("end", cid, 70)
+        self.conn.commit()
+        wrong = self.rec(cid, "closing", dict(N, swabs=9), stage="skin", at=71)
+        SC.resolve(self.conn, self.clinic, self.user("dent"), wrong, "found", "Found under the drape")
+        self.conn.commit()
+        self.assertEqual(SC.state(self.conn, 1, cid), "resolved")
+        self.assertIn("Answer yes", self.wrefused(WC.answer, self.user("asst"), cid, "sign_out", SIGN_OUT, at=stamp(mins(80)), now=mins(80)))
+        self.go(cid, "sign_out", ans(SIGN_OUT, counts="yes"), 80)
+
     def test_sign_out_without_counts(self):
         cid = self.in_theatre()
         self.run_to(cid, "end", skip=1)
@@ -114,6 +130,8 @@ class Report(Svc):
     def test_report_and_records(self):
         c1 = self.in_theatre()
         self.go(c1, "sign_in", SIGN_IN, 55)
+        day = mins(0).date().isoformat()
+        self.assertEqual(WC.report(self.conn, 1, day, day)["time_out"], {"done": 0, "answered": 0})
         self.step("time_out", c1, 60)
         self.conn.commit()
         day = mins(0).date().isoformat()
@@ -135,7 +153,7 @@ class Report(Svc):
                ("UPDATE theatre_checklists SET antibiotic_at = '2026-12-08 09:00' WHERE id = ?", (chk,)),
                ("INSERT INTO theatre_checklists(clinic_id, case_id, patient_id, phase, answered_by) VALUES (1, ?, 1, 'sign_in', 1)", (cid,)),
                ("UPDATE theatre_checklist_answers SET answer = 'maybe' WHERE checklist_id = ?", (chk,)),
-               ("UPDATE theatre_checklist_answers SET question = '' WHERE checklist_id = ?", (chk,)),
+               ("UPDATE theatre_checklist_answers SET question = '' WHERE id = (SELECT MIN(id) FROM theatre_checklist_answers WHERE checklist_id = ?)", (chk,)),
                ("INSERT INTO theatre_checklist_answers(clinic_id, checklist_id, question, answer) VALUES (1, ?, 'identity', 'yes')", (chk,))]
         for sql, args in bad:
             with self.assertRaises(Exception, msg=sql):
