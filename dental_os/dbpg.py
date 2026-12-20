@@ -20,8 +20,9 @@ import decimal
 import importlib
 import os
 import re
+import subprocess  # nosec B404 - only dbpg.run_pg_dump starts a program, with a fixed argument list
 from functools import lru_cache
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse, urlunparse
 
 LOCK_KEY = 727001                       # one lock for every "BEGIN IMMEDIATE" section: they are short and rare
 
@@ -48,6 +49,27 @@ def _sqlstate(exc):
 
 def is_url(value):
     return str(value).startswith(("postgres://", "postgresql://"))
+
+
+def pg_dump_target(url):
+    """(address without the password, environment with it). A password in the command line shows in the process list
+    for anyone on the server, so pg_dump gets it through PGPASSWORD instead."""
+    u = urlparse(url)
+    env = dict(os.environ)
+    if u.password:
+        env["PGPASSWORD"] = unquote(u.password)
+        host = u.hostname or ""
+        if ":" in host:
+            host = "[" + host + "]"
+        netloc = (unquote(u.username or "") and u.username + "@" or "") + host + (":%d" % u.port if u.port else "")
+        u = u._replace(netloc=netloc)
+    return urlunparse(u), env
+
+
+def run_pg_dump(url, dest):
+    """pg_dump in custom format into dest. The one place that starts pg_dump."""
+    target, env = pg_dump_target(url)
+    return subprocess.run(["pg_dump", "--format=custom", "--file", str(dest), target], capture_output=True, text=True, env=env)  # nosec B603 B607
 
 
 # ----------------------------------------------------------------------------- rows

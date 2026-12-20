@@ -126,7 +126,7 @@ def send_report(cfg, conn, transport=None):
     if transport:
         return transport(url + "/hq/checkin", headers, body)
     req = urllib.request.Request(url + "/hq/checkin", data=body, headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=20) as resp:          # noqa: S310 - https only, checked above
+    with urllib.request.urlopen(req, timeout=20) as resp:          # noqa: S310  # nosec B310 - https only, checked above
         return resp.status
 
 

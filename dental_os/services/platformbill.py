@@ -144,9 +144,11 @@ def mark_paid(conn, op_id, bill_id, method, ref):
 
 # ------------------------------------------------------------------------------------------------- paying online
 def _http(method, url, headers, body=None, timeout=20):
+    if not url.startswith("https://"):
+        raise BillError("Payments only go to https addresses.")
     req = urllib.request.Request(url, data=body, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:  # nosec B310 - https only, checked above
             return r.status, r.read().decode()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read().decode()

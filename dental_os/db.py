@@ -40,7 +40,7 @@ def connect(path):
         return dbpg.connect(str(path))
     if test_url and str(path) != ":memory:":
         # Test mode: every database file path gets its own schema on one PostgreSQL server, so the whole suite runs unchanged.
-        schema = "t_" + hashlib.md5(str(path).encode()).hexdigest()[:20]
+        schema = "t_" + hashlib.md5(str(path).encode(), usedforsecurity=False).hexdigest()[:20]
         if schema not in _TEST_SCHEMAS:
             raw = dbpg.open_raw(test_url)
             raw.cursor().execute('CREATE SCHEMA IF NOT EXISTS "%s"' % schema)

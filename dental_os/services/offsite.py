@@ -69,11 +69,11 @@ def pack(db_path, files_path=None, pg_url=None):
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         with tempfile.TemporaryDirectory() as tmp:
             if pg_url:
-                import subprocess
+                from .. import dbpg
                 if not shutil.which("pg_dump"):
                     raise OffsiteError("pg_dump was not found. Install the PostgreSQL client tools.")
                 dump = Path(tmp) / "database.dump"
-                r = subprocess.run(["pg_dump", "--format=custom", "--file", str(dump), pg_url], capture_output=True, text=True)
+                r = dbpg.run_pg_dump(pg_url, dump)
                 if r.returncode:
                     raise OffsiteError("pg_dump failed: " + r.stderr.strip()[:300])
                 z.write(dump, "database.dump")
@@ -138,9 +138,11 @@ def _auth(cfg):
 
 
 def _http(method, url, headers, body=None, timeout=120):
+    if not url.startswith("https://"):
+        raise OffsiteError("Use an https address for the off-site copy.")
     req = urllib.request.Request(url, data=body, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:  # nosec B310 - https only, checked above
             return r.status, r.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()

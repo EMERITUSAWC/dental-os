@@ -825,13 +825,12 @@ def create_app(test_config=None):
         from datetime import datetime as _dt
         if dbmod.dbpg.is_url(app.config["DATABASE"]):
             import shutil
-            import subprocess
             if not shutil.which("pg_dump"):
                 raise click.ClickException("pg_dump was not found. Install the PostgreSQL client tools, or take backups with your host's own tool.")
             dest_dir = Path(folder) if folder else Path(app.instance_path) / "backups"
             dest_dir.mkdir(parents=True, exist_ok=True)
             dest = dest_dir / f"dental-{_dt.utcnow():%Y%m%d-%H%M%S}.dump"
-            result = subprocess.run(["pg_dump", "--format=custom", "--file", str(dest), app.config["DATABASE"]], capture_output=True, text=True)
+            result = dbmod.dbpg.run_pg_dump(app.config["DATABASE"], dest)
             if result.returncode:
                 dest.unlink(missing_ok=True)
                 raise click.ClickException("pg_dump failed: " + result.stderr.strip()[:300])
