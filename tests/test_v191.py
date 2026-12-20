@@ -163,8 +163,8 @@ class Pages(Svc):
         self.conn.commit()
         asst, mgr, desk = self.login("asst"), self.login("mgr"), self.login("desk")
         self.assertNotEqual(desk.get("/theatre/ssi").status_code, 200)
-        self.post(mgr, "/theatre/ssi/days", {"days": "30"})
-        self.assertEqual(S.follow_days(self.conn, 1), 30)
+        self.post(mgr, "/theatre/ssi/days", {"days": "21"})
+        self.assertEqual(S.follow_days(self.conn, 1), 21)
         self.assertIn("Appendicectomy", self.page(asst, "/theatre/ssi"))
         self.assertIn("Superficial incisional", self.page(asst, f"/theatre/case/{cid}/wound"))
         self.post(asst, f"/theatre/case/{cid}/wound", {"checked_on": today, "how": "phone", "ssi_type": "superficial"})
@@ -178,3 +178,27 @@ class Pages(Svc):
         self.assertEqual(S.get(self.conn, 1, k["id"])["void_reason"], "entered_in_error")
         self.assertEqual(asst.get("/theatre/case/9999/wound").status_code, 404)
         self.assertIn('href="/theatre/ssi"', self.page(asst, "/theatre"))
+
+
+class Edges(Svc):
+    def test_odd_cases_dates_and_the_worst_type(self):
+        a = self.out()
+        b = self.out(pid=2, start=200)
+        self.assertIn("2026-12-31", self.srefused(S.check, self.user("asst"), a, "2026-12-9", "clinic", "none"))
+        third = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, phone) VALUES (1, 'Esi', 'Made-up', '+233201112299')").lastrowid
+        self.conn.commit()
+        ended = self.in_room(third, self.t2, 300, self.second)
+        self.run_to(ended, "end", base=290, skip=1)                                # operated, but not yet out of the theatre
+        self.conn.commit()
+        self.assertIn("has left the theatre", self.srefused(S.check, self.user("asst"), ended, day(0), "clinic", "none"))
+        self.check(a, kind="deep")
+        self.check(a, kind="superficial")
+        out = S.report(self.conn, self.clinic, day(-7), day(7))
+        self.assertEqual((out["cases"], out["by_type"]), (2, {"deep": 1}))       # two cases out; the one still in theatre is not counted
+        self.check(b, kind="none")
+        self.days("30")
+        board = S.board(self.conn, self.clinic, now=later(1))
+        self.assertEqual([(r["case_id"], r["ssi_type"]) for r in board["infections"]], [(a, "deep")])
+        self.conn.execute("UPDATE theatre_cases SET clinic_id = 2 WHERE id = ?", (b,))
+        self.conn.commit()
+        self.assertIn("case was not found", self.srefused(S.check, self.user("asst"), b, day(1), "clinic", "none"))
