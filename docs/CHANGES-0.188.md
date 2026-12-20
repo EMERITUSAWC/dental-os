@@ -33,6 +33,6 @@ What was run:
 
 - SQLite: `tests.test_v09 tests.test_v10 tests.test_v57 tests.test_v66 tests.test_v68 tests.test_v81 tests.test_v187 tests.test_v188`, 242 tests, OK (2 skipped).
 - Deliberate breaks: 58 changes to the new code, one at a time. 56 are caught (4 of them only after tests were added for them). The other 2 change nothing a user can see: the order of two status checks that can never both be true, and the clinic filter on the beds for the board, whose alerts are already filtered by clinic.
-- PostgreSQL 16: not yet run for this step. The whole suite has not been run for this step yet. It has not been tried in a real browser.
+- PostgreSQL 16: `tests.test_v188` (15 tests) and `tests.test_v57`, each in its own run, OK, on the branch with 0.188 to 0.190. The whole suite has not been run for this step yet. It has not been tried in a real browser.
 
 Sources: CDC, Transmission-Based Precautions (https://www.cdc.gov/infection-control/hcp/basics/transmission-based-precautions.html); CDC NHSN Patient Safety Component Manual, chapter 2, Identifying Healthcare-associated Infections (https://www.cdc.gov/nhsn/pdfs/pscmanual/2psc_identifyinghais_nhsncurrent.pdf).

@@ -28,6 +28,6 @@ What was run:
 
 - SQLite: `tests.test_v09 tests.test_v10 tests.test_v57 tests.test_v190`, 148 tests, OK (2 skipped), before the last test was added; `tests.test_v190` was run again alone after it: OK.
 - Deliberate breaks: 40 changes to the new code, one at a time. 39 are caught (4 of them only after a test was added). The other one changes nothing a user can see: the clinic filter on an opportunity being struck out, whose session is checked against the clinic straight after.
-- PostgreSQL 16: not yet run for this step. The whole suite has not been run for this step yet. It has not been tried in a real browser.
+- PostgreSQL 16: `tests.test_v190` (9 tests) and `tests.test_v57`, each in its own run, OK, on the branch with 0.188 to 0.190. The whole suite has not been run for this step yet. It has not been tried in a real browser.
 
 Source: WHO Hand Hygiene Observation Form (revised August 2009).

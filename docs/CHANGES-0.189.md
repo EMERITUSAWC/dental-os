@@ -32,4 +32,4 @@ What was run:
 
 - SQLite: `tests.test_v09 tests.test_v10 tests.test_v57 tests.test_v66 tests.test_v68 tests.test_v81 tests.test_v188 tests.test_v189`, 250 tests, OK (2 skipped).
 - Deliberate breaks: 62 changes to the new code, one at a time. All 62 are caught (10 of them only after tests were added for them).
-- PostgreSQL 16: not yet run for this step. The whole suite has not been run for this step yet. It has not been tried in a real browser.
+- PostgreSQL 16: `tests.test_v189` (15 tests) and `tests.test_v57`, each in its own run, OK, on the branch with 0.188 to 0.190. The whole suite has not been run for this step yet. It has not been tried in a real browser.
