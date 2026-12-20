@@ -5743,3 +5743,19 @@ CREATE TABLE IF NOT EXISTS med_rec_settings (
   clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
   hours INTEGER NOT NULL CHECK (hours BETWEEN 1 AND 168)
 );
+
+-- 0.205: when a bed was out of use and why. One row per time out of use, from when it was taken out until it was put back (open while it
+-- is still out). Bed data, not patient data. Used by the bed occupancy report (0.203) so that a past day counts the beds in use that day.
+CREATE TABLE IF NOT EXISTS bed_closures (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  bed_id INTEGER NOT NULL REFERENCES beds(id),
+  reason TEXT NOT NULL CHECK (reason IN ('repair','cleaning','infection','staffing','other')),
+  closed_at TEXT NOT NULL,                                -- YYYY-MM-DD HH:MM, clinic time
+  closed_by INTEGER REFERENCES users(id),
+  reopened_at TEXT,
+  reopened_by INTEGER REFERENCES users(id),
+  CHECK (reopened_at IS NULL OR reopened_at >= closed_at)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_bed_closures_open ON bed_closures(bed_id) WHERE reopened_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_bed_closures_bed ON bed_closures(clinic_id, bed_id, closed_at);

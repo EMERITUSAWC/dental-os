@@ -36,9 +36,9 @@
   <form method="post" action="{{ url_for('wards.ward_active', wid=w.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input type="hidden" name="active" value="{{ 0 if w.active else 1 }}"><button type="submit">{{ _("Take the ward out of use") if w.active else _("Put the ward back in use") }}</button></form>
   <h3>{{ _("Beds") }} ({{ w.beds|length }})</h3>
-  {% if w.beds %}<ul>{% for bed in w.beds %}<li>{{ bed.label }}{% if not bed.active %} <span class="pill">{{ _("out of use") }}</span>{% endif %}{% if bed.occupant %} <span class="muted small">{{ bed.occupant.name }}</span>{% endif %}
+  {% if w.beds %}<ul>{% for bed in w.beds %}<li>{{ bed.label }}{% if not bed.active %} <span class="pill">{{ _("out of use") }}</span>{% if out.get(bed.id) %} <span class="muted small">{{ _("since %(t)s: %(r)s", t=out[bed.id].closed_at, r=_(close_reasons[out[bed.id].reason])) }}</span>{% endif %}{% endif %}{% if bed.occupant %} <span class="muted small">{{ bed.occupant.name }}</span>{% endif %}
     <form method="post" action="{{ url_for('wards.bed_active', bid=bed.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
-      <input type="hidden" name="active" value="{{ 0 if bed.active else 1 }}"><button type="submit">{{ _("Take out of use") if bed.active else _("Put back in use") }}</button></form></li>{% endfor %}</ul>
+      <input type="hidden" name="active" value="{{ 0 if bed.active else 1 }}">{% if bed.active %}<select name="reason" aria-label="{{ _('Why the bed is out of use') }}">{% for k, l in close_reasons.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select> {% endif %}<button type="submit">{{ _("Take out of use") if bed.active else _("Put back in use") }}</button></form></li>{% endfor %}</ul>
   {% else %}<p class="muted">{{ _("This ward has no beds yet.") }}</p>{% endif %}
   <form method="post" action="{{ url_for('wards.add_bed', wid=w.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input name="label" maxlength="20" placeholder="{{ _('Bed label') }}" aria-label="{{ _('Label of a new bed in %(n)s', n=w.name) }}" required> <button type="submit">{{ _("Add one bed") }}</button></form>

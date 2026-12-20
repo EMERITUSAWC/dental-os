@@ -96,7 +96,9 @@ def setup():
     changes = {}
     for r in BC.rate_changes(db, cid):
         changes.setdefault(r["ward_id"], []).append(r)
-    return render_template("ward_setup.html", wards=b["wards"], kinds=W.KINDS, rates=rates, today=today, today_rate=today_rate, changes=changes)
+    out = {c["bed_id"]: c for c in W.closures(db, cid) if c["reopened_at"] is None}          # 0.205
+    return render_template("ward_setup.html", wards=b["wards"], kinds=W.KINDS, rates=rates, today=today, today_rate=today_rate, changes=changes,
+                           out=out, close_reasons=W.CLOSE_REASONS)
 
 
 @bp.post("/wards/setup/ward")
@@ -142,7 +144,8 @@ def add_beds(wid):
 def bed_active(bid):
     _bed(bid)
     on = request.form.get("active") == "1"
-    return _do(lambda: W.set_bed_active(get_db(), g.clinic, g.user["id"], bid, on), "Bed back in use." if on else "Bed taken out of use.", url_for("wards.setup"))
+    return _do(lambda: W.set_bed_active(get_db(), g.clinic, g.user["id"], bid, on, reason=request.form.get("reason") or "other"),
+               "Bed back in use." if on else "Bed taken out of use.", url_for("wards.setup"))
 
 
 @bp.post("/wards/<int:wid>/rate")
