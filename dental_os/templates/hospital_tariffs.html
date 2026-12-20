@@ -11,9 +11,21 @@
   {% for pr in result.problems[:200] %}<p class="small">{{ pr.file }}, {{ _("line") }} {{ pr.line }}: {{ _(pr.text) }}</p>{% endfor %}
   {% if not result.kept %}<p class="muted small">{{ _("To import, choose the same file again and tick Import for real.") }}</p>{% endif %}</section>{% endif %}
 <section class="card"><h2>{{ _("The list") }} ({{ groups|length }})</h2>
-{% if groups %}<div class="tbl-wrap"><table><tr><th>{{ _("Code") }}</th><th>{{ _("Name") }}</th><th>{{ _("For") }}</th><th>{{ _("Clinic price") }}</th>{% if payer_id %}<th>{{ _("Payer price") }}</th>{% endif %}</tr>
-{% for t in groups %}<tr><td class="nw">{{ t.code }}</td><td>{{ t.name }}</td><td>{{ _(applies[t.applies_to]) }}</td><td class="nw">{{ t.fee_p|money }}</td>{% if payer_id %}<td class="nw">{% if t.payer_fee_p is not none %}{{ t.payer_fee_p|money }}{% else %}<span class="muted">{{ _("Not set") }}</span>{% endif %}</td>{% endif %}</tr>{% endfor %}
+{% if groups %}<div class="tbl-wrap"><table><tr><th>{{ _("Code") }}</th><th>{{ _("Name") }}</th><th>{{ _("For") }}</th><th>{{ _("Clinic price") }}</th><th>{{ _("Price today") }}</th>{% if payer_id %}<th>{{ _("Payer price") }}</th>{% endif %}</tr>
+{% for t in groups %}<tr><td class="nw">{{ t.code }}</td><td>{{ t.name }}</td><td>{{ _(applies[t.applies_to]) }}</td><td class="nw">{{ t.fee_p|money }}</td><td class="nw">{{ today_price[t.code_id]|money }}</td>{% if payer_id %}<td class="nw">{% if t.payer_fee_p is not none %}{{ t.payer_fee_p|money }}{% else %}<span class="muted">{{ _("Not set") }}</span>{% endif %}</td>{% endif %}</tr>{% endfor %}
 </table></div>{% else %}<p class="muted">{{ _("No tariff groups yet.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Price changes") }} ({{ price_changes|length }})</h2>
+  <p class="muted small">{{ _("A price that starts on a day. A visit or an operation is charged with the price in force on the day it ended, so a visit from before a rise is still charged the old price when it is charged late. A group with no price change keeps its one price. Charges already made never change.") }}</p>
+{% if price_changes %}<div class="tbl-wrap"><table><tr><th>{{ _("Code") }}</th><th>{{ _("Name") }}</th><th>{{ _("From") }}</th><th>{{ _("Price") }}</th><th></th></tr>
+{% for c in price_changes %}<tr><td class="nw">{{ c.code }}</td><td>{{ c.name }}</td><td class="nw">{{ c.effective_from }}{% if c.effective_from > today %} <span class="pill">{{ _("Not yet") }}</span>{% endif %}</td><td class="nw">{{ c.fee_p|money }}</td>
+  <td><form method="post" action="{{ url_for('hospitalbill.remove_price', price_id=c.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Remove") }}</button></form></td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No price changes yet.") }}</p>{% endif %}
+  <form method="post" action="{{ url_for('hospitalbill.save_price') }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <div class="grid three"><div><label for="pc_group">{{ _("Group") }}</label><select id="pc_group" name="code_id" required>{% for t in groups %}<option value="{{ t.code_id }}">{{ t.code }} {{ t.name }}</option>{% endfor %}</select></div>
+  <div><label for="pc_from">{{ _("Starts on") }}</label><input id="pc_from" name="effective_from" type="date" required></div>
+  <div><label for="pc_price">{{ _("New price") }}</label><input id="pc_price" name="price" inputmode="decimal" required></div></div>
+  <p class="muted small">{{ _("The same day again changes that price.") }}</p>
+  <button class="primary" type="submit">{{ _("Save price change") }}</button></form></section>
 <form method="post" action="{{ url_for('hospitalbill.save_tariff') }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><h2>{{ _("Add or change one group") }}</h2>
   <div class="grid three"><div><label for="code">{{ _("Code") }}</label><input id="code" name="code" maxlength="20" required></div>
   <div><label for="name">{{ _("Name") }}</label><input id="name" name="name" maxlength="120" required></div>

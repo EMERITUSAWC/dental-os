@@ -17,6 +17,7 @@ show that the member attended) can be kept on the visit and goes on the batch CS
 What is left to charge: finished visits, finished theatre cases and finished bed stays (0.82) without a live charge, for the whole clinic.
 Audit entries say what happened and never carry words typed by anyone. No web framework here."""
 import csv
+import datetime
 import io
 import re
 
@@ -61,6 +62,75 @@ def groups(db, cid, applies_to=None, payer_id=None):
 def get_group(db, cid, code_id):
     return db.execute("""SELECT t.applies_to, c.* FROM tariff_groups t JOIN procedure_codes c ON c.id = t.code_id
                          WHERE t.clinic_id = ? AND c.id = ?""", (cid, code_id)).fetchone()
+
+
+# ------------------------------------------------------------------------------------------------------------ dated prices (0.131)
+FIRST_DAY, LAST_DAY = "2000-01-01", "2100-12-31"
+
+
+def price_on(db, cid, code_id, day):
+    """What a group costs on a day: the latest price that started on or before it, else the group's own price. None if there is no such
+    group in the clinic."""
+    base = db.execute("""SELECT c.fee_p FROM tariff_groups t JOIN procedure_codes c ON c.id = t.code_id
+                         WHERE t.clinic_id = ? AND c.id = ?""", (cid, code_id)).fetchone()
+    if not base:
+        return None
+    dated = db.execute("""SELECT fee_p FROM tariff_prices WHERE clinic_id = ? AND code_id = ? AND effective_from <= ?
+                          ORDER BY effective_from DESC LIMIT 1""", (cid, code_id, str(day)[:10])).fetchone()
+    return dated["fee_p"] if dated else base["fee_p"]
+
+
+def prices(db, cid, code_id=None):
+    """The dated prices, oldest first: one group's, or every group's with its code and name."""
+    sql = """SELECT p.id, p.code_id, p.effective_from, p.fee_p, c.code, c.name FROM tariff_prices p JOIN procedure_codes c ON c.id = p.code_id
+             WHERE p.clinic_id = ?"""
+    args = [cid]
+    if code_id is not None:
+        sql += " AND p.code_id = ?"
+        args.append(code_id)
+    return db.execute(sql + " ORDER BY c.code, p.effective_from", args).fetchall()
+
+
+def _day(value):
+    text = value.strip() if isinstance(value, str) else ""
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            raise ValueError
+        datetime.date.fromisoformat(text)
+    except ValueError:
+        raise HospitalBillError("Give the day the price starts, as year-month-day, for example 2026-08-01.")
+    if not FIRST_DAY <= text <= LAST_DAY:
+        raise HospitalBillError("Give the day the price starts, between 2000 and 2100.")
+    return text
+
+
+def schedule_price(db, clinic, user_id, code_id, price, effective_from):
+    """Give a group a price that starts on a day. The same day again changes that price. Charges already made never change."""
+    cid = clinic["id"]
+    _begin(db)
+    if not get_group(db, cid, code_id if isinstance(code_id, int) else -1):
+        raise HospitalBillError("Pick a tariff group from the list.")
+    day = _day(effective_from)
+    fee = _price(price, clinic)
+    row = db.execute("SELECT id FROM tariff_prices WHERE code_id = ? AND effective_from = ?", (code_id, day)).fetchone()
+    if row:
+        db.execute("UPDATE tariff_prices SET fee_p = ?, created_by = ? WHERE id = ?", (fee, user_id, row["id"]))
+        price_id, outcome = row["id"], "changed"
+    else:
+        price_id, outcome = db.execute("INSERT INTO tariff_prices(clinic_id, code_id, effective_from, fee_p, created_by) VALUES (?,?,?,?,?)",
+                                       (cid, code_id, day, fee, user_id)).lastrowid, "new"
+    audit.log(db, cid, user_id, "tariff.price", "procedure_code", code_id, outcome)
+    return price_id
+
+
+def remove_price(db, clinic, user_id, price_id):
+    cid = clinic["id"]
+    _begin(db)
+    row = db.execute("SELECT id, code_id FROM tariff_prices WHERE id = ? AND clinic_id = ?", (price_id, cid)).fetchone()
+    if not row:
+        raise HospitalBillError("That price was not found.")
+    db.execute("DELETE FROM tariff_prices WHERE id = ?", (row["id"],))
+    audit.log(db, cid, user_id, "tariff.price_remove", "procedure_code", row["code_id"])
 
 
 def _applies(value):
@@ -211,16 +281,16 @@ def _live(db, table, column, row_id):
 
 def _charge(db, clinic, user_id, patient_id, code_id, day, dx):
     cid = clinic["id"]
-    group = db.execute("SELECT * FROM procedure_codes WHERE id = ? AND clinic_id = ?", (code_id, cid)).fetchone()
     periodlock.check(db, clinic, day, HospitalBillError)
+    fee = price_on(db, cid, code_id, day)
     pid = db.execute("""INSERT INTO procedures(clinic_id, patient_id, code_id, status, fee_p, planned_on, done_on, created_by)
-                        VALUES (?,?,?,'done',?,?,?,?)""", (cid, patient_id, code_id, group["fee_p"], day, day, user_id)).lastrowid
+                        VALUES (?,?,?,'done',?,?,?,?)""", (cid, patient_id, code_id, fee, day, day, user_id)).lastrowid
     if dx:
         try:
             ghclaims.set_dx(db, clinic, user_id, pid, dx)
         except ghclaims.ClaimFormError as exc:
             raise HospitalBillError(str(exc))
-    return pid, group["fee_p"]
+    return pid, fee
 
 
 def _group_for(db, cid, code_id, applies_to):
