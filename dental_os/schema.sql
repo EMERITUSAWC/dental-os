@@ -5040,3 +5040,41 @@ CREATE TABLE IF NOT EXISTS repeat_issues (
   UNIQUE (series_id, issue_no),
   UNIQUE (prescription_id)
 );
+
+-- 0.167: part supply and owings. A dispense of part of an item can owe the rest: one owing per dispense, open until the rest is handed over
+-- (as the same dispense, with its own charge at the first part's unit price), closed as not needed with a reason, or closed when the dispense
+-- is taken back.
+CREATE TABLE IF NOT EXISTS dispense_owings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  dispense_id INTEGER NOT NULL UNIQUE REFERENCES dispenses(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  owed_qty INTEGER NOT NULL CHECK (owed_qty > 0),
+  unit_price_p INTEGER NOT NULL CHECK (unit_price_p >= 0),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','supplied','cancelled')),
+  procedure_id INTEGER REFERENCES procedures(id),
+  safety_stops INTEGER NOT NULL DEFAULT 0 CHECK (safety_stops >= 0),
+  safety_reason TEXT,
+  made_by INTEGER NOT NULL REFERENCES users(id),
+  made_at TEXT NOT NULL DEFAULT (datetime('now')),
+  closed_by INTEGER REFERENCES users(id),
+  closed_at TEXT,
+  close_reason TEXT NOT NULL DEFAULT '',
+  CHECK ((status = 'open') = (closed_at IS NULL)),
+  CHECK (status != 'cancelled' OR close_reason != ''),
+  CHECK (status = 'supplied' OR procedure_id IS NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_owings_patient ON dispense_owings(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_owings_open ON dispense_owings(clinic_id, status);
+CREATE TABLE IF NOT EXISTS owing_batches (                -- 0.167: the batches the rest of an owing came from, so taking it back returns each part
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  owing_id INTEGER NOT NULL REFERENCES dispense_owings(id),
+  batch_move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  use_move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  batch_no TEXT,
+  expires_on TEXT,
+  UNIQUE (owing_id, batch_move_id)
+);
+CREATE INDEX IF NOT EXISTS idx_owing_batches_batch ON owing_batches(clinic_id, batch_move_id);
