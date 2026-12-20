@@ -40,4 +40,4 @@ hospital-acquired deep vein thrombosis or pulmonary embolism).
 - The tool's questions are not built in (each clinic records the result of the tool it has chosen); no drug, dose or stocking type; no link to
   ward medicine rounds; no reminder at consultant review; no children's assessment.
 
-Tests: `tests/test_v155.py` (7).
+Tests: `tests/test_v155.py` (11). 58 deliberate breaks of the new code: 57 caught after 4 tests were added for 16 that first got through. The one left drops the filter for the assessment on admission in the report, which changes nothing, because the first assessment on a stay is always the one on admission.

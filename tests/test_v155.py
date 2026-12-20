@@ -216,3 +216,71 @@ class Pages(Svc):
         self.assertEqual(dent.get("/vte/visit/9999").status_code, 404)
         self.assertIn("one year or less", self.page(dent, "/vte?start=2020-01-01&end=2026-12-31"))
         self.assertNotEqual(self.login("desk").get("/vte").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_edges(self):
+        d = self.user("dent")
+        opd = V.arrive(self.conn, self.clinic, 1, 2, "outpatient", now=mins(0))
+        self.conn.commit()
+        self.assertIn("going on", self.vrefused(VT.assess, d, opd, "increased", "not_increased", "drug", True))
+        vid = self.stay(pid=1, at=0)
+        for plan in (None, ""):
+            self.assertIn("plan", self.vrefused(VT.assess, d, vid, "increased", "not_increased", plan, True))
+        a = self.ass(vid, "not_increased", "not_increased", "none", "yes", at=5)
+        self.assertEqual(self.conn.execute("SELECT info_given FROM vte_assessments WHERE id = ?", (a,)).fetchone()[0], 0)
+        w = VT.worklist(self.conn, self.clinic, now=mins(-10))
+        self.assertEqual(w["unassessed"], [])
+        fresh = self.stay(pid=self.person(), at=0)
+        self.assertEqual([(v["id"], v["hours"]) for v in VT.worklist(self.conn, self.clinic, now=mins(-120))["unassessed"]], [(fresh, 0)])
+        done = self.stay(pid=self.person(), at=0)
+        V.finish(self.conn, self.clinic, 1, done, "home", now=mins(2))
+        self.conn.commit()
+        self.assertIn("going on", self.vrefused(VT.assess, d, done, "increased", "not_increased", "drug", True))
+        self.assertNotIn(done, [v["id"] for v in VT.worklist(self.conn, self.clinic, now=mins(5))["unassessed"]])
+        self.ass(fresh, plan="both", at=1)
+        self.assertEqual([v["id"] for v in VT.worklist(self.conn, self.clinic, now=mins(15 * 60))["late"]], [fresh])
+        self.stay(pid=self.person(), at=24 * 60)
+        self.assertEqual(VT.report(self.conn, self.clinic, TODAY, TODAY)["stays"], 3)
+
+    def test_only_an_admit_decision_counts(self):
+        ed = self.reg(pid=1, at=0)
+        self.see(ed, at=10)
+        self.decide(ed, "admit", at=20)
+        stay = V.admit_from_emergency(self.conn, self.clinic, 1, ed, now=mins(200))
+        self.conn.execute("UPDATE ed_episodes SET decision = 'transfer' WHERE visit_id = ?", (ed,))
+        self.conn.commit()
+        self.assertEqual(VT.admitted_at(self.conn, 1, V.get(self.conn, 1, stay)), stamp(mins(200)))
+
+    def test_report_edges(self):
+        s1 = self.stay(pid=1, at=0)
+        self.ass(s1, plan="drug", at=24 * 60)
+        self.dose(s1, at=24 * 60 + 1)
+        s2 = self.stay(pid=2, at=0)
+        self.ass(s2, plan="drug", at=60)
+        self.dose(s2, at=14 * 60)
+        s3 = self.stay(pid=self.person(), at=0)
+        self.ass(s3, "increased", "increased", "none", False, at=24 * 60 + 1)
+        s4 = self.stay(pid=self.person(), at=0)
+        self.ass(s4, plan="both", at=10)
+        self.dose(s4, at=11)
+        r = VT.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual((r["stays"], r["assessed"], r["assessed_24h"], r["increased"], r["informed"], r["drug_planned"], r["started_14h"],
+                          r["median_hours_to_dose"]), (4, 100, 75, 4, 75, 3, 67, 14.0))
+
+    def test_pages_for_finished_stays_and_doses(self):
+        from dental_os.services.timeutil import now_local
+        now = now_local(self.clinic["timezone"])
+        vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
+        self.conn.commit()
+        dent = self.login("dent")
+        bad = self.post(dent, f"/vte/visit/{vid}/assess", {"vte_risk": "increased", "bleeding_risk": "not_increased", "plan": "drug"}, follow_redirects=True)
+        self.assertIn("spoken and written information before", bad.get_data(as_text=True))
+        self.post(dent, f"/vte/visit/{vid}/assess", {"vte_risk": "increased", "bleeding_risk": "not_increased", "plan": "drug", "info_given": "1"})
+        self.post(dent, f"/vte/visit/{vid}/dose", {})
+        page = self.page(dent, f"/vte/visit/{vid}")
+        self.assertIn("Record the assessment", page)
+        self.assertNotIn("First dose given", page)
+        V.finish(self.conn, self.clinic, 1, vid, "home", now=now)
+        self.conn.commit()
+        self.assertNotIn("Record the assessment", self.page(dent, f"/vte/visit/{vid}"))
