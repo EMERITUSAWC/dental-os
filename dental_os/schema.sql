@@ -5171,3 +5171,28 @@ CREATE TABLE IF NOT EXISTS theatre_use_batches (
   expires_on TEXT,
   UNIQUE (use_id, batch_move_id)
 );
+
+-- 0.170: the WHO Surgical Safety Checklist questions. One answered phase (sign in, time out, sign out) per case, with an answer per question,
+-- and for the time out the time an antibiotic was given.
+CREATE TABLE IF NOT EXISTS theatre_checklists (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  phase TEXT NOT NULL CHECK (phase IN ('sign_in','time_out','sign_out')),
+  antibiotic_at TEXT,
+  answered_by INTEGER NOT NULL REFERENCES users(id),
+  answered_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (phase = 'time_out' OR antibiotic_at IS NULL),
+  UNIQUE (case_id, phase)
+);
+CREATE INDEX IF NOT EXISTS idx_theatre_checklists_patient ON theatre_checklists(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS theatre_checklist_answers (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  checklist_id INTEGER NOT NULL REFERENCES theatre_checklists(id),
+  question TEXT NOT NULL CHECK (question != ''),
+  answer TEXT NOT NULL CHECK (answer IN ('yes','no','na')),
+  UNIQUE (checklist_id, question)
+);

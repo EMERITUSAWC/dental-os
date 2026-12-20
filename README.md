@@ -1,4 +1,4 @@
-# Dental OS, version 0.169
+# Dental OS, version 0.170
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.169: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.170: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -264,6 +264,7 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.167: part supply and owings: hand over part of a medicine and owe the rest, then hand over the rest as the same dispense with its own charge, the checks run again; owings close when not needed or when the dispense is taken back, and run out after 28 days for a controlled medicine or six months for others.
 - 0.168: surgical counts for a theatre case: swabs, sharps and instruments counted by two people at the baseline, when items are added and at closing; a closing count must match or be resolved (item found, or a clear radiograph) before the sign out check, once a baseline is recorded; a report of cases signed out with no count (WHO Surgical Safety Checklist).
 - 0.169: implants and consumables used in theatre: a theatre price list; items recorded in a case come out of stock and go on the account; an implant is one unit from the lot picked, with its lot, serial, device identifier and site; take back by a manager; find everyone given an implant from a lot.
+- 0.170: the WHO Surgical Safety Checklist questions at sign in, time out and sign out: answering a part does its step, a check that must be confirmed refuses a no, the antibiotic must be within 60 minutes before the time out, and the counts answer follows the surgical counts; the theatre report shows steps done without the questions.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

@@ -46,7 +46,7 @@
 {% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Planned") }}</th><th>{{ _("Theatre") }}</th><th>{{ _("Procedure") }}</th><th>{{ _("Team") }}</th><th>{{ _("Status") }}</th><th>{{ _("Actions") }}</th></tr>
   {% for c in rows %}<tr><td class="nw">{{ c.planned_start }}<br><span class="muted small">{{ _("%(n)s min", n=c.planned_minutes) }}</span></td>
     <td>{{ c.theatre }}</td>
-    <td>{{ c.procedure_name }}<br><span class="pill">{{ _(priorities[c.priority]) }}</span>{% if c.status != 'cancelled' %}<br><a class="small" href="{{ url_for('theatre.anaesthesia', cid=c.id) }}">{{ _("Anaesthetic record") }}</a> | <a class="small" href="{{ url_for('theatre.counts', cid=c.id) }}">{{ _("Surgical counts") }}</a> | <a class="small" href="{{ url_for('theatre.items', cid=c.id) }}">{{ _("Items used") }}</a>{% endif %}</td>
+    <td>{{ c.procedure_name }}<br><span class="pill">{{ _(priorities[c.priority]) }}</span>{% if c.status != 'cancelled' %}<br><a class="small" href="{{ url_for('theatre.anaesthesia', cid=c.id) }}">{{ _("Anaesthetic record") }}</a> | <a class="small" href="{{ url_for('theatre.counts', cid=c.id) }}">{{ _("Surgical counts") }}</a> | <a class="small" href="{{ url_for('theatre.items', cid=c.id) }}">{{ _("Items used") }}</a> | <a class="small" href="{{ url_for('theatre.checklist', cid=c.id) }}">{{ _("Checklist") }}</a>{% endif %}</td>
     <td class="small">{{ c.surgeon }}{% if c.anaesthetist %}<br>{{ c.anaesthetist }}{% endif %}</td>
     <td>{{ _(status_words[c.status]) }}{% if c.status == 'cancelled' %}<br><span class="muted small">{{ _(cancel_reasons[c.cancel_reason]) }}</span>{% endif %}</td>
     <td>{{ actions(c, back, theatres, step_words, cancel_reasons, next_step) }}</td></tr>{% endfor %}

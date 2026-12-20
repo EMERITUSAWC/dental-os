@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
-from .services import patients as P, permissions, surgerylist as SL, theatre as T, theatreitems as TI
+from .services import patients as P, permissions, surgerylist as SL, theatre as T, theatreitems as TI, whochecklist as WC
 from .services.timeutil import now_local
 
 bp = Blueprint("theatre", __name__)
@@ -87,14 +87,16 @@ def day():
 def report():
     today = now_local(g.clinic["timezone"]).strftime("%Y-%m-%d")
     start, end = request.args.get("start") or today, request.args.get("end") or today
-    data = counted = None
+    data = counted = checked = None
     try:
         data = T.report(get_db(), g.clinic, start, end)
         from .services import surgicalcounts as SC
         counted = SC.report(get_db(), g.clinic["id"], start, end)                  # 0.168
+        checked = WC.report(get_db(), g.clinic["id"], start, end)                  # 0.170
     except T.TheatreError as exc:
         flash(str(exc), "error")
-    return render_template("theatre_report.html", r=data, start=start, end=end, priorities=T.PRIORITIES, cancel_reasons=T.CANCEL_REASONS, counted=counted)
+    return render_template("theatre_report.html", r=data, start=start, end=end, priorities=T.PRIORITIES, cancel_reasons=T.CANCEL_REASONS, counted=counted,
+                           checked=checked, phases=WC.PHASES)
 
 
 @bp.get("/theatre/patient/<int:pid>")
@@ -424,3 +426,25 @@ def implants():
         except T.TheatreError as exc:
             flash(str(exc), "error")
     return render_template("theatre_implants.html", lot=lot, rows=rows)
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- WHO checklist (0.170)
+@bp.get("/theatre/case/<int:cid>/checklist")
+@clinical_required
+def checklist(cid):
+    case = _case(cid)
+    db = get_db()
+    return render_template("theatre_checklist.html", c=case, p=_patient(case["patient_id"]), done=WC.for_case(db, g.clinic["id"], cid),
+                           questions=WC.QUESTIONS, phases=WC.PHASES, answer_words=WC.ANSWERS, next_phase=T.next_step(case))
+
+
+@bp.post("/theatre/case/<int:cid>/checklist/<phase>")
+@clinical_required
+def checklist_answer(cid, phase):
+    if phase not in WC.QUESTIONS:
+        abort(404)
+    _case(cid)
+    f = request.form
+    answers = {key: f.get(key) for key, _w, _a in WC.QUESTIONS[phase]}
+    return _do(lambda: WC.answer(get_db(), g.clinic, g.user, cid, phase, answers, (f.get("antibiotic_at") or "").strip() or None,
+                                 (f.get("at") or "").strip() or None), "The checklist is answered and the step is done.", url_for("theatre.checklist", cid=cid))

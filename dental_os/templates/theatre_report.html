@@ -38,4 +38,8 @@
     <tr><td>{{ _("With a count that did not match") }}</td><td>{{ counted.wrong }}</td></tr>
     <tr><td>{{ _("Resolved by a radiograph") }}</td><td>{{ counted.xray }}</td></tr>
   </table></div></section>{% endif %}
+{% if checked %}<section class="card"><h2>{{ _("Checklist questions") }}</h2>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Step") }}</th><th>{{ _("Done") }}</th><th>{{ _("With the questions answered") }}</th></tr>
+    {% for phase, label in phases.items() %}<tr><td>{{ _(label) }}</td><td>{{ checked[phase].done }}</td><td>{{ checked[phase].answered }}</td></tr>{% endfor %}
+  </table></div></section>{% endif %}
 {% endblock %}
