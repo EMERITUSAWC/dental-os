@@ -13,8 +13,14 @@ A clinician records the screen (the score and the criteria; the band is worked o
 lactate and the antibiotics. The screen is closed as treated for sepsis or as not sepsis. The board shows each open screen with the minutes since
 it was made and what is overdue; the report gives, for a range of days, the screens by band, the share of high-risk screens with antibiotics
 within 1 hour and the median minutes, and the share of moderate and low-risk screens reviewed within 1 hour.
-The criteria are the clinician's judgement; this code does not read observations or decide that someone has sepsis. Audit entries say what happened
-and the band, never a note."""
+The criteria are the clinician's judgement; this code does not decide that someone has sepsis. Audit entries say what happened and the band,
+never a note.
+
+0.183: the NEWS2 can come from a set of nursing readings (0.90). The clinician picks a set taken on the same visit, not struck out, at or before
+the time of the screen. The score is the set's own; when a score is typed as well it must be the same. The set is kept with the screen
+(sepsis_screen_readings), and the screen shows when the set was taken and which single readings scored 3, which NICE lists among the high-risk
+criteria when the infection causes it. Whether it does is still the clinician's call: the box is not ticked for them. A set struck out later
+is shown as struck out; the screen keeps the score it was made with."""
 from statistics import median
 
 from . import audit, permissions, visits as V
@@ -23,6 +29,8 @@ from .timeutil import now_local, parse_date, parse_dt, to_str
 BANDS = {"high": "High risk", "moderate": "Moderate risk", "low": "Low risk", "very_low": "Very low risk"}
 OUTCOMES = {"treated": "Treated for sepsis", "not_sepsis": "Not sepsis"}
 STEPS = {"review": "Clinical review", "lactate": "Lactate taken", "antibiotics": "Antibiotics given"}
+PARTS = {"resp": "Breathing rate", "spo2": "Oxygen level", "oxygen": "Oxygen given", "systolic": "Top blood pressure", "pulse": "Pulse",
+         "consciousness": "Consciousness", "temperature": "Temperature"}                  # the NEWS2 parts, as nursing.news2 names them (0.183)
 HOUR, DEFER_HOURS, MIN_AGE = 60, 6, 16
 TIME_HELP = "Give the time as 2026-12-31 14:30."
 
@@ -74,8 +82,24 @@ def _age(dob, on):
     return on.year - born.year - ((on.month, on.day) < (born.month, born.day))
 
 
-def screen(db, clinic, user, visit_id, news2, other_high=False, other_moderate=False, concern=False, at=None, now=None):
-    """Record a screen for suspected sepsis on a visit that is going on. One open screen per visit."""
+def _observation(db, cid, observation_id, visit, when):
+    """The set of nursing readings a screen takes its score from (0.183)."""
+    row = db.execute("SELECT * FROM nursing_observations WHERE id = ? AND clinic_id = ?", (observation_id, cid)).fetchone() \
+        if _id(observation_id) else None
+    if not row:
+        raise SepsisError("That set of readings was not found.")
+    if row["visit_id"] != visit["id"]:
+        raise SepsisError("Pick a set of readings taken on this visit.")
+    if row["void_reason"]:
+        raise SepsisError("That set of readings is struck out.")
+    if parse_dt(row["taken_at"]) > when:
+        raise SepsisError("That set of readings was taken after the screen.")
+    return row
+
+
+def screen(db, clinic, user, visit_id, news2, other_high=False, other_moderate=False, concern=False, at=None, now=None, observation_id=None):
+    """Record a screen for suspected sepsis on a visit that is going on. One open screen per visit. The score can come from a set of nursing
+    readings (observation_id)."""
     cid, now = clinic["id"], _now(clinic, now)
     _clinical(user)
     visit = V.get(db, cid, visit_id) if _id(visit_id) else None
@@ -84,9 +108,14 @@ def screen(db, clinic, user, visit_id, news2, other_high=False, other_moderate=F
     person = db.execute("SELECT dob FROM patients WHERE id = ? AND clinic_id = ?", (visit["patient_id"], cid)).fetchone()
     if not person or not person["dob"]:
         raise SepsisError("Add the date of birth first: this screen is for people aged 16 or over.")
-    if not _id(news2) or not 0 <= news2 <= 20:
+    if (observation_id in (None, "") or news2 is not None) and (not _id(news2) or not 0 <= news2 <= 20):
         raise SepsisError("Give the NEWS2 score, from 0 to 20.")
     when = _time(at, now, visit["arrived_at"], "The screen cannot be before the visit began.")
+    obs = None if observation_id in (None, "") else _observation(db, cid, observation_id, visit, when)
+    if obs is not None:
+        if news2 is not None and news2 != obs["news_score"]:
+            raise SepsisError("The NEWS2 typed differs from the readings chosen. Leave the score blank to take it from the readings.")
+        news2 = obs["news_score"]
     if _age(person["dob"], when.date()) < MIN_AGE:
         raise SepsisError("This screen is for people aged 16 or over.")
     if db.execute("SELECT 1 FROM sepsis_screens WHERE clinic_id = ? AND visit_id = ? AND closed_at IS NULL", (cid, visit["id"])).fetchone():
@@ -95,8 +124,31 @@ def screen(db, clinic, user, visit_id, news2, other_high=False, other_moderate=F
     b = band(news2, *flags)
     sid = db.execute("""INSERT INTO sepsis_screens(clinic_id, patient_id, visit_id, news2, other_high, other_moderate, concern, band, screened_at, screened_by)
                         VALUES (?,?,?,?,?,?,?,?,?,?)""", (cid, visit["patient_id"], visit["id"], news2, *flags, b, to_str(when), user["id"])).lastrowid
+    if obs is not None:
+        db.execute("INSERT INTO sepsis_screen_readings(clinic_id, screen_id, observation_id) VALUES (?,?,?)", (cid, sid, obs["id"]))
     audit.log(db, cid, user["id"], "sepsis.screen", "visit", visit["id"], b)
     return sid
+
+
+def readings_for_visit(db, cid, visit_id, limit=10):
+    """Sets of nursing readings on a visit that are not struck out, newest first: the ones a screen can take its score from."""
+    return db.execute("""SELECT * FROM nursing_observations WHERE clinic_id = ? AND visit_id = ? AND void_reason = ''
+                         ORDER BY taken_at DESC, id DESC LIMIT ?""", (cid, visit_id, limit)).fetchall()
+
+
+def reading(db, cid, screen_id):
+    """The set of readings a screen took its score from, with the single readings that scored 3, or None when the score was typed."""
+    from . import nursing as N
+    row = db.execute("""SELECT o.* FROM sepsis_screen_readings r JOIN nursing_observations o ON o.id = r.observation_id
+                        WHERE r.clinic_id = ? AND r.screen_id = ?""", (cid, screen_id)).fetchone()
+    if not row:
+        return None
+    _total, _level, parts = N.news2(row["resp_rate"], row["spo2"], bool(row["on_oxygen"]), row["systolic"], row["pulse"], row["consciousness"],
+                                    row["temp_tenths"], row["spo2_scale"])
+    out = dict(row)
+    out["threes"] = [k for k, v in parts.items() if v == 3]
+    out["voided"] = bool(row["void_reason"])
+    return out
 
 
 def _get(db, cid, screen_id):

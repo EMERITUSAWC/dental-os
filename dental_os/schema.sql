@@ -5391,3 +5391,11 @@ CREATE TABLE IF NOT EXISTS theatre_bumps (
 );
 CREATE INDEX IF NOT EXISTS idx_theatre_bumps_case ON theatre_bumps(clinic_id, case_id);
 CREATE INDEX IF NOT EXISTS idx_theatre_bumps_day ON theatre_bumps(clinic_id, done_at);
+
+-- 0.183: the set of nursing readings a sepsis screen took its NEWS2 from. One per screen; it follows the screen (privacy.CHILD).
+CREATE TABLE IF NOT EXISTS sepsis_screen_readings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  screen_id INTEGER NOT NULL UNIQUE REFERENCES sepsis_screens(id),
+  observation_id INTEGER NOT NULL REFERENCES nursing_observations(id)
+);

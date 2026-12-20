@@ -10,6 +10,7 @@ from .services.timeutil import now_local
 bp = Blueprint("sepsis", __name__)
 
 
+
 def _do(work, done, back):
     db = get_db()
     try:
@@ -67,8 +68,9 @@ def patient(pid):
     visit = db.execute("SELECT id, visit_type, arrived_at FROM visits WHERE clinic_id = ? AND patient_id = ? AND status = 'in' ORDER BY id DESC LIMIT 1",
                        (g.clinic["id"], pid)).fetchone()
     now = now_local(g.clinic["timezone"])
-    screens = [dict(r, overdue=S.overdue(r, now)) for r in S.for_patient(db, g.clinic["id"], pid)]
-    return render_template("sepsis_patient.html", p=p, visit=visit, screens=screens, **_words())
+    screens = [dict(r, overdue=S.overdue(r, now), reading=S.reading(db, g.clinic["id"], r["id"])) for r in S.for_patient(db, g.clinic["id"], pid)]
+    readings = S.readings_for_visit(db, g.clinic["id"], visit["id"]) if visit else []                     # 0.183
+    return render_template("sepsis_patient.html", p=p, visit=visit, screens=screens, readings=readings, parts=S.PARTS, **_words())
 
 
 @bp.post("/sepsis/patient/<int:pid>/screen")
@@ -77,7 +79,8 @@ def screen(pid):
     _patient(pid)
     f = request.form
     return _do(lambda: S.screen(get_db(), g.clinic, g.user, _whole(f.get("visit_id")), _whole(f.get("news2")), f.get("other_high") == "1",
-                                f.get("other_moderate") == "1", f.get("concern") == "1", f.get("at")),
+                                f.get("other_moderate") == "1", f.get("concern") == "1", f.get("at"),
+                                observation_id=(_whole(f.get("observation_id")) or -1) if (f.get("observation_id") or "").strip() else None),
                "The sepsis screen is recorded.", url_for("sepsis.patient", pid=pid))
 
 
