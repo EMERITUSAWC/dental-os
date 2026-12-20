@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
-from .services import patients as P, permissions, surgerylist as SL, theatre as T, theatreitems as TI, whochecklist as WC
+from .services import patients as P, permissions, surgerylist as SL, prefcards as PC, theatre as T, theatreitems as TI, whochecklist as WC
 from .services.timeutil import now_local
 
 bp = Blueprint("theatre", __name__)
@@ -382,8 +382,23 @@ def items(cid):
     db = get_db()
     prices = TI.price_list(db, g.clinic["id"], active_only=True)
     lots = {p["item_id"]: ST.usable(db, g.clinic, p["item_id"]) for p in prices if p["kind"] == "implant"}
+    card = PC.card_for_case(db, g.clinic["id"], case)
     return render_template("theatre_items.html", c=case, p=_patient(case["patient_id"]), rows=TI.for_case(db, g.clinic["id"], cid), prices=prices,
-                           lots=lots, kinds=TI.KINDS)
+                           lots=lots, kinds=TI.KINDS, card=card, card_hows=PC.HOW, card_items=PC.items(db, g.clinic["id"], card["id"]) if card else [])
+
+
+@bp.post("/theatre/case/<int:cid>/items/card")
+@clinical_required
+def item_card(cid):
+    _case(cid)
+    f = request.form
+    picks = {}
+    for name in f:
+        if name.startswith("qty_") and name[4:].isascii() and name[4:].isdigit() and len(name) < 14:
+            n = _whole(f.get(name), 0)
+            picks[int(name[4:])] = n
+    return _do(lambda: PC.use_card(get_db(), g.clinic, g.user, cid, _whole(f.get("card_id")), picks), "The items from the card are recorded.",
+               url_for("theatre.items", cid=cid))
 
 
 @bp.post("/theatre/case/<int:cid>/items")
@@ -448,3 +463,39 @@ def checklist_answer(cid, phase):
     answers = {key: f.get(key) for key, _w, _a in WC.QUESTIONS[phase]}
     return _do(lambda: WC.answer(get_db(), g.clinic, g.user, cid, phase, answers, (f.get("antibiotic_at") or "").strip() or None,
                                  (f.get("at") or "").strip() or None), "The checklist is answered and the step is done.", url_for("theatre.checklist", cid=cid))
+
+
+# --------------------------------------------------------------------------------------------------------------------- preference cards (0.171)
+@bp.route("/theatre/cards", methods=["GET", "POST"])
+@clinical_required
+def cards():
+    db = get_db()
+    if request.method == "POST":
+        f = request.form
+        return _do(lambda: PC.save_card(db, g.clinic, g.user, f.get("procedure_name"), _whole(f.get("surgeon_id"))), "The card is saved.",
+                   url_for("theatre.cards"))
+    return render_template("theatre_cards.html", rows=PC.cards(db, g.clinic["id"]), providers=_providers(), can_sign=permissions.can_sign(g.user))
+
+
+@bp.route("/theatre/cards/<int:card_id>", methods=["GET", "POST"])
+@clinical_required
+def card(card_id):
+    db = get_db()
+    row = PC.get(db, g.clinic["id"], card_id)
+    if not row:
+        abort(404)
+    if request.method == "POST":
+        f = request.form
+        return _do(lambda: PC.save_card(db, g.clinic, g.user, f.get("procedure_name"), _whole(f.get("surgeon_id")), card_id=card_id,
+                                        active=f.get("active") == "1"), "The card is saved.", url_for("theatre.card", card_id=card_id))
+    prices = [x for x in TI.price_list(db, g.clinic["id"], active_only=True) if x["kind"] == "consumable"]
+    return render_template("theatre_card.html", card=row, rows=PC.items(db, g.clinic["id"], card_id), usage=PC.usage(db, g.clinic["id"], row),
+                           prices=prices, providers=_providers(), hows=PC.HOW, can_sign=permissions.can_sign(g.user))
+
+
+@bp.post("/theatre/cards/<int:card_id>/items")
+@clinical_required
+def card_item(card_id):
+    f = request.form
+    return _do(lambda: PC.set_item(get_db(), g.clinic, g.user, card_id, _whole(f.get("item_id")), _whole(f.get("qty"), -1), f.get("open_how")),
+               "The card is saved.", url_for("theatre.card", card_id=card_id))

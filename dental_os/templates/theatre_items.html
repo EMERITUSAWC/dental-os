@@ -2,7 +2,7 @@
 {% block title %}{{ _("Implants and consumables") }}{% endblock %}
 {% block body %}
 <h1><a href="{{ url_for('theatre.patient', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("implants and consumables") }}</h1>
-<p class="small">{{ c.procedure_name }} | <a href="{{ url_for('theatre.counts', cid=c.id) }}">{{ _("Surgical counts") }}</a> | <a href="{{ url_for('theatre.implants') }}">{{ _("Find implants by lot") }}</a>{% if user.role == 'manager' %} | <a href="{{ url_for('theatre.item_prices') }}">{{ _("Theatre price list") }}</a>{% endif %}</p>
+<p class="small">{{ c.procedure_name }} | <a href="{{ url_for('theatre.counts', cid=c.id) }}">{{ _("Surgical counts") }}</a> | <a href="{{ url_for('theatre.implants') }}">{{ _("Find implants by lot") }}</a> | <a href="{{ url_for('theatre.cards') }}">{{ _("Preference cards") }}</a>{% if user.role == 'manager' %} | <a href="{{ url_for('theatre.item_prices') }}">{{ _("Theatre price list") }}</a>{% endif %}</p>
 <section class="card">
 {% if rows %}<div class="tbl-wrap"><table>
   <tr><th>{{ _("Item") }}</th><th>{{ _("Quantity") }}</th><th>{{ _("Lot") }}</th><th>{{ _("Amount") }}</th><th>{{ _("By") }}</th><th></th></tr>
@@ -14,6 +14,17 @@
 </table></div>{% else %}<p class="muted">{{ _("Nothing is recorded for this case yet.") }}</p>{% endif %}
 </section>
 {% if c.status in ('in_theatre', 'operating', 'finished') %}
+{% if card and card_items %}<section class="card"><h2>{{ _("From the preference card") }}</h2>
+  <p class="muted small"><a href="{{ url_for('theatre.card', card_id=card.id) }}">{{ card.procedure_name }}</a>. {{ _("Change the quantities to what was used. Items held start at 0.") }}</p>
+  <form method="post" action="{{ url_for('theatre.item_card', cid=c.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="card_id" value="{{ card.id }}">
+    <div class="tbl-wrap"><table>
+      <tr><th>{{ _("Item") }}</th><th>{{ _("How") }}</th><th>{{ _("Quantity used") }}</th></tr>
+      {% for x in card_items %}<tr><td><label for="qty_{{ x.item_id }}">{{ x.name }}</label></td><td>{{ _(card_hows[x.open_how]) }}</td>
+        <td><input id="qty_{{ x.item_id }}" name="qty_{{ x.item_id }}" inputmode="numeric" maxlength="3" value="{{ x.qty if x.open_how == 'open' else 0 }}"> {{ x.unit }}</td></tr>{% endfor %}
+    </table></div>
+    <p class="row"><button class="primary" type="submit">{{ _("Record these items") }}</button></p>
+  </form>
+</section>{% endif %}
 <section class="card"><h2>{{ _("Record an item") }}</h2>
 {% if prices %}
   <form method="post" action="{{ url_for('theatre.item_use', cid=c.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">

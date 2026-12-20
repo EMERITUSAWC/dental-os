@@ -5196,3 +5196,29 @@ CREATE TABLE IF NOT EXISTS theatre_checklist_answers (
   answer TEXT NOT NULL CHECK (answer IN ('yes','no','na')),
   UNIQUE (checklist_id, question)
 );
+
+-- 0.171: surgeon preference cards. The consumables usually opened for an operation, for one surgeon or (surgeon left empty) for any surgeon,
+-- each opened for every case or held. One card per operation and surgeon, and one for any surgeon. No patient data.
+CREATE TABLE IF NOT EXISTS theatre_pref_cards (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  procedure_name TEXT NOT NULL CHECK (length(procedure_name) BETWEEN 2 AND 120),
+  procedure_key TEXT NOT NULL CHECK (procedure_key != ''),
+  surgeon_provider_id INTEGER REFERENCES providers(id),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, procedure_key, surgeon_provider_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_any_surgeon_pref_card ON theatre_pref_cards(clinic_id, procedure_key) WHERE surgeon_provider_id IS NULL;
+
+CREATE TABLE IF NOT EXISTS theatre_pref_items (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  card_id INTEGER NOT NULL REFERENCES theatre_pref_cards(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  qty INTEGER NOT NULL CHECK (qty BETWEEN 1 AND 999),
+  open_how TEXT NOT NULL CHECK (open_how IN ('open','hold')),
+  UNIQUE (card_id, item_id)
+);

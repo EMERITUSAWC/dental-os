@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Preference cards") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Preference cards") }}</h1>
+<p class="muted small">{{ _("The consumables usually opened for an operation, for one surgeon or for any surgeon. In theatre the card fills the quantities, and the items are recorded in one go.") }} | <a href="{{ url_for('theatre.day') }}">{{ _("Theatre list") }}</a></p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Operation") }}</th><th>{{ _("Surgeon") }}</th><th>{{ _("Items") }}</th><th>{{ _("State") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('theatre.card', card_id=r.id) }}">{{ r.procedure_name }}</a></td><td>{{ r.surgeon_name or _("Any surgeon") }}</td><td>{{ r.n_items }}</td>
+    <td>{% if r.active %}{{ _("In use") }}{% else %}<span class="pill">{{ _("Stopped") }}</span>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No preference cards yet.") }}</p>{% endif %}
+</section>
+{% if can_sign %}<section class="card"><h2>{{ _("New card") }}</h2>
+  <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">
+      <div><label for="procedure_name">{{ _("Operation, as it is booked") }}</label><input id="procedure_name" name="procedure_name" maxlength="120" required></div>
+      <div><label for="surgeon_id">{{ _("Surgeon") }}</label><select id="surgeon_id" name="surgeon_id"><option value="">{{ _("Any surgeon") }}</option>{% for d in providers %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
+    </div>
+    <p class="row"><button class="primary" type="submit">{{ _("Save the card") }}</button></p>
+  </form>
+</section>{% endif %}
+{% endblock %}
