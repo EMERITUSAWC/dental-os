@@ -36,4 +36,6 @@ Theatre had the WHO checklist steps (sign in, time out, sign out) but nothing to
 
 ## Tests
 
-`tests.test_v168` (8 tests).
+`tests.test_v168` (8 tests). Run on SQLite with the nearby modules (`test_v09`, `test_v87`, `test_v150`, `test_v114`): 286 tests OK.
+
+65 deliberate breaks of the new code were tried. The first round caught 59; tests were added for resolving a count that matched, resolving after the sign out, the report's days, a case with only correct counts and a resolution without a radiograph, and on the second round 64 of 65 are caught. The one left looks for any count instead of a baseline when working out what is expected, which changes nothing: items added and closing counts are refused until a baseline exists.
