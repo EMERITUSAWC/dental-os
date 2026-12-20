@@ -1,4 +1,4 @@
-# Dental OS, version 0.177
+# Dental OS, version 0.187
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.177: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.187: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -236,6 +236,8 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
   in force on the day of service. A payer's list can be imported with a start day too.
 - 0.135: charge what is clear: one button on the Not yet charged page charges every finished visit and theatre case where the clinic's diagnosis
   rules point to exactly one tariff group, and every bed stay whose ward has a rate. The rest is listed with the reason. Check first, then charge.
+- 0.136: the tariff list download for a day: the CSV on the tariff page now carries the price in force on a chosen day (today if none), with a
+  payer's dated price when a payer is chosen, so a list taken out and brought back in no longer undoes a price change.
 - 0.137: the emergency board shows each adult's latest NEWS2 score, marks people with no readings, and prompts a triage check for a high score at level 3 to 5.
 - 0.138: emergency stays over four hours are marked on the board. At the merge the reason and its count were folded into 0.130.
 - 0.139: malaria prevention in pregnancy (IPTp-SP): doses from 13 weeks at least a month apart, none on co-trimoxazole, a due mark, and summary figures.
@@ -277,6 +279,16 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.175: surgical counts for a theatre case: swabs, sharps and instruments counted by two people at the baseline, when items are added and at closing; a closing count must match or be resolved (item found, or a clear radiograph) before the sign out check, once a baseline is recorded; a report of cases signed out with no count (WHO Surgical Safety Checklist).
 - 0.176: implants and consumables used in theatre: a theatre price list; items recorded in a case come out of stock and go on the account; an implant is one unit from the lot picked, with its lot, serial, device identifier and site; take back by a manager; find everyone given an implant from a lot.
 - 0.177: the WHO Surgical Safety Checklist questions at sign in, time out and sign out: answering a part does its step, a check that must be confirmed refuses a no, the antibiotic must be within 60 minutes before the time out, and the counts answer follows the surgical counts; the theatre report shows steps done without the questions.
+- 0.178: surgeon preference cards: the consumables usually opened for an operation, for one surgeon or any surgeon, filled into a case's items in one go.
+- 0.179: theatre sessions: a theatre's planned sessions, the cases in each, and how much of each session was used, in the theatre report.
+- 0.180: the theatre team for a case: each person by role, with the times they joined and left, and the team in the theatre report.
+- 0.181: the recovery room: arrival in recovery, Aldrete scores as often as needed, a latest score of 8 or more before going to a ward, the day unit or home, and a recovery board.
+- 0.182: how urgent an operation is: the four NCEPOD categories, a clinic target time for the first three, a list of urgent cases and a report.
+- 0.183: making room for an urgent operation: a less urgent case moves to a new start and the Immediate or Urgent case takes its slot, with every move kept and marked.
+- 0.184: a sepsis screen from the nursing readings: the screen takes the latest set of readings from the visit and checks the typed score.
+- 0.185: planning when an inpatient goes home: an expected day of discharge with a reason for each change, a ready-to-leave mark, an expected discharges board and a report.
+- 0.186: readings for children under 16, against limits the clinic sets per age band, with flags, a response and a board.
+- 0.187: ward staffing: shifts by role, each ward's own targets for registered nurses and midwives, a staffing board with flags, and staffed hours by role.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 
