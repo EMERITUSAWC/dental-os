@@ -1,4 +1,4 @@
-# Dental OS, version 0.147
+# Dental OS, version 0.148
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.147: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.148: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -242,6 +242,7 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.145: kangaroo mother care for babies born before 37 weeks or under 2.5 kg: spells of skin-to-skin care, the minutes to the first and the hours in the last day, with a board and a report.
 - 0.146: treatment for child wasting: cases for children of 6 to 59 months from arm measurement, z-score and oedema, visits with therapeutic food, recovery only after two good visits in a row, with a board and a report.
 - 0.147: sickle cell register: haemoglobin tests confirmed when two agree, follow-up reviews, and what is due for HbSS (penicillin to 5, yearly TCD from 2 to 16, hydroxyurea from 9 months), with a register board and a report.
+- 0.148: HIV care and treatment register: diagnosis, start of ART, regimen, viral loads and counselling, with what is due from WHO (viral load at 6 and 12 months then yearly, repeat and counselling after a high result, treatment failure flagged), a board and a report.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

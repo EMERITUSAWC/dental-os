@@ -4514,3 +4514,56 @@ CREATE TABLE IF NOT EXISTS sickle_reviews (
 );
 CREATE INDEX IF NOT EXISTS idx_sickle_reviews_patient ON sickle_reviews(clinic_id, patient_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sickle_reviews_day ON sickle_reviews(clinic_id, patient_id, seen_on) WHERE void_reason = '';
+
+-- 0.148: HIV care and treatment register. One case going on per person: diagnosis, start of ART, regimen, viral loads (copies a millilitre,
+-- 0 = not detected), adherence counselling and how care ended. Viral load schedule and the 1,000 copies line from WHO/HIV/2017.22.
+CREATE TABLE IF NOT EXISTS hiv_cases (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  diagnosed_on TEXT NOT NULL,
+  art_started_on TEXT,
+  regimen TEXT NOT NULL DEFAULT '' CHECK (length(regimen) <= 60),
+  outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','transferred_out','lost','died','stopped')),
+  closed_on TEXT,
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (art_started_on IS NULL OR art_started_on >= diagnosed_on),
+  CHECK ((outcome = '') = (closed_on IS NULL)),
+  CHECK (closed_on IS NULL OR closed_on >= diagnosed_on),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_hiv_cases_patient ON hiv_cases(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_hiv_cases_open ON hiv_cases(clinic_id, patient_id) WHERE outcome = '' AND void_reason = '';
+
+CREATE TABLE IF NOT EXISTS hiv_viral_loads (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES hiv_cases(id),
+  sampled_on TEXT NOT NULL,
+  copies INTEGER NOT NULL CHECK (copies BETWEEN 0 AND 10000000),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_hiv_viral_loads_case ON hiv_viral_loads(clinic_id, case_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_hiv_viral_loads_day ON hiv_viral_loads(clinic_id, case_id, sampled_on) WHERE void_reason = '';
+
+CREATE TABLE IF NOT EXISTS hiv_counselling (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES hiv_cases(id),
+  held_on TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_hiv_counselling_case ON hiv_counselling(clinic_id, case_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_hiv_counselling_day ON hiv_counselling(clinic_id, case_id, held_on) WHERE void_reason = '';

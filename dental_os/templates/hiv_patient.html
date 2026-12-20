@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("HIV care") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("HIV care") }}</h1>
+{{ tabs(p, 'hiv') }}
+<p class="muted small">{{ _("ART for everyone diagnosed. Viral load at 6 and 12 months after the start of ART, then every 12 months. Over 1,000 copies/ml: adherence counselling and a repeat test after 3 to 6 months; two such results in a row mean treatment failure (WHO, 2017). Follow your national guideline where it differs.") }}
+  <a href="{{ url_for('hiv.board') }}">{{ _("HIV care register") }}</a></p>
+{% set o = h.open %}
+{% if o %}<section class="card"><h2>{{ _("Diagnosed %(d)s", d=o.diagnosed_on) }}{% if o.art_started_on %}, {{ _("on ART since %(d)s", d=o.art_started_on) }}{% endif %}</h2>
+  {% if o.regimen %}<p>{{ _("Regimen") }}: {{ o.regimen }}</p>{% endif %}
+  {% if o.due %}<ul>{% for d in o.due %}<li><span class="pill {{ 'bad' if d == 'review_switch' or o.overdue else 'warn' }}">{{ _(hiv_dues[d]) }}</span></li>{% endfor %}</ul>{% endif %}
+  {% if o.next_vl %}<p class="small">{{ _("Next viral load from %(d)s.", d=o.next_vl.isoformat()) }}</p>{% endif %}
+  {% if not o.art_started_on %}<form method="post" action="{{ url_for('hiv.art', case_id=o.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="ha-d">{{ _("ART started on") }}</label><input id="ha-d" type="date" name="started_on" value="{{ today }}" max="{{ today }}">
+    <label for="ha-r">{{ _("Regimen") }}</label><input id="ha-r" name="regimen" maxlength="60">
+    <button type="submit">{{ _("Record the start of ART") }}</button></form>
+  {% else %}<form method="post" action="{{ url_for('hiv.viral_load', case_id=o.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="hv-d">{{ _("Sample date") }}</label><input id="hv-d" type="date" name="sampled_on" value="{{ today }}" max="{{ today }}">
+    <label for="hv-c">{{ _("Copies/ml (0 if not detected)") }}</label><input id="hv-c" name="copies" inputmode="numeric" size="9">
+    <button type="submit">{{ _("Record the viral load") }}</button></form>
+  <form method="post" action="{{ url_for('hiv.regimen', case_id=o.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="hr-r">{{ _("Regimen") }}</label><input id="hr-r" name="regimen" value="{{ o.regimen }}" maxlength="60"><button type="submit">{{ _("Save the regimen") }}</button></form>{% endif %}
+  <form method="post" action="{{ url_for('hiv.counselling', case_id=o.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="hc-d">{{ _("Counselling on") }}</label><input id="hc-d" type="date" name="held_on" value="{{ today }}" max="{{ today }}">
+    <label for="hc-n">{{ _("Note") }}</label><input id="hc-n" name="note" maxlength="300">
+    <button type="submit">{{ _("Record the counselling") }}</button></form>
+  <form method="post" action="{{ url_for('hiv.close', case_id=o.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="hx-o">{{ _("Outcome") }}</label><select id="hx-o" name="outcome">{% for k, l in hiv_outcomes.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+    <label for="hx-d">{{ _("Date") }}</label><input id="hx-d" type="date" name="closed_on" value="{{ today }}" max="{{ today }}">
+    <button type="submit">{{ _("Close the case") }}</button></form></section>
+{% else %}<section class="card"><h2>{{ _("Add to the HIV register") }}</h2>
+  <form method="post" action="{{ url_for('hiv.open_case', pid=p.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="ho-d">{{ _("Diagnosed on") }}</label><input id="ho-d" type="date" name="diagnosed_on" value="{{ today }}" max="{{ today }}">
+    <label for="ho-a">{{ _("ART started on") }}</label><input id="ho-a" type="date" name="art_started_on" max="{{ today }}">
+    <label for="ho-r">{{ _("Regimen") }}</label><input id="ho-r" name="regimen" maxlength="60">
+    <button type="submit">{{ _("Add to the register") }}</button></form></section>{% endif %}
+{% for c in h.cases %}<section class="card {{ 'muted' if c.void_reason }}"><h2>{{ _("Diagnosed %(d)s", d=c.diagnosed_on) }}{% if c.outcome %}: {{ _(hiv_outcomes[c.outcome]) }} {{ c.closed_on }}{% endif %}{% if c.void_reason %} ({{ _("Struck out") }}){% endif %}</h2>
+  {% if c.loads %}<div class="tbl-wrap"><table><tr><th>{{ _("Sample date") }}</th><th>{{ _("Copies/ml") }}</th><th></th></tr>
+    {% for v in c.loads %}<tr class="{{ 'muted' if v.void_reason }}"><td class="nw">{{ v.sampled_on }}</td><td>{{ _("Not detected") if v.copies == 0 else v.copies }}</td>
+      <td>{% if v.void_reason %}{{ _("Struck out") }}{% else %}<span class="pill {{ 'ok' if v.state == 'suppressed' else 'bad' }}">{{ _(hiv_states[v.state]) }}</span>
+        <form method="post" action="{{ url_for('hiv.viral_load_strike', vid=v.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="reason" value="wrong_value"><button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
+  {% if c.sessions %}<div class="tbl-wrap"><table><tr><th>{{ _("Counselling on") }}</th><th>{{ _("Note") }}</th><th></th></tr>
+    {% for s in c.sessions %}<tr class="{{ 'muted' if s.void_reason }}"><td class="nw">{{ s.held_on }}</td><td>{{ s.note }}</td>
+      <td>{% if s.void_reason %}{{ _("Struck out") }}{% else %}<form method="post" action="{{ url_for('hiv.counselling_strike', sid=s.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="reason" value="wrong_value"><button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
+  {% if not c.void_reason %}<form method="post" action="{{ url_for('hiv.strike', case_id=c.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="hs-{{ c.id }}">{{ _("Why") }}</label><select id="hs-{{ c.id }}" name="reason">{% for k, l in strike_reasons.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Strike out the case") }}</button></form>{% endif %}</section>{% endfor %}
+{% endblock %}
