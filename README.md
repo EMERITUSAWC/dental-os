@@ -236,6 +236,8 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
   in force on the day of service. A payer's list can be imported with a start day too.
 - 0.135: charge what is clear: one button on the Not yet charged page charges every finished visit and theatre case where the clinic's diagnosis
   rules point to exactly one tariff group, and every bed stay whose ward has a rate. The rest is listed with the reason. Check first, then charge.
+- 0.136: the tariff list download for a day: the CSV on the tariff page now carries the price in force on a chosen day (today if none), with a
+  payer's dated price when a payer is chosen, so a list taken out and brought back in no longer undoes a price change.
 - 0.137: the emergency board shows each adult's latest NEWS2 score, marks people with no readings, and prompts a triage check for a high score at level 3 to 5.
 - 0.138: emergency stays over four hours are marked on the board. At the merge the reason and its count were folded into 0.130.
 - 0.139: malaria prevention in pregnancy (IPTp-SP): doses from 13 weeks at least a month apart, none on co-trimoxazole, a due mark, and summary figures.
