@@ -747,3 +747,95 @@ def kmc_strike(session_id):
     from .services import kmc as KMC
     back = _kmc_back(session_id)
     return _do(lambda: KMC.strike(get_db(), g.clinic, g.user, session_id, request.form.get("reason")), "The spell of care is struck out.", back)
+
+
+# ------------------------------------------------------------------------------------------------------------------- 0.146 treatment for wasting
+def _ws_words():
+    from .services import wasting as WS
+    return {"ws_oedema": WS.OEDEMA, "ws_categories": WS.CATEGORIES, "ws_care": WS.CARE, "ws_outcomes": WS.OUTCOMES, "strike_reasons": M.STRIKE_REASONS}
+
+
+def _ws_measures(f):
+    return (_whole(f.get("muac_mm"), -1), (f.get("whz") or "").strip() or None, f.get("oedema") or "", _whole(f.get("weight_g"), -1),
+            _whole(f.get("rutf"), 0))
+
+
+@bp.get("/child-welfare/wasting")
+@clinical_required
+def wasting_board():
+    from .services import wasting as WS
+    from .services.timeutil import now_local
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(month=1, day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = WS.report(get_db(), g.clinic, start, end)
+    except M.MaternityError as exc:
+        flash(str(exc), "error")
+    return render_template("wasting_board.html", rows=WS.board(get_db(), g.clinic), r=data, start=start, end=end, **_ws_words())
+
+
+@bp.get("/child-welfare/wasting/patient/<int:pid>")
+@clinical_required
+def wasting_patient(pid):
+    from .services import wasting as WS
+    p = _patient(pid)
+    from .services.timeutil import now_local
+    return render_template("wasting_patient.html", p=p, w=WS.for_patient(get_db(), g.clinic, pid), today=now_local(g.clinic["timezone"]).date().isoformat(),
+                           **_ws_words())
+
+
+@bp.post("/child-welfare/wasting/patient/<int:pid>")
+@clinical_required
+def wasting_open(pid):
+    from .services import wasting as WS
+    _patient(pid)
+    f = request.form
+    muac, whz, oedema, weight, rutf = _ws_measures(f)
+    return _do(lambda: WS.open_case(get_db(), g.clinic, g.user, pid, muac, whz, oedema, weight, f.get("care") or "", rutf, (f.get("seen_on") or "").strip() or None),
+               "The case is opened.", url_for("maternity.wasting_patient", pid=pid))
+
+
+def _ws_back(table, row_id):
+    sql = ("SELECT c.patient_id FROM wasting_visits v JOIN wasting_cases c ON c.id = v.case_id AND c.clinic_id = v.clinic_id WHERE v.id = ? AND v.clinic_id = ?"
+           if table == "visit" else "SELECT patient_id FROM wasting_cases WHERE id = ? AND clinic_id = ?")
+    row = get_db().execute(sql, (row_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return url_for("maternity.wasting_patient", pid=row["patient_id"])
+
+
+@bp.post("/child-welfare/wasting/case/<int:case_id>/visit")
+@clinical_required
+def wasting_visit(case_id):
+    from .services import wasting as WS
+    back = _ws_back("case", case_id)
+    f = request.form
+    muac, whz, oedema, weight, rutf = _ws_measures(f)
+    return _do(lambda: WS.add_visit(get_db(), g.clinic, g.user, case_id, muac, whz, oedema, weight, rutf, (f.get("seen_on") or "").strip() or None),
+               "The visit is recorded.", back)
+
+
+@bp.post("/child-welfare/wasting/case/<int:case_id>/close")
+@clinical_required
+def wasting_close(case_id):
+    from .services import wasting as WS
+    back = _ws_back("case", case_id)
+    f = request.form
+    return _do(lambda: WS.close(get_db(), g.clinic, g.user, case_id, f.get("outcome") or "", (f.get("closed_on") or "").strip() or None), "The case is closed.", back)
+
+
+@bp.post("/child-welfare/wasting/case/<int:case_id>/strike")
+@clinical_required
+def wasting_strike(case_id):
+    from .services import wasting as WS
+    back = _ws_back("case", case_id)
+    return _do(lambda: WS.strike_case(get_db(), g.clinic, g.user, case_id, request.form.get("reason")), "The case is struck out.", back)
+
+
+@bp.post("/child-welfare/wasting/visit/<int:visit_id>/strike")
+@clinical_required
+def wasting_visit_strike(visit_id):
+    from .services import wasting as WS
+    back = _ws_back("visit", visit_id)
+    return _do(lambda: WS.strike_visit(get_db(), g.clinic, g.user, visit_id, request.form.get("reason")), "The visit is struck out.", back)

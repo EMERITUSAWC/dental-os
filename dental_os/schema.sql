@@ -4435,3 +4435,45 @@ CREATE TABLE IF NOT EXISTS kmc_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_kmc_sessions_birth ON kmc_sessions(clinic_id, birth_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_kmc_sessions_open ON kmc_sessions(clinic_id, birth_id) WHERE ended_at IS NULL AND void_reason = '';
+
+-- 0.146: children with wasting or nutritional oedema (6 to 59 months). A case is opened from a measurement that shows wasting, followed at visits,
+-- and closed with an outcome; recovery needs two visits in a row with the arm circumference at 125 mm or more, no oedema, and any weight-for-height
+-- z-score at -2 or more (WHO guideline on the prevention and management of wasting and nutritional oedema, 2023).
+CREATE TABLE IF NOT EXISTS wasting_cases (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  opened_on TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('severe','moderate')),
+  care TEXT NOT NULL CHECK (care IN ('outpatient','inpatient')),
+  outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','recovered','defaulted','referred','died','not_responding')),
+  closed_on TEXT,
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((outcome = '') = (closed_on IS NULL)),
+  CHECK (closed_on IS NULL OR closed_on >= opened_on),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_wasting_cases_patient ON wasting_cases(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_wasting_cases_open ON wasting_cases(clinic_id, patient_id) WHERE outcome = '' AND void_reason = '';
+
+CREATE TABLE IF NOT EXISTS wasting_visits (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES wasting_cases(id),
+  seen_on TEXT NOT NULL,
+  muac_mm INTEGER NOT NULL CHECK (muac_mm BETWEEN 50 AND 250),
+  whz REAL CHECK (whz IS NULL OR whz BETWEEN -6 AND 6),
+  oedema TEXT NOT NULL CHECK (oedema IN ('none','+','++','+++')),
+  weight_g INTEGER NOT NULL CHECK (weight_g BETWEEN 1000 AND 40000),
+  rutf_sachets INTEGER NOT NULL DEFAULT 0 CHECK (rutf_sachets BETWEEN 0 AND 400),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_wasting_visits_case ON wasting_visits(clinic_id, case_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_wasting_visits_day ON wasting_visits(clinic_id, case_id, seen_on) WHERE void_reason = '';
