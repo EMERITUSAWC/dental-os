@@ -1,4 +1,4 @@
-"""French for version 0.142: the WHO Labour Care Guide."""
+"""French for version 0.143: the WHO Labour Care Guide."""
 
 STAFF93 = {
     'Active first stage from %(t)s.': 'Phase active du premier stade depuis %(t)s.',

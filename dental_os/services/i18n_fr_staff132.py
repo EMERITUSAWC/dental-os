@@ -1,4 +1,4 @@
-"""French for version 0.136: readings at emergency triage."""
+"""French for version 0.137: readings at emergency triage."""
 
 STAFF132 = {
     'Arrivals with at least one set of readings': 'Arrivées avec au moins une série de constantes',

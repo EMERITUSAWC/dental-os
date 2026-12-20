@@ -71,7 +71,7 @@ def save_rule(db, clinic, user_id, days_before, skip_confirmed, active):
 # ----------------------------------------------------------------------------- filling the list
 def _enqueue(db, clinic_id, patient_id, kind, purpose, due_on, key, appointment_id=None, recall_id=None, plan_id=None, campaign_id=None):
     from .deaths import died
-    if died(db, clinic_id, patient_id):                  # 0.144: never queue a message to a person who has died
+    if died(db, clinic_id, patient_id):                  # 0.145: never queue a message to a person who has died
         return False
     cur = db.execute(
         """INSERT OR IGNORE INTO outbox(clinic_id, patient_id, kind, purpose, appointment_id, recall_id, plan_id, campaign_id, dedupe_key, due_on)

@@ -1,4 +1,4 @@
-"""French for version 0.141: the death register."""
+"""French for version 0.142: the death register."""
 
 STAFF92 = {
     '%(n)s deaths: %(m)s possible maternal, %(l)s possible late maternal, %(b)s in the first 28 days of life, %(u)s under five.':

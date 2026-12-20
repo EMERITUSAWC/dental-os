@@ -1,48 +1,39 @@
-# Changes in 0.141: the death register
+# Changes in 0.141: the maternity early warning score (MEWS)
 
-A hospital has to certify every death, report deaths to the national system, and review every maternal and newborn death. Until now Dental OS had
-"died" as an outcome in a few places (a visit, the TB register, the surgery list) but no record of the death itself.
+A woman who is pregnant or has just given birth can become very ill quickly, and the usual adult score (NEWS2, 0.90) is not made for her, because
+pregnancy changes the normal breathing rate, pulse and blood pressure. This version adds a score made for maternity.
 
 ## What a clinic can do
 
-- **Record a death** on the person's new Death tab, laid out as the WHO international form of medical certificate of cause of death:
-  - the time of death and where it happened (this facility, another facility, home, somewhere else);
-  - Part 1, the chain of events from the immediate cause on line a down to the underlying cause on the lowest line filled, each with the time from
-    onset to death; Part 2, other significant conditions that contributed;
-  - the manner of death, and for an accident, self-harm, assault, legal intervention or war, how and when it happened and the kind of place;
-  - surgery in the four weeks before, and whether an autopsy was requested and its findings used;
-  - for a woman, whether she was pregnant or had been in the year before, when, and whether the pregnancy contributed;
-  - for a baby who died before age one, multiple pregnancy, birth weight, weeks of pregnancy and the mother's age, when known.
-- **Print the certificate** from the Death tab.
-- **See the death register** for any dates (Disease registers, Death register): counts by manner and place, the underlying causes as written, and the
-  deaths marked for review.
-- **Strike out a wrong record** with a reason, then record the right one.
+- **Record a set of readings** for a woman with a pregnancy going on, or up to 42 days after a birth recorded here: breathing rate, oxygen level,
+  temperature, pulse, and top and lower blood pressure, and whether a midwife or clinician is concerned. The time can be given, or left as now.
+- **See the score** (0 to 12) with the part each reading adds, and the prompt that goes with it.
+- **See every woman whose latest score asks for action** in the last 24 hours, highest score first, on Maternity early warning scores (linked from
+  Antenatal care).
+- **Strike out a wrong set**, with a reason from the list.
 
-## Where the fields come from
+## Where the numbers come from
 
-The questions and their answers follow WHO's DORIS death certificate exchange format (icd.who.int/docs/doris/en/json-format), which carries the
-international form: Part 1 lines with intervals, Part 2, surgery, autopsy, manner of death, place of occurrence of an external cause, the maternal
-death questions and the fetal or infant death questions.
+The bands are the national maternity early warning score for England: Edwards et al., "Development of a national maternity early warning score:
+centile based score development and Delphi informed escalation pathways", BMJ Medicine 2024 (tables 2 and 3). Each reading scores 0, 1 or 2; oxygen
+scores only when low; after birth the pulse has its own bands (58 to 98 scores 0, against 71 to 112 in pregnancy).
+
+The prompts follow the same paper's agreed escalation: any score other than 0, or a concern, means contacting the midwife; from 2, a clinician, more
+senior as the score rises; the readings are repeated hourly for 0 with a concern, every 30 minutes from 1, every 15 minutes from 5, and continuously
+from 8. The prompts are shown, never acted on: the response belongs to the team.
 
 ## Rules the code keeps
 
-- Only a dentist or a manager can certify a death or strike one out. One standing death per person, also in the database.
-- Part 1 is filled from line a with no gaps; a time from onset needs a cause on its line. The time of death cannot be in the future or before the
-  date of birth. Surgery must be in the four weeks before the death.
-- The pregnancy question is required for women aged 10 to 54 (or with no date of birth). This age band is a clinic choice, not WHO's. If the record
-  shows a pregnancy going on or a birth in the 42 days before the death, "not pregnant" is refused.
-- Marks for review: a possible maternal death (pregnant at death or within 42 days, the pregnancy not marked as unrelated, and not an external
-  cause), a possible late maternal death (43 days to a year), and a death in the first 28 days of life. They are prompts for the maternal and
-  perinatal death review, not a coded cause.
-- Merging refuses two records that both have a death. Anonymising clears the external cause description and the reason for surgery, which may
-  name other people; the causes stay, because the record of a death has to be kept.
-- Audit entries say what happened and the manner of death, never a cause.
+- Readings are whole numbers in the same ranges as the nursing observations (0.90); the temperature has at most one decimal; the lower blood
+  pressure must be below the top one; the time cannot be in the future.
+- The period (pregnancy or after birth) is worked out from the record, never typed, and the database refuses a score outside 0 to 12.
+- Only the person who recorded a set, a dentist or a manager can strike it out. Struck sets stay on the page, marked.
+- Audit entries say what happened and the score, never a reading.
 
 ## Not in this version
 
-- No ICD coding of the causes and no automatic choice of the underlying cause (that is DORIS's own job, by trained coders).
-- No stillbirth record (a stillborn baby has no record of their own here), no link to the Births and Deaths Registry, and no report in the
-  national DHIMS2 format.
-- A death does not yet close the person's open visit, ward stay or appointments; staff close them as now.
+- No consciousness reading or single-reading red triggers: the paper's text gives neither, so none is invented here.
+- No link to the nursing observations of a woman on a ward, no chart of the readings over time, and no reminder when the next set is due.
+- The bands are England's. A country with its own maternity chart would need its own bands.
 
-Tests: `tests/test_v141.py` (19). All 63 deliberate breaks of the new code are caught.
+Tests: `tests/test_v141.py` (16). Of 51 deliberate breaks of the new code, 50 are caught; the one that gets through stops cutting seconds off the clock, which changes nothing because times are stored to the minute.
