@@ -7,6 +7,7 @@
     <span class="pill {{ 'ok' if t.outcome == 'given' else 'bad' if t.outcome.startswith('stopped') else 'warn' }}">{{ _(outcomes[t.outcome]) if t.outcome else _(steps[t.step]) }}</span>
     {% if t.over_limit %}<span class="pill bad">{{ _("More than four hours since the unit left the fridge") }}</span>{% endif %}
     {% for m in t.missing %}<span class="pill bad">{{ _(missing_words[m]) }}</span> {% endfor %}</p>
+  {% if t.amount_p %}<p>{{ _("Charged %(a)s", a=t.amount_p|money) }}</p>{% endif %}
   {% if t.signs %}<p>{{ _("Signs") }}: {% for s2 in t.signs %}{{ _(signs[s2]) }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
   {% if t.note %}<p>{{ t.note }}</p>{% endif %}
   {% if t.observations %}<div class="tbl-wrap"><table><tr><th>{{ _("Time") }}</th><th>{{ _("Temperature") }}</th><th>{{ _("Pulse") }}</th><th>{{ _("Blood pressure") }}</th><th>{{ _("Breathing rate") }}</th></tr>

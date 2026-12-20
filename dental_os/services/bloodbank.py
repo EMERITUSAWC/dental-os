@@ -211,3 +211,41 @@ def recent_units(db, clinic, days=30, now=None):
     return [dict(u) for u in db.execute("""SELECT * FROM blood_units WHERE clinic_id = ? AND status != 'stock' AND (received_on >= ? OR discarded_on >= ?)
                                            ORDER BY COALESCE(discarded_on, received_on) DESC, id DESC""", (clinic["id"], since, since))]
 
+
+
+# ------------------------------------------------------------------------------------------------------------------- 0.144 prices
+CODE, CODE_NAME, CODE_CATEGORY = "BLOOD", "Blood unit", "Blood bank"
+
+
+def set_price(db, clinic, user, product, price_text):
+    """Set the price of one unit of a product. Managers only. Zero means no charge."""
+    from . import money
+    cid = clinic["id"]
+    if not user or user["role"] != "manager":
+        raise BloodError("Only a manager can set blood prices.")
+    if not isinstance(product, str) or product not in PRODUCTS:
+        raise BloodError("Pick the product, from the list.")
+    try:
+        price = money.parse_money(price_text, clinic["currency"], allow_zero=True)
+    except ValueError as exc:
+        raise BloodError(str(exc))
+    db.execute("""INSERT INTO blood_prices(clinic_id, product, price_p, updated_by) VALUES (?,?,?,?)
+                  ON CONFLICT(clinic_id, product) DO UPDATE SET price_p = excluded.price_p, updated_by = excluded.updated_by, updated_at = datetime('now')""",
+               (cid, product, price, user["id"]))
+    audit.log(db, cid, user["id"], "blood_price.set", "blood_price", None, product)
+
+
+def prices(db, cid):
+    """Price of one unit of each product, 0 where none is set."""
+    out = {p: 0 for p in PRODUCTS}
+    for r in db.execute("SELECT product, price_p FROM blood_prices WHERE clinic_id = ?", (cid,)):
+        out[r["product"]] = r["price_p"]
+    return out
+
+
+def code_id(db, cid):
+    row = db.execute("SELECT id FROM procedure_codes WHERE clinic_id = ? AND code = ?", (cid, CODE)).fetchone()
+    if row:
+        return row[0]
+    return db.execute("INSERT INTO procedure_codes(clinic_id, code, name, category, fee_p, active) VALUES (?,?,?,?,0,0)",
+                      (cid, CODE, CODE_NAME, CODE_CATEGORY)).lastrowid

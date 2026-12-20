@@ -10,10 +10,13 @@ minutes before the start of each unit, at 15 minutes, and within 60 minutes of t
 temperature-controlled storage. The signs of a reaction offered are the ones that guideline lists. The system marks a missing observation and a
 unit running past four hours; it does not decide whether readings mean a reaction, which stays with the clinician.
 
-A unit that is issued and not started is discarded: this version never puts a unit back into stock once it has left the fridge."""
+A unit that is issued and not started is discarded: this version never puts a unit back into stock once it has left the fridge.
+
+0.144: a unit given, in full or stopped after the start, puts the product's price (set by a manager) on the person's account as finished work
+("Blood unit"), dated the day the transfusion ended. A unit not used is not charged. A closed accounting period refuses the charge."""
 from datetime import timedelta
 
-from . import audit, bloodbank as BB, permissions
+from . import audit, bloodbank as BB, periodlock, permissions
 from .deaths import DeathError, _is_id, _text
 from .timeutil import now_local, parse_dt, to_str
 
@@ -199,8 +202,16 @@ def finish(db, clinic, user, tid, outcome, signs=(), ended_at=None, note="", now
     words = _note(note)
     if outcome == "stopped_other" and not words:
         raise BloodError("Say why the transfusion was stopped.")
-    db.execute("UPDATE transfusions SET ended_at = ?, outcome = ?, reaction_signs = ?, note = ? WHERE id = ? AND clinic_id = ?",
-               (to_str(when), outcome, ",".join(s for s in SIGNS if s in signs), words, tid, cid))
+    unit = db.execute("SELECT * FROM blood_units WHERE id = ? AND clinic_id = ?", (row["unit_id"], cid)).fetchone()
+    amount = BB.prices(db, cid)[unit["product"]]
+    proc_id = None
+    if amount:                                                  # 0.144: a unit given, in full or stopped after the start, is charged once
+        day = when.date().isoformat()
+        periodlock.check(db, clinic, day, BloodError)
+        proc_id = db.execute("""INSERT INTO procedures(clinic_id, patient_id, code_id, status, fee_p, planned_on, done_on, created_by)
+                                VALUES (?,?,?,'done',?,?,?,?)""", (cid, row["patient_id"], BB.code_id(db, cid), amount, day, day, user["id"])).lastrowid
+    db.execute("""UPDATE transfusions SET ended_at = ?, outcome = ?, reaction_signs = ?, note = ?, procedure_id = ?, amount_p = ?
+                  WHERE id = ? AND clinic_id = ?""", (to_str(when), outcome, ",".join(s for s in SIGNS if s in signs), words, proc_id, amount, tid, cid))
     db.execute("UPDATE blood_units SET status = 'transfused' WHERE id = ? AND clinic_id = ?", (row["unit_id"], cid))
     audit.log(db, cid, user["id"], "transfusion.finish", "transfusion", tid, outcome)
 

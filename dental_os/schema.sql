@@ -4329,6 +4329,8 @@ CREATE TABLE IF NOT EXISTS transfusions (
   outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','given','stopped_reaction','stopped_other','not_used')),
   reaction_signs TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
+  procedure_id INTEGER REFERENCES procedures(id),
+  amount_p INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (clinic_id, unit_id),
   CHECK ((checked_at IS NULL) = (checked_by IS NULL) AND (checked_at IS NULL) = (second_checker IS NULL)),
@@ -4402,3 +4404,15 @@ CREATE TABLE IF NOT EXISTS pph_episodes (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_pph_episodes_delivery ON pph_episodes(clinic_id, delivery_id) WHERE void_reason = '';
 CREATE INDEX IF NOT EXISTS idx_pph_episodes_patient ON pph_episodes(clinic_id, patient_id);
+
+-- 0.144: blood charges. A manager keeps a price for each blood product; a unit given (in full or stopped after the start) puts its price on the
+-- person's account as finished work, once.
+CREATE TABLE IF NOT EXISTS blood_prices (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  product TEXT NOT NULL CHECK (product IN ('red_cells','whole_blood','plasma','platelets','cryo')),
+  price_p INTEGER NOT NULL CHECK (price_p >= 0),
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, product)
+);

@@ -1,5 +1,12 @@
 {% extends "base.html" %}
-{% block title %}{{ _("Blood fridge") }}{% endblock %}
+{% block title %}{{ _("Blood fridge") }}<section class="card"><h2>{{ _("Prices") }}</h2>
+<p class="muted small">{{ _("The price of one unit goes on the person's account when it is given, in full or stopped after the start. A unit not used is not charged.") }}</p>
+<div class="tbl-wrap"><table>{% for k, l in products.items() %}<tr><td>{{ _(l) }}</td><td class="nw">{{ prices[k]|money }}</td></tr>{% endfor %}</table></div>
+{% if user.role == 'manager' %}<form method="post" action="{{ url_for('blood.set_price') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label for="bp-p">{{ _("Product") }}</label><select id="bp-p" name="product">{% for k, l in products.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <label for="bp-a">{{ _("Price") }}</label><input id="bp-a" name="price" inputmode="decimal" size="8" required>
+  <button type="submit">{{ _("Save the price") }}</button></form>{% endif %}</section>
+{% endblock %}
 {% block body %}
 <h1>{{ _("Blood fridge") }}</h1>
 <p class="muted small">{{ _("Units of blood in stock, soonest expiry first. A unit leaves stock when it is given or discarded.") }} <a href="{{ url_for('blood.transfusions') }}">{{ _("Transfusions") }}</a></p>
@@ -24,4 +31,11 @@
 {% if recent %}<section class="card"><h2>{{ _("Left stock in the last 30 days") }}</h2><div class="tbl-wrap"><table>
   {% for u in recent %}<tr><td>{{ u.unit_number }}</td><td>{{ _(products[u.product]) }}</td><td>{{ u.abo }} {{ _(rhd[u.rhd]) }}</td>
     <td>{% if u.status == 'discarded' %}{{ _("Discarded") }} {{ u.discarded_on }}: {{ _(discard_reasons[u.discard_reason]) }}{% else %}{{ _("Given") }}{% endif %}</td></tr>{% endfor %}</table></div></section>{% endif %}
+<section class="card"><h2>{{ _("Prices") }}</h2>
+<p class="muted small">{{ _("The price of one unit goes on the person's account when it is given, in full or stopped after the start. A unit not used is not charged.") }}</p>
+<div class="tbl-wrap"><table>{% for k, l in products.items() %}<tr><td>{{ _(l) }}</td><td class="nw">{{ prices[k]|money }}</td></tr>{% endfor %}</table></div>
+{% if user.role == 'manager' %}<form method="post" action="{{ url_for('blood.set_price') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label for="bp-p">{{ _("Product") }}</label><select id="bp-p" name="product">{% for k, l in products.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <label for="bp-a">{{ _("Price") }}</label><input id="bp-a" name="price" inputmode="decimal" size="8" required>
+  <button type="submit">{{ _("Save the price") }}</button></form>{% endif %}</section>
 {% endblock %}

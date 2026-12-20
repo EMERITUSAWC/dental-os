@@ -30,7 +30,7 @@ def _do(work, done, back):
 @clinical_required
 def fridge():
     from .services.timeutil import now_local
-    return render_template("blood_stock.html", s=BB.stock(get_db(), g.clinic), recent=BB.recent_units(get_db(), g.clinic),
+    return render_template("blood_stock.html", s=BB.stock(get_db(), g.clinic), recent=BB.recent_units(get_db(), g.clinic), prices=BB.prices(get_db(), g.clinic["id"]),
                            today=now_local(g.clinic["timezone"]).date().isoformat(), **_words())
 
 
@@ -155,3 +155,10 @@ def tx_finish(tid):
 def tx_not_used(tid):
     back = _tx_patient(tid)
     return _do(lambda: TR.not_used(get_db(), g.clinic, g.user, tid, request.form.get("note") or ""), "The unit is marked as not used and discarded.", back)
+
+
+@bp.post("/blood/prices")
+@clinical_required
+def set_price():
+    f = request.form
+    return _do(lambda: BB.set_price(get_db(), g.clinic, g.user, f.get("product") or "", f.get("price") or ""), "The price is saved.", url_for("blood.fridge"))
