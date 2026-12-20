@@ -258,6 +258,10 @@ class Pages(Svc):
             self.assertIn(word, page)
         self.post(dent, f"/theatre/case/{cid}/anaesthesia/end", {"complications": ""})
         asst = self.user("asst")
+        page = self.page(dent, f"/theatre/case/{cid}/anaesthesia")
+        self.assertIn(f'<option value="{asst["id"]}">', page)
+        for other in (self.user("desk"), self.user("dent")):
+            self.assertNotIn(f'<option value="{other["id"]}">', page)
         self.post(dent, f"/theatre/case/{cid}/anaesthesia/handover", {"to_user": str(asst["id"]), "pain": "2"})
         self.assertIn("pain 2 out of 10", self.page(dent, f"/theatre/case/{cid}/anaesthesia"))
         self.assertIn("With an anaesthetic record", self.page(dent, "/theatre/anaesthesia-report"))
@@ -268,3 +272,44 @@ class Pages(Svc):
             self.assertEqual(self.post(dent, url, {}).status_code, 404, url)
         self.assertEqual(dent.get("/theatre/case/9999/anaesthesia").status_code, 404)
         self.assertNotEqual(self.login("desk").get(f"/theatre/case/{cid}/anaesthesia").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_done_case_and_odd_values(self):
+        d = self.user("dent")
+        cid = self.in_theatre()
+        self.assertIn("ASA", self.arefused(AN.assess, d, cid, True, False, False, True, "general"))
+        for name, t in (("sign_in", 50), ("time_out", 56), ("start", 57), ("end", 67), ("sign_out", 68), ("patient_out", 73)):
+            self.step(name, cid, t)
+        self.conn.commit()
+        self.assertIn("left the theatre", self.arefused(AN.assess, d, cid, 2, False, False, True, "general"))
+        self.assertEqual(self.count("anaesthetic_records"), 0)
+
+    def test_start_after_a_later_assessment(self):
+        d = self.user("dent")
+        cid = self.in_theatre()
+        self.ready(cid, at=40)
+        AN.assess(self.conn, self.clinic, d, cid, 3, False, False, True, "general", "", stamp(mins(53)), now=mins(53))
+        self.conn.commit()
+        self.assertIn("before the assessment and the check", self.arefused(AN.start, d, cid, stamp(mins(52))))
+        AN.start(self.conn, self.clinic, d, cid, stamp(mins(54)), now=mins(54))
+        self.conn.commit()
+
+    def test_handover_to_inactive_and_unordered_readings(self):
+        cid = self.started(at=55)
+        AN.end(self.conn, self.clinic, self.user("dent"), cid, "", stamp(mins(60)), now=mins(60))
+        self.conn.execute("UPDATE users SET active = 0 WHERE username = 'asst'")
+        self.conn.commit()
+        self.assertIn("clinical staff taking over", self.arefused(AN.handover, self.user("dent"), cid, self.user("asst")["id"], 2))
+        readings = [{"at": stamp(mins(8)), "systolic": 120}, {"at": stamp(mins(3)), "systolic": 120}]
+        self.assertEqual(AN.bp_gaps(readings, stamp(mins(0)), stamp(mins(10))), [])
+
+    def test_report_counts_only_finished_parts(self):
+        cid = self.started(at=55)
+        for name, t in (("sign_in", 50), ("time_out", 56), ("start", 57), ("end", 67), ("sign_out", 68), ("patient_out", 73)):
+            self.step(name, cid, t)
+        other = self.book(pid=2, theatre=self.t2, surgeon=self.second, start=200)
+        AN.assess(self.conn, self.clinic, self.user("dent"), other, 2, False, False, True, "general", now=mins(10))
+        self.conn.commit()
+        r = AN.report(self.conn, self.clinic, DAY, DAY)
+        self.assertEqual((r["done"], r["recorded"], r["complete"], r["handed_over"], r["complications"]), (1, 1, 0, 0, 0))
