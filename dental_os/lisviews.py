@@ -3,7 +3,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import barcode as BC, lis as L, lisqc as Q, permissions, portalres
+from .services import barcode as BC, lis as L, instrument as IM, lisqc as Q, permissions, portalres
 from .views import _patient_or_404
 
 bp = Blueprint("lis", __name__)
@@ -161,6 +161,31 @@ def withdraw(oid):
     except portalres.PortalError as exc:
         _fail(exc)
     return _back(oid)
+
+
+@bp.route("/lis/import", methods=["GET", "POST"])
+@clinical_required
+def import_results():
+    _signer()
+    db = get_db()
+    pv, text, name = None, "", ""
+    if request.method == "POST":
+        upload = request.files.get("file")
+        if upload and upload.filename:
+            raw = upload.read(IM.MAX_BYTES + 1)
+            text, name = raw.decode("utf-8-sig", "replace"), upload.filename
+        else:
+            text, name = request.form.get("text", ""), request.form.get("filename", "")
+        try:
+            if request.form.get("action") == "apply":
+                IM.apply(db, g.clinic, g.user["id"], name, text)
+                db.commit()
+                flash("Results imported. The list below shows what was applied.", "ok")
+                return redirect(url_for("lis.import_results"))
+            pv = IM.preview(db, g.clinic, text)
+        except (IM.ImportError_, L.LisError) as exc:
+            _fail(exc)
+    return render_template("lis_import.html", pv=pv, text=text, name=name, recent=IM.recent(db, g.clinic["id"]), states=IM.STATES)
 
 
 @bp.post("/lis/orders/<int:oid>/cancel")

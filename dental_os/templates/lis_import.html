@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_lis_tabs.html" import tabs with context %}
+{% block title %}{{ _("Import results") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Import results") }}</h1>
+{{ tabs('import') }}
+<p class="muted">{{ _("Upload the results file from your analyser. You will see what would happen first. Nothing is saved until you confirm. Results already on file are never overwritten, and a test held by quality control is skipped.") }}</p>
+<form method="post" enctype="multipart/form-data" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="action" value="preview">
+  <label for="file">{{ _("Results file (CSV)") }}</label><input id="file" type="file" name="file" accept=".csv,.txt,text/csv">
+  <label for="text">{{ _("Or paste the file here") }}</label><textarea id="text" name="text" rows="4"></textarea>
+  <p class="muted">{{ _("The file needs three columns: the sample number, the test code and the value.") }}</p>
+  <button type="submit">{{ _("Preview") }}</button>
+</form>
+{% if pv %}<section class="card"><h2>{{ _("Preview") }}{% if name %}: {{ name }}{% endif %}</h2>
+  <p>{{ pv.ready }} {{ _("ready") }}, {{ pv.skipped }} {{ _("will be skipped") }}.</p>
+  <table><thead><tr><th>{{ _("Line") }}</th><th>{{ _("Sample") }}</th><th>{{ _("Test") }}</th><th>{{ _("Value") }}</th><th>{{ _("What happens") }}</th></tr></thead><tbody>
+  {% for r in pv.rows %}<tr><td>{{ r.line }}</td><td>{{ r.sample }}</td><td>{{ r.test }}</td><td>{{ r.value }}</td><td>{{ _(states[r.state]) }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% if pv.ready %}<form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="action" value="apply">
+    <input type="hidden" name="filename" value="{{ name }}"><textarea name="text" hidden>{{ text }}</textarea>
+    <button class="primary" type="submit">{{ _("Import the ready results") }}</button></form>{% endif %}
+</section>{% endif %}
+<section class="card"><h2>{{ _("Recent imports") }}</h2>
+  {% if recent %}<table><thead><tr><th>{{ _("When") }}</th><th>{{ _("File") }}</th><th>{{ _("By") }}</th><th>{{ _("Applied") }}</th><th>{{ _("Skipped") }}</th></tr></thead><tbody>
+  {% for i in recent %}<tr><td>{{ i.imported_at }}</td><td>{{ i.filename }}</td><td>{{ i.by_name }}</td><td>{{ i.applied }}</td><td>{{ i.skipped }}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<p>{{ _("No files have been imported yet.") }}</p>{% endif %}
+</section>
+{% endblock %}

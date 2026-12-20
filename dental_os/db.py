@@ -189,6 +189,7 @@ LOCKED = ("audit_log", "audit_seals")        # 0.67: rows go in and are never ch
 LOCKED_MESSAGE = "The activity log cannot be changed or deleted."
 
 
+IMPORT_LOCKED_MESSAGE = "An import record is never changed or deleted."
 SHARE_LOCKED_MESSAGE = "A result share is never changed or deleted. Withdraw it with a reason instead."
 QC_LOCKED_MESSAGE = "A quality control run cannot be changed or deleted. Run the control again."
 PHARM_LOCKED_MESSAGE = "A dispensing record cannot be changed or deleted. Record a return with a reason."
@@ -239,8 +240,13 @@ def lock_logs(conn):
                      "OR NEW.order_id IS NOT OLD.order_id OR NEW.shared_at IS NOT OLD.shared_at OR NEW.shared_by IS NOT OLD.shared_by OR NEW.withdrawn_at IS NULL "
                      f"BEGIN SELECT RAISE(ABORT, '{SHARE_LOCKED_MESSAGE}'); END")
         conn.execute(f"CREATE TRIGGER IF NOT EXISTS lis_share_no_delete BEFORE DELETE ON lis_shares BEGIN SELECT RAISE(ABORT, '{SHARE_LOCKED_MESSAGE}'); END")
+        for trig, ev in (("lis_import_keep", "UPDATE"), ("lis_import_no_delete", "DELETE")):
+            conn.execute(f"CREATE TRIGGER IF NOT EXISTS {trig} BEFORE {ev} ON lis_imports BEGIN SELECT RAISE(ABORT, '{IMPORT_LOCKED_MESSAGE}'); END")
         conn.commit()
         return
+    conn._exec("CREATE OR REPLACE FUNCTION dos_keep_import() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+               f"RAISE EXCEPTION '{IMPORT_LOCKED_MESSAGE}'; END $$")
+    conn._exec("CREATE OR REPLACE TRIGGER lis_import_keep BEFORE UPDATE OR DELETE ON lis_imports FOR EACH ROW EXECUTE FUNCTION dos_keep_import()")
     conn._exec("CREATE OR REPLACE FUNCTION dos_keep_share() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
                "IF TG_OP = 'DELETE' OR OLD.withdrawn_at IS NOT NULL OR NEW.clinic_id IS DISTINCT FROM OLD.clinic_id OR NEW.order_id IS DISTINCT FROM OLD.order_id "
                "OR NEW.shared_at IS DISTINCT FROM OLD.shared_at OR NEW.shared_by IS DISTINCT FROM OLD.shared_by OR NEW.withdrawn_at IS NULL "

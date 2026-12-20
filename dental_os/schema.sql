@@ -2959,3 +2959,16 @@ CREATE TABLE IF NOT EXISTS lis_shares (
   withdraw_reason TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_lis_shares ON lis_shares(clinic_id, order_id, id);
+
+-- Version 0.80: a record of each analyser result file that was applied. Never edited or deleted.
+CREATE TABLE IF NOT EXISTS lis_imports (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  filename TEXT NOT NULL,
+  imported_at TEXT NOT NULL,
+  imported_by INTEGER REFERENCES users(id),
+  rows_total INTEGER NOT NULL,
+  applied INTEGER NOT NULL,
+  skipped INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lis_imports ON lis_imports(clinic_id, id);
