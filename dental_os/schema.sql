@@ -5589,3 +5589,28 @@ CREATE TABLE IF NOT EXISTS device_review_hours (
   hours INTEGER NOT NULL CHECK (hours BETWEEN 1 AND 168),
   UNIQUE (clinic_id, kind)
 );
+
+-- 0.190: hand hygiene observations on the WHO observation form. Staff data, not patient data: no person cared for is named.
+CREATE TABLE IF NOT EXISTS hh_sessions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  ward_id INTEGER NOT NULL REFERENCES wards(id),
+  observed_at TEXT NOT NULL,                              -- YYYY-MM-DD HH:MM, clinic time, when the session began
+  observer_id INTEGER NOT NULL REFERENCES users(id),
+  closed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_hh_sessions_ward ON hh_sessions(clinic_id, ward_id, observed_at);
+
+CREATE TABLE IF NOT EXISTS hh_opportunities (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  session_id INTEGER NOT NULL REFERENCES hh_sessions(id),
+  category TEXT NOT NULL CHECK (category IN ('nurse_midwife','auxiliary','doctor','other')),
+  moments TEXT NOT NULL CHECK (length(moments) BETWEEN 1 AND 9),   -- the WHO moments that apply, as "1,4"
+  action TEXT NOT NULL CHECK (action IN ('rub','wash','missed')),
+  gloves INTEGER NOT NULL DEFAULT 0 CHECK (gloves IN (0,1)),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','entered_in_error')),
+  CHECK (action = 'missed' OR gloves = 0)
+);
+CREATE INDEX IF NOT EXISTS idx_hh_opportunities_session ON hh_opportunities(session_id);

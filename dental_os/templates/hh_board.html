@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Hand hygiene") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Hand hygiene") }}</h1>
+<p class="small"><a href="{{ url_for('infection.board') }}">{{ _("Isolation board") }}</a></p>
+<p class="muted small">{{ _("Observe a ward for a session and record each opportunity on the WHO hand hygiene observation form. No patient and no health worker is named.") }}</p>
+<section class="card"><h2>{{ _("Start a session") }}</h2>
+{% if wards %}<form method="post" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <select name="ward_id" aria-label="{{ _('Ward') }}">{% for w in wards %}<option value="{{ w.id }}">{{ w.name }}</option>{% endfor %}</select>
+  <input name="at" placeholder="{{ _('Now') }}" aria-label="{{ _('Time') }}" style="width:140px"> <button class="primary" type="submit">{{ _("Start") }}</button></form>
+{% else %}<p class="muted">{{ _("No wards are set up yet.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Compliance") }}</h2>
+  <form method="get" class="row inline-form"><label for="start">{{ _("From") }}</label><input id="start" name="start" value="{{ start }}" style="width:120px">
+    <label for="end">{{ _("To") }}</label><input id="end" name="end" value="{{ end }}" style="width:120px"><button type="submit">{{ _("Show") }}</button></form>
+  {% if rep %}<p class="small">{{ _("%(a)s actions in %(o)s opportunities over %(s)s sessions", a=rep.actions, o=rep.opportunities, s=rep.sessions) }}{% if rep.compliance is not none %}: <strong>{{ rep.compliance }}%</strong>{% endif %}</p>
+  {% if rep.wards %}<div class="tbl-wrap"><table><tr><th>{{ _("Ward") }}</th><th>{{ _("Opportunities") }}</th><th>{{ _("Actions") }}</th><th>{{ _("Compliance") }}</th></tr>
+  {% for w in rep.wards %}<tr><td>{{ w.name }}</td><td>{{ w.opportunities }}</td><td>{{ w.actions }}</td><td>{{ w.compliance }}%</td></tr>{% endfor %}</table></div>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Category") }}</th><th>{{ _("Opportunities") }}</th><th>{{ _("Actions") }}</th><th>{{ _("Compliance") }}</th></tr>
+  {% for k, c in rep.categories.items() %}<tr><td>{{ _(categories[k]) }}</td><td>{{ c.opportunities }}</td><td>{{ c.actions }}</td><td>{{ c.compliance }}%</td></tr>{% endfor %}</table></div>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Moment") }}</th><th>{{ _("Times it applied") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for m, v in rep.moments.items() %}<tr><td>{{ m }}. {{ _(moments[m]) }}</td><td>{{ v[0] }}</td><td>{{ v[1] }}</td></tr>{% endfor %}</table></div>
+  <p class="small">{{ _("Missed while wearing gloves") }}: {{ rep.gloves_missed }}</p>{% endif %}
+  <p class="muted small">{{ _("Compliance is the actions times 100 divided by the opportunities, as the WHO form counts it.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Sessions") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("Ward") }}</th><th>{{ _("Observer") }}</th><th>{{ _("Opportunities") }}</th><th>{{ _("Status") }}</th></tr>
+  {% for r in rows %}<tr><td class="nw"><a href="{{ url_for('handhygiene.session', sid=r.id) }}">{{ r.observed_at }}</a></td><td>{{ r.ward }}</td><td>{{ r.observer }}</td><td>{{ r.count }}</td>
+    <td>{{ _("Closed") if r.closed_at else _("Open") }}</td></tr>{% endfor %}</table></div>{% else %}<p class="muted">{{ _("No sessions yet.") }}</p>{% endif %}
+</section>
+{% endblock %}
