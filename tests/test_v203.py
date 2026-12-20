@@ -77,6 +77,25 @@ class Report(Svc):
         self.assertEqual(self.rep(clinic=self.other)["wards"], [])
         self.assertEqual(self.rep(clinic=self.other)["discharges"], 0)
 
+    def test_another_clinic_is_counted_apart(self):
+        self.scene()
+        before = self.rep()
+        c = self.conn
+        pid = c.execute("INSERT INTO patients(clinic_id, first_name, last_name, phone, dob) VALUES (2, 'Yaw', 'Mensah', '+233200000017', '1990-03-03')").lastrowid
+        wid = W.add_ward(c, self.other, 1, "Other Day Unit", "day_unit")
+        oid = W.add_ward(c, self.other, 1, "Other Ward", "general")
+        W.add_bed(c, self.other, 1, wid, "X1")
+        ob = W.add_bed(c, self.other, 1, oid, "Y1")
+        c.execute("UPDATE beds SET created_at = '2026-11-01 09:00:00' WHERE clinic_id = 2")
+        v = V.arrive(c, self.other, 1, pid, "inpatient", now=at(8, 9))
+        W.assign(c, self.other, 1, v, ob, now=at(8, 9))
+        V.finish(c, self.other, 1, v, "died", now=at(10, 9))
+        c.commit()
+        self.assertEqual(self.rep(), before)
+        o = self.rep(clinic=self.other)
+        self.assertEqual([(w["name"], w["available"], w["occupied"], w["started"]) for w in o["wards"]], [("Other Ward", 4, 2, 1)])
+        self.assertEqual((o["day_units"], o["admissions"], o["discharges"], o["deaths"], o["los_mean"]), (["Other Day Unit"], 1, 1, 1, 2.0))
+
     def test_today_and_later_days_are_not_counted(self):
         self.scene()
         r = self.rep("2026-12-08", "2026-12-31")
@@ -91,6 +110,8 @@ class Report(Svc):
         self.assertEqual([(w["name"], w["available"], w["share"], w["avg_available"], w["started"]) for w in r["wards"]],
                          [("Ward A", 0, None, None, 2)])
         self.assertEqual(self.rep("2026-12-08", "2026-12-08", now=at(9, 0))["days"], 1)
+        r = self.rep("2026-12-14", "2026-12-15")                                     # a range still to come
+        self.assertEqual((r["days"], r["counted_to"], r["wards"], r["total"]["share"]), (0, None, [], None))
 
     def test_midnight_on_the_dot(self):
         v = self.stay(1, at(8, 0), self.a1)                                          # in at midnight starting the 8th
@@ -98,6 +119,10 @@ class Report(Svc):
         r = self.rep("2026-12-07", "2026-12-10")
         a = {w["name"]: w for w in r["wards"]}["Ward A"]
         self.assertEqual(a["occupied"], 2)                                           # at midnight ending the 7th, and the 8th; not the 9th
+        r = self.rep("2026-12-07", "2026-12-07")
+        self.assertEqual({w["name"]: w for w in r["wards"]}["Ward A"]["occupied"], 1)
+        r = self.rep("2026-12-09", "2026-12-09")                                     # B1 was set up that day: available from it
+        self.assertEqual({w["name"]: w for w in r["wards"]}["B Surgical"]["available"], 1)
         r = self.rep("2026-12-09", "2026-12-09")
         self.assertEqual({w["name"]: w for w in r["wards"]}["Ward A"]["occupied"], 0)
         self.assertEqual((r["discharges"], r["los_mean"]), (0, None))

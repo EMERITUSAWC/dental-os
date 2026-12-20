@@ -17,6 +17,6 @@ A hospital director asks two things first: how full are the wards, and how long 
 
 ## Tests
 
-`tests.test_v203` (6 tests).
+`tests.test_v203` (7 tests).
 
 What was run: see the pull request.
