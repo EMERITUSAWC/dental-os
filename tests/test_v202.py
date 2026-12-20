@@ -4,7 +4,7 @@ finished with a source and medicines (or a tick that the person takes none) and 
 wrong one. A manager sets within how many hours of admission a list is due (no number is built in). The board marks the lists that are due and
 the report counts the stays, the lists finished and those finished in time. All data here is made up."""
 from tests.test_v106 import Svc as Base, mins, stamp
-from dental_os.services import medrec as MR, merge, privacy, visits as V
+from dental_os.services import discharge as D, medrec as MR, merge, privacy, visits as V
 
 TABS = ("med_reconciliations", "med_rec_items", "med_rec_settings", "audit_log")
 
@@ -286,6 +286,34 @@ class Board(Svc):
         self.conn.execute("UPDATE visits SET status = 'cancelled' WHERE id = ?", (b,))
         rep = MR.report(self.conn, self.clinic, "2026-12-08", "2026-12-08")
         self.assertEqual((rep["stays"], rep["done"]), (2, 1))
+
+
+class Discharge(Svc):
+    def section(self, vid):
+        body = D.draft(self.conn, self.clinic, vid, now=mins(500))["body"]
+        part = body.split("Medicines before admission:\n", 1)[1]
+        self.assertLess(body.index("Medicines before admission:"), body.index("Medicines given on the ward:"))
+        return part.split("\n\n", 1)[0]
+
+    def test_the_discharge_summary_lists_the_medicines_before_admission(self):
+        vid = self.here()
+        self.assertEqual(self.section(vid), "- No medicines reconciliation was made")
+        r = self.begin(vid)
+        self.add(r, name="Metformin", dose="500 mg", often="twice a day", route="oral", action="change", diff=True)
+        self.add(r, name="Salbutamol", dose="", often="", route="inhaled", action="continue")
+        self.assertEqual(self.section(vid), "- The medicines reconciliation was not finished")
+        self.src(r)
+        self.done(r)
+        self.assertEqual(self.section(vid), "- Metformin 500 mg twice a day, by mouth: continue with a change (a difference was found)\n"
+                                            "- Salbutamol, inhaled: continue in hospital")
+        self.assertIsNone(MR.live(self.conn, 2, vid))
+        MR.strike(self.conn, self.clinic, self.user("dent"), r, "entered_in_error", now=mins(70))
+        self.conn.commit()
+        self.assertEqual(self.section(vid), "- No medicines reconciliation was made")
+        r2 = self.begin(vid, now=80)
+        self.src(r2)
+        self.done(r2, none=True, now=90)
+        self.assertEqual(self.section(vid), "- Took no medicines")
 
 
 class Data(Svc):

@@ -1,9 +1,10 @@
 """Discharge summaries (version 0.109). When a person leaves a bed visit (an inpatient stay, a day case or an emergency), a clinician writes a
 discharge summary. The draft is filled from the record of the stay: when the person came and left and how, the wards and beds, the reason, the
-diagnoses (open problems and the diagnoses on treatments during the stay), operations finished in theatre, the medicines given on the ward round
-with how many doses, and the latest early warning score. The clinician then writes the clinical summary, the medicines to continue and the
-follow-up, and a dentist or a manager saves it. It is kept as one of the person's letters, so it prints like any letter, and a visit has one
-summary. A list shows the stays that ended in the last 30 days with no summary yet.
+diagnoses (open problems and the diagnoses on treatments during the stay), operations finished in theatre, the medicines taken before admission
+with what was decided for each (from the medicines reconciliation, 0.202), the medicines given on the ward round with how many doses, and the
+latest early warning score. The clinician then writes the clinical summary, the medicines to continue and the follow-up, and a dentist or a
+manager saves it. It is kept as one of the person's letters, so it prints like any letter, and a visit has one summary. A list shows the stays
+that ended in the last 30 days with no summary yet.
 
 The draft only gathers what the record holds: the clinician checks and completes it. Audit entries say a summary was written, never its words."""
 from datetime import timedelta
@@ -79,6 +80,24 @@ def _medicines(db, cid, vid):
     return out
 
 
+def _before_admission(db, cid, vid):
+    """0.202: the medicines taken before admission, from the stay's medicines reconciliation, with what was decided for each."""
+    from . import medrec as MR
+    rec = MR.live(db, cid, vid)
+    if not rec:
+        return ["No medicines reconciliation was made"]
+    if rec["status"] != "done":
+        return ["The medicines reconciliation was not finished"]
+    if rec["no_medicines"]:
+        return ["Took no medicines"]
+    out = []
+    for i in MR.items(db, cid, rec["id"]):
+        name = " ".join(x for x in (i["name"], i["dose"], i["frequency"]) if x)
+        found = " (a difference was found)" if i["difference"] else ""
+        out.append(f"{name}, {MR.ROUTES[i['route']].lower()}: {MR.ACTIONS[i['action']].lower()}{found}")
+    return out
+
+
 def _latest_score(db, cid, vid):
     r = db.execute("""SELECT news_score, news_level, taken_at FROM nursing_observations WHERE clinic_id = ? AND visit_id = ? AND void_reason = ''
                       ORDER BY taken_at DESC, id DESC LIMIT 1""", (cid, vid)).fetchone()
@@ -106,6 +125,7 @@ def draft(db, clinic, vid, now=None):
         "", "Wards and beds:", _lines(_ward_lines(db, cid, visit["id"]), "No bed recorded"),
         "", "Diagnoses:", _lines(_diagnoses(db, cid, visit, end), "None coded"),
         "", "Operations:", _lines(_operations(db, cid, visit, end), "None"),
+        "", "Medicines before admission:", _lines(_before_admission(db, cid, visit["id"]), "None"),
         "", "Medicines given on the ward:", _lines(_medicines(db, cid, visit["id"]), "None"),
         "", f"Latest early warning score: {_latest_score(db, cid, visit['id'])}",
         "", "Clinical summary: ",

@@ -13,6 +13,7 @@ When a person is admitted, the medicines they were taking at home have to be lis
 - A manager sets within how many hours of admission a list is due, from 1 to 168. No number is built in: NICE says 24 hours, and the page says so. Without a time, nothing is marked due.
 - The report gives, for a range of up to a year: inpatient stays that began (cancelled ones left out), how many have a finished list, how many were finished within the set time and the share of all stays, the medicines by what is to happen to them, and the differences found. Struck-out lists are left out.
 - The change on the ward chart itself is still made on the ward medicines page by the prescriber.
+- The draft discharge summary (0.109) gains a section, Medicines before admission, just before the medicines given on the ward: each medicine from the finished list with its dose, how often, route and what was decided, and whether a difference was found. It says when no list was made, when it was not finished, or that the person took no medicines. Struck-out lists are left out. The family doctor can then see what was stopped or changed.
 - Medicine names, doses and how often are typed by staff and shown as plain text. The audit trail says `medrec.start` (the stay), `medrec.sources` (how many), `medrec.item` and `medrec.item_remove` (the decision), `medrec.done` (how many medicines), `medrec.strike` (the reason) and `medrec.hours`. Never anything typed.
 - Both new patient tables are in `privacy.DIRECT` and move with a merge.
 - Also fixed: the schema comment for 0.196 surgical site infection checks still said 0.191.
@@ -29,6 +30,6 @@ When a person is admitted, the medicines they were taking at home have to be lis
 
 ## Tests
 
-`tests.test_v202` (16 tests).
+`tests.test_v202` (17 tests).
 
 What was run: see the pull request.
