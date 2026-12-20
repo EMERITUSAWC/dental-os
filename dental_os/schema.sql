@@ -4855,3 +4855,45 @@ CREATE TABLE IF NOT EXISTS handover_entries (
   UNIQUE (handover_id, visit_id)
 );
 CREATE INDEX IF NOT EXISTS idx_handover_entries_patient ON handover_entries(clinic_id, patient_id);
+CREATE TABLE IF NOT EXISTS falls_assessments (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  kind TEXT NOT NULL CHECK (kind IN ('admission','review')),
+  vision INTEGER NOT NULL CHECK (vision IN (0,1)),
+  blood_pressure INTEGER NOT NULL CHECK (blood_pressure IN (0,1)),
+  delirium INTEGER NOT NULL CHECK (delirium IN (0,1)),
+  medicines INTEGER NOT NULL CHECK (medicines IN (0,1)),
+  mobility INTEGER NOT NULL CHECK (mobility IN (0,1)),
+  continence INTEGER NOT NULL CHECK (continence IN (0,1)),
+  reason TEXT NOT NULL DEFAULT '',                         -- for a person aged 50 to 64: the condition that raises the risk; never in the activity log
+  assessed_at TEXT NOT NULL,
+  assessed_by INTEGER NOT NULL REFERENCES users(id),
+  CHECK (vision + blood_pressure + delirium + medicines + mobility + continence >= 1)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_falls_admission_per_visit ON falls_assessments(visit_id) WHERE kind = 'admission';
+CREATE INDEX IF NOT EXISTS idx_falls_assessments_patient ON falls_assessments(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_falls_assessments_visit ON falls_assessments(clinic_id, visit_id);
+CREATE TABLE IF NOT EXISTS inpatient_falls (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  fell_at TEXT NOT NULL,
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  checked_first INTEGER NOT NULL CHECK (checked_first IN (0,1)),
+  injury_signs INTEGER NOT NULL CHECK (injury_signs IN (0,1)),
+  moved_safely INTEGER CHECK (moved_safely IN (0,1)),
+  head_injury INTEGER NOT NULL CHECK (head_injury IN (0,1)),
+  fast_track INTEGER NOT NULL CHECK (fast_track IN (0,1)),
+  examined_at TEXT,
+  examined_by INTEGER REFERENCES users(id),
+  harm TEXT CHECK (harm IN ('none','low','moderate','severe','death')),
+  CHECK ((moved_safely IS NULL) = (injury_signs = 0)),
+  CHECK (fast_track >= injury_signs AND fast_track >= head_injury),
+  CHECK ((examined_at IS NULL) = (examined_by IS NULL) AND (examined_at IS NULL) = (harm IS NULL)),
+  CHECK (examined_at IS NULL OR examined_at >= fell_at),
+  UNIQUE (visit_id, fell_at)
+);
+CREATE INDEX IF NOT EXISTS idx_inpatient_falls_patient ON inpatient_falls(clinic_id, patient_id);

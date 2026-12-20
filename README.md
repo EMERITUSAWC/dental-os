@@ -1,4 +1,4 @@
-# Dental OS, version 0.157
+# Dental OS, version 0.158
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.157: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.158: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -252,6 +252,7 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.155: blood clot (VTE) risk assessment on admission for people aged 16 or over, reassessments, the first dose of drug prophylaxis within 14 hours, a list of stays waiting and a report (NICE NG89).
 - 0.156: pressure ulcer care for adults admitted: risk assessments, changes of position every 6 or 4 hours, ulcers by category present on admission or acquired, a board and a report (NICE CG179).
 - 0.157: nursing shift handover for each ward in a set order (situation, background, assessment, recommendation), given when everyone in a bed has an entry, accepted by someone else, and a report.
+- 0.158: falls in hospital: the falls assessment for inpatients aged 65 or over (or 50 to 64 with a condition), its six audited parts, due again weekly or after a fall; each fall with the check before moving, signs of injury, safe handling, head injury and fast-track, and the medical examination within 12 hours or 30 minutes with the harm; board and report (NICE NG249, QS86).
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

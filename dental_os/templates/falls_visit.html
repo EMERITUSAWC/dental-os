@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Falls in hospital") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a>: {{ _("falls") }}</h1>
+<p class="small"><a href="{{ url_for('falls.board') }}">{{ _("Falls in hospital") }}</a></p>
+{% set open = v.status == 'in' and v.visit_type in stay_types %}
+<section class="card"><h2>{{ _("Falls assessments") }}</h2>
+{% if data.assessments %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("Parts done") }}</th><th>{{ _("Condition") }}</th></tr>
+  {% for a in data.assessments %}<tr><td class="nw">{{ a.assessed_at }}</td>
+    <td>{% for k, l in parts.items() %}{% if a[k] %}<span class="pill">{{ _(l) }}</span> {% endif %}{% endfor %}</td><td>{{ a.reason }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No falls assessment yet.") }}</p>{% endif %}
+{% if open %}<form method="post" action="{{ url_for('falls.assess', vid=v.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  {% for k, l in parts.items() %}<label><input type="checkbox" name="{{ k }}" value="1"> {{ _(l) }}</label>{% endfor %}
+  <input name="reason" maxlength="80" placeholder="{{ _('Aged 50 to 64: the condition that raises the risk') }}" aria-label="{{ _('Condition that raises the risk') }}">
+  <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the assessment') }}">
+  <button class="primary" type="submit">{{ _("Record the assessment") }}</button></form>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Falls during this stay") }}</h2>
+{% if data.falls %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("After the fall") }}</th><th>{{ _("Medical examination") }}</th></tr>
+  {% for f in data.falls %}<tr><td class="nw">{{ f.fell_at }}{% if f.fast_track %} <span class="pill warn">{{ _("Fast-tracked") }}</span>{% endif %}</td>
+    <td class="small">{{ _("Checked before moving") if f.checked_first else _("Not checked before moving") }}{% if f.injury_signs %}; {{ _("signs of a fracture or spinal injury") }}; {{ _("moved safely") if f.moved_safely else _("not moved safely") }}{% endif %}{% if f.head_injury %}; {{ _("head injury") }}{% endif %}</td>
+    <td>{% if f.examined_at %}{{ f.examined_at }}: {{ _(harms[f.harm]) }}{% elif user.role in ('manager', 'dentist') %}<form method="post" action="{{ url_for('falls.examine', fid=f.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <select name="harm" aria-label="{{ _('Harm') }}">{% for k, l in harms.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+      <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the examination') }}"><button type="submit">{{ _("Examined") }}</button></form>
+      {% else %}<span class="muted small">{{ _("Due by %(t)s", t=f.due) }}</span>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No fall is recorded on this stay.") }}</p>{% endif %}
+{% if open %}<form method="post" action="{{ url_for('falls.fall', vid=v.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <select name="checked_first" aria-label="{{ _('Checked for injury before moving?') }}"><option value="">{{ _("Checked for injury before moving?") }}</option><option value="yes">{{ _("Yes") }}</option><option value="no">{{ _("No") }}</option></select>
+  <select name="injury_signs" aria-label="{{ _('Signs of a fracture or spinal injury?') }}"><option value="">{{ _("Signs of a fracture or spinal injury?") }}</option><option value="yes">{{ _("Yes") }}</option><option value="no">{{ _("No") }}</option></select>
+  <select name="moved_safely" aria-label="{{ _('If so, moved with safe manual handling?') }}"><option value="">{{ _("If so, moved with safe manual handling?") }}</option><option value="yes">{{ _("Yes") }}</option><option value="no">{{ _("No") }}</option></select>
+  <select name="head_injury" aria-label="{{ _('Head injury?') }}"><option value="">{{ _("Head injury?") }}</option><option value="yes">{{ _("Yes") }}</option><option value="no">{{ _("No") }}</option></select>
+  <label><input type="checkbox" name="vulnerable" value="1"> {{ _("Fast-track: highly vulnerable to injury, or could not be moved") }}</label>
+  <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the fall') }}">
+  <button type="submit">{{ _("Record the fall") }}</button></form>{% endif %}
+</section>
+{% endblock %}

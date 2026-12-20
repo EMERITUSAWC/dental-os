@@ -387,7 +387,7 @@ def create_app(test_config=None):
             abort(404)
         return app.response_class(text, mimetype="text/plain")
 
-    from . import auth, views, clinical, record, commercial, finance, comms, public, api, ops, privacy, wahook, diaryviews, care, practice, payonline, voiceviews, sterilviews, ediviews, nhsviews, orthoviews, statementviews, reportviews, teamviews, mailviews, smsviews, formviews, implantviews, payviews, govviews, cpdviews, feeviews, mergeviews, reactviews, moneyviews, aftercareviews, kitviews, autocodeviews, closedviews, migrateviews, backupviews, ghclaimviews, platformviews, pilotviews, xrayaiviews, chairviews, rxviews, fhirapi, hl7api, assistantviews, complianceviews, hqviews, huddleviews, visitviews, wardviews, pharmacyviews, labtestviews, imagingorderviews, emergencyviews, theatreviews, nursingviews, hospitalbillviews, specialtyviews, problemviews, wardmedviews, dischargeviews, maternityviews, immuniseviews, tbviews, malariaviews, deathviews, bloodviews, sickleviews, hivviews, cervicalviews, stewardviews, sepsisviews, vteviews, pressureviews, handoverviews
+    from . import auth, views, clinical, record, commercial, finance, comms, public, api, ops, privacy, wahook, diaryviews, care, practice, payonline, voiceviews, sterilviews, ediviews, nhsviews, orthoviews, statementviews, reportviews, teamviews, mailviews, smsviews, formviews, implantviews, payviews, govviews, cpdviews, feeviews, mergeviews, reactviews, moneyviews, aftercareviews, kitviews, autocodeviews, closedviews, migrateviews, backupviews, ghclaimviews, platformviews, pilotviews, xrayaiviews, chairviews, rxviews, fhirapi, hl7api, assistantviews, complianceviews, hqviews, huddleviews, visitviews, wardviews, pharmacyviews, labtestviews, imagingorderviews, emergencyviews, theatreviews, nursingviews, hospitalbillviews, specialtyviews, problemviews, wardmedviews, dischargeviews, maternityviews, immuniseviews, tbviews, malariaviews, deathviews, bloodviews, sickleviews, hivviews, cervicalviews, stewardviews, sepsisviews, vteviews, pressureviews, handoverviews, fallsviews
     app.register_blueprint(auth.bp)
     app.register_blueprint(views.bp)
     app.register_blueprint(clinical.bp)
@@ -472,6 +472,7 @@ def create_app(test_config=None):
     app.register_blueprint(vteviews.bp)
     app.register_blueprint(pressureviews.bp)
     app.register_blueprint(handoverviews.bp)
+    app.register_blueprint(fallsviews.bp)
     app.register_blueprint(immuniseviews.bp)
     app.register_blueprint(hospitalbillviews.bp)
     app.register_blueprint(specialtyviews.bp)
