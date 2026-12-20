@@ -79,7 +79,8 @@ def import_tariffs():
         return redirect(url_for("hospitalbill.tariffs"))
     keep = request.form.get("keep") == "1"
     try:
-        result = HB.import_list(db, g.clinic, g.user["id"], up.filename, up.read(HB.migrate.MAX_BYTES + 1), _payer_arg(), keep=keep)
+        result = HB.import_list(db, g.clinic, g.user["id"], up.filename, up.read(HB.migrate.MAX_BYTES + 1), _payer_arg(), keep=keep,
+                              starts_on=request.form.get("starts_on"))
     except HB.HospitalBillError as exc:
         db.rollback()
         flash(str(exc), "error")
