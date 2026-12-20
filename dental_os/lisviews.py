@@ -1,0 +1,171 @@
+"""Laboratory screens (version 0.76): catalogue, orders, specimens, results, release, corrections."""
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+
+from .auth import clinical_required, manager_required
+from .db import get_db
+from .services import lis as L, permissions
+from .views import _patient_or_404
+
+bp = Blueprint("lis", __name__)
+
+
+def _fail(exc):
+    get_db().rollback()
+    flash(str(exc), "error")
+
+
+def _signer():
+    if not permissions.can_sign(g.user):
+        abort(403)
+
+
+def _order_or_404(oid):
+    o = L.get_order(get_db(), g.clinic["id"], oid)
+    if not o:
+        abort(404)
+    return o
+
+
+def _back(oid):
+    return redirect(url_for("lis.order", oid=oid))
+
+
+@bp.get("/lis")
+@clinical_required
+def home():
+    db, cid = get_db(), g.clinic["id"]
+    status = request.args.get("status")
+    status = status if status in L.STATUS else None
+    return render_template("lis_home.html", att=L.attention(db, cid), rows=L.orders(db, cid, status), status=status, labels=L.STATUS, flags=L.FLAGS)
+
+
+@bp.route("/lis/catalogue", methods=["GET", "POST"])
+@manager_required
+def catalogue():
+    db = get_db()
+    if request.method == "POST":
+        f = request.form
+        try:
+            L.save_test(db, g.clinic, g.user["id"], f.get("code"), f.get("name"), f.get("unit"), f.get("ref_low"), f.get("ref_high"),
+                        f.get("crit_low"), f.get("crit_high"), tid=f.get("tid", type=int), active=f.get("active", "1") == "1")
+            db.commit()
+            flash("Saved.", "ok")
+        except L.LisError as exc:
+            _fail(exc)
+        return redirect(url_for("lis.catalogue"))
+    return render_template("lis_catalogue.html", rows=L.tests(db, g.clinic["id"]))
+
+
+@bp.route("/lis/orders/new", methods=["GET", "POST"])
+@clinical_required
+def order_new():
+    db = get_db()
+    pid = request.values.get("pid", type=int)
+    patient = _patient_or_404(pid) if pid else None
+    if not patient:
+        flash("Open a patient first, then choose New lab order on their Lab results tab.", "error")
+        return redirect(url_for("views.patients"))
+    if request.method == "POST":
+        ids = [int(x) for x in request.form.getlist("test_id") if x.isdigit()]
+        try:
+            oid = L.place_order(db, g.clinic, g.user["id"], pid, ids, request.form.get("note"))
+            db.commit()
+            flash("Order placed.", "ok")
+            return _back(oid)
+        except L.LisError as exc:
+            _fail(exc)
+    return render_template("lis_order_new.html", p=patient, tests=L.tests(db, g.clinic["id"], active_only=True))
+
+
+@bp.get("/lis/orders/<int:oid>")
+@clinical_required
+def order(oid):
+    db, cid = get_db(), g.clinic["id"]
+    o = _order_or_404(oid)
+    patient = db.execute("SELECT * FROM patients WHERE id = ? AND clinic_id = ?", (o["patient_id"], cid)).fetchone()
+    return render_template("lis_order.html", o=o, p=patient, items=L.items(db, cid, oid), eff=L.effective(db, cid, oid),
+                           labels=L.STATUS, flags=L.FLAGS, can_sign=permissions.can_sign(g.user))
+
+
+@bp.post("/lis/orders/<int:oid>/collect")
+@clinical_required
+def collect(oid):
+    _order_or_404(oid)
+    db = get_db()
+    try:
+        L.collect(db, g.clinic, g.user["id"], oid, request.form.get("specimen"))
+        db.commit()
+        flash("Specimen recorded.", "ok")
+    except L.LisError as exc:
+        _fail(exc)
+    return _back(oid)
+
+
+@bp.post("/lis/items/<int:item_id>/result")
+@clinical_required
+def result(item_id):
+    db = get_db()
+    row = db.execute("SELECT order_id FROM lis_order_items WHERE id = ? AND clinic_id = ?", (item_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    try:
+        L.record_result(db, g.clinic, g.user["id"], item_id, request.form.get("value"))
+        db.commit()
+        flash("Result saved.", "ok")
+    except L.LisError as exc:
+        _fail(exc)
+    return _back(row["order_id"])
+
+
+@bp.post("/lis/orders/<int:oid>/release")
+@clinical_required
+def release(oid):
+    _signer()
+    _order_or_404(oid)
+    db = get_db()
+    try:
+        L.release(db, g.clinic, g.user["id"], oid)
+        db.commit()
+        flash("Released.", "ok")
+    except L.LisError as exc:
+        _fail(exc)
+    return _back(oid)
+
+
+@bp.post("/lis/orders/<int:oid>/cancel")
+@clinical_required
+def cancel(oid):
+    _signer()
+    _order_or_404(oid)
+    db = get_db()
+    try:
+        L.cancel(db, g.clinic, g.user["id"], oid, request.form.get("reason"))
+        db.commit()
+        flash("Order cancelled.", "ok")
+    except L.LisError as exc:
+        _fail(exc)
+    return _back(oid)
+
+
+@bp.post("/lis/items/<int:item_id>/correct")
+@clinical_required
+def correct(item_id):
+    _signer()
+    db = get_db()
+    row = db.execute("SELECT order_id FROM lis_order_items WHERE id = ? AND clinic_id = ?", (item_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    try:
+        L.correct_result(db, g.clinic, g.user["id"], item_id, request.form.get("value"), request.form.get("reason"))
+        db.commit()
+        flash("Correction recorded. The original is kept.", "ok")
+    except L.LisError as exc:
+        _fail(exc)
+    return _back(row["order_id"])
+
+
+@bp.get("/patients/<int:pid>/lab-results")
+@clinical_required
+def patient(pid):
+    p = _patient_or_404(pid)
+    return render_template("lis_patient.html", p=p, rows=L.orders(get_db(), g.clinic["id"], patient_id=pid), labels=L.STATUS)

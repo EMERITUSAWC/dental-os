@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("New lab order") }}{% endblock %}
+{% block body %}
+<h1>{{ p.first_name }} {{ p.last_name }}</h1>
+{{ tabs(p, 'labresults') }}
+<form method="post" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="pid" value="{{ p.id }}">
+  <h2>{{ _("New lab order") }}</h2>
+  {% if tests %}<fieldset><legend>{{ _("Tests") }}</legend>
+  {% for t in tests %}<label class="check"><input type="checkbox" name="test_id" value="{{ t.id }}"> <span>{{ t.name }} ({{ t.code }})</span></label>{% endfor %}
+  </fieldset>
+  <label for="note">{{ _("Note for the laboratory") }}</label><input id="note" name="note" maxlength="300">
+  <p><button class="primary" type="submit">{{ _("Place order") }}</button></p>
+  {% else %}<p class="muted">{{ _("No tests are set up yet. A manager adds them in the Test catalogue.") }}</p>{% endif %}
+</form>
+{% endblock %}

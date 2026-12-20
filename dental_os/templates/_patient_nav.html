@@ -26,6 +26,7 @@
   {% if can('memberships') %}<a href="{{ url_for('commercial.patient_instalments', pid=p.id) }}" class="{{ 'on' if active == 'instalments' }}">{{ _("Instalments") }}</a>{% endif %}
   {% if can('memberships') %}<a href="{{ url_for('commercial.patient_membership', pid=p.id) }}" class="{{ 'on' if active == 'membership' }}">{{ _("Membership") }}</a>{% endif %}
   {% if can('lab') %}<a href="{{ url_for('ops.patient_lab', pid=p.id) }}" class="{{ 'on' if active == 'lab' }}">{{ _("Lab") }}</a>{% endif %}
+  {% if can('laboratory') and user.role != 'front_desk' %}<a href="{{ url_for('lis.patient', pid=p.id) }}" class="{{ 'on' if active == 'labresults' }}">{{ _("Lab results") }}</a>{% endif %}
   {% if can('patients') %}<a href="{{ url_for('cforms.patient_forms', pid=p.id) }}" class="{{ 'on' if active == 'forms' }}">{{ _("Forms") }}</a>{% endif %}
   {% if can('messages') %}<a href="{{ url_for('comms.patient_messages', pid=p.id) }}" class="{{ 'on' if active == 'messages' }}">{{ _("Messages") }}</a>{% endif %}
   {% if can('clinical') %}<a href="{{ url_for('care.contacts', pid=p.id) }}" class="{{ 'on' if active == 'contacts' }}">{{ _("Contact log") }}</a>{% endif %}

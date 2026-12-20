@@ -40,7 +40,7 @@ DIRECT = ["erx_sends", "xray_ai_reads", "aftercare_given", "refunds", "reactivat
           "tooth_conditions", "perio_charts", "clinical_notes", "consents", "patient_files", "treatment_plans", "memberships",
           "payment_plans", "patient_cover", "claims", "invoices", "outbox", "booking_requests", "intake_submissions", "lab_cases",
           "data_requests", "prescriptions", "referrals_out", "vitals", "letters", "contact_log", "image_mounts", "tasks", "pay_links",
-          "calls", "steri_packs", "nhs_courses", "imaging_requests", "ortho_cases", "statement_items", "staff_messages", "saved_cards", "card_charges", "form_responses"]
+          "calls", "steri_packs", "nhs_courses", "imaging_requests", "ortho_cases", "statement_items", "staff_messages", "saved_cards", "card_charges", "form_responses", "lis_orders"]
 # child table -> (column that points at the parent, parent table). Rows are found through the parent.
 CHILD = {"rx_links": ("prescription_id", "prescriptions"), "xray_checks": ("file_id", "patient_files"), "xray_ai_findings": ("read_id", "xray_ai_reads"), "kit_uses": ("procedure_id", "procedures"), "complaint_steps": ("complaint_id", "complaints"), "perio_readings": ("chart_id", "perio_charts"), "plan_items": ("plan_id", "treatment_plans"),
          "plan_events": ("plan_id", "treatment_plans"), "membership_charges": ("membership_id", "memberships"),
@@ -49,7 +49,8 @@ CHILD = {"rx_links": ("prescription_id", "prescriptions"), "xray_checks": ("file
          "lab_events": ("case_id", "lab_cases"), "prescription_items": ("prescription_id", "prescriptions"),
          "image_mount_slots": ("mount_id", "image_mounts"), "cover_benefits": ("cover_id", "patient_cover"),
          "cover_limits": ("cover_id", "patient_cover"), "ortho_visits": ("case_id", "ortho_cases"),
-         "ortho_contracts": ("case_id", "ortho_cases"), "ortho_charges": ("contract_id", "ortho_contracts")}
+         "ortho_contracts": ("case_id", "ortho_cases"), "ortho_charges": ("contract_id", "ortho_contracts"),
+         "lis_order_items": ("order_id", "lis_orders"), "lis_corrections": ("item_id", "lis_order_items")}
 NOT_RECORDS = {"erx_network": "the clinic's e-prescribing network, its address and its key (encrypted); nothing about any patient",
                "xray_ai_account": "the clinic's X-ray AI company, its address and its key (encrypted); nothing about any patient",
                "aftercare_sheets": "the clinic's own printed advice for each kind of treatment; nothing about any patient",

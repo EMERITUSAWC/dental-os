@@ -189,6 +189,7 @@ LOCKED = ("audit_log", "audit_seals")        # 0.67: rows go in and are never ch
 LOCKED_MESSAGE = "The activity log cannot be changed or deleted."
 
 
+LIS_LOCKED_MESSAGE = "A released lab result cannot be changed or deleted. Record a correction with a reason."
 NOTE_LOCKED_MESSAGE = "A signed clinical note cannot be changed or deleted. Add an addendum."
 PAYMENT_LOCKED_MESSAGE = "A recorded payment cannot be changed or deleted. Void it with a reason and record it again."
 PAYMENT_FIELDS = ("amount_p", "method", "receipt_no", "received_on", "clinic_id", "purpose", "reference", "created_at")
@@ -214,8 +215,22 @@ def lock_logs(conn):
         conn.execute(f"CREATE TRIGGER IF NOT EXISTS payment_keep BEFORE UPDATE ON payments WHEN ({paid}) OR (OLD.voided = 1 AND NEW.voided = 0) "
                      f"BEGIN SELECT RAISE(ABORT, '{PAYMENT_LOCKED_MESSAGE}'); END")
         conn.execute(f"CREATE TRIGGER IF NOT EXISTS payment_no_delete BEFORE DELETE ON payments BEGIN SELECT RAISE(ABORT, '{PAYMENT_LOCKED_MESSAGE}'); END")
+        # 0.76: a released lab result is locked, and corrections are never changed or removed.
+        for op in ("UPDATE", "DELETE"):
+            conn.execute(f"CREATE TRIGGER IF NOT EXISTS lis_item_keep_{op.lower()} BEFORE {op} ON lis_order_items "
+                         "WHEN (SELECT status FROM lis_orders WHERE id = OLD.order_id) = 'released' "
+                         f"BEGIN SELECT RAISE(ABORT, '{LIS_LOCKED_MESSAGE}'); END")
+            conn.execute(f"CREATE TRIGGER IF NOT EXISTS lis_corrections_no_{op.lower()} BEFORE {op} ON lis_corrections "
+                         f"BEGIN SELECT RAISE(ABORT, '{LIS_LOCKED_MESSAGE}'); END")
         conn.commit()
         return
+    conn._exec("CREATE OR REPLACE FUNCTION dos_keep_lis_item() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+               "IF (SELECT status FROM lis_orders WHERE id = OLD.order_id) = 'released' THEN "
+               f"RAISE EXCEPTION '{LIS_LOCKED_MESSAGE}'; END IF; IF TG_OP = 'DELETE' THEN RETURN OLD; END IF; RETURN NEW; END $$")
+    conn._exec("CREATE OR REPLACE TRIGGER lis_item_keep BEFORE UPDATE OR DELETE ON lis_order_items FOR EACH ROW EXECUTE FUNCTION dos_keep_lis_item()")
+    conn._exec("CREATE OR REPLACE FUNCTION dos_keep_lis_correction() RETURNS trigger LANGUAGE plpgsql AS "
+               f"$$ BEGIN RAISE EXCEPTION '{LIS_LOCKED_MESSAGE}'; END $$")
+    conn._exec("CREATE OR REPLACE TRIGGER lis_corrections_keep BEFORE UPDATE OR DELETE ON lis_corrections FOR EACH ROW EXECUTE FUNCTION dos_keep_lis_correction()")
     changed = " OR ".join(f"NEW.{f} IS DISTINCT FROM OLD.{f}" for f in NOTE_FIELDS)
     conn._exec("CREATE OR REPLACE FUNCTION dos_keep_note() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
                "IF OLD.status = 'signed' AND (TG_OP = 'DELETE' OR " + changed + ") THEN "

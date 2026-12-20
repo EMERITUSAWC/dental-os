@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Lab results,") }} {{ p.first_name }} {{ p.last_name }}{% endblock %}
+{% block body %}
+<h1>{{ p.first_name }} {{ p.last_name }}</h1>
+{{ tabs(p, 'labresults') }}
+<div class="row spread"><h2>{{ _("Lab results") }}</h2><a class="btn primary" href="{{ url_for('lis.order_new', pid=p.id) }}">{{ _("New lab order") }}</a></div>
+<section class="card">{% if rows %}<table><thead><tr><th>{{ _("Order") }}</th><th>{{ _("Ordered") }}</th><th>{{ _("Status") }}</th></tr></thead><tbody>
+{% for r in rows %}<tr><td><a href="{{ url_for('lis.order', oid=r.id) }}">{{ r.order_no }}</a></td><td>{{ r.ordered_at }}</td><td>{{ _(labels[r.status]) }}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="muted">{{ _("No lab orders for this patient.") }}</p>{% endif %}</section>
+{% endblock %}

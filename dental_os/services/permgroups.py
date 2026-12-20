@@ -29,6 +29,7 @@ AREAS = {
     "reports": ("Reports and key numbers", ["clinical.report_view", "clinical.takings", "ops.kpi", "ops.group_view", "reports.", "practice.day_sheet",
                                             "practice.production", "finance.ageing_report", "huddle.goals"]),
     "lab": ("Lab cases", ["ops.lab", "ops.patient_lab"]),
+    "laboratory": ("Laboratory results", ["lis."]),
     "stock": ("Stock", ["ops.stock", "kits."]),
     "sterilisation": ("Sterilisation", ["steri."]),
     "nhs": ("NHS courses and FP17s", ["nhs."]),

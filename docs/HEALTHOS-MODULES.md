@@ -23,7 +23,7 @@ My estimate of the full HealthOS vision built: about 5 percent. Of the shared fo
 | 6 | Consent, privacy, audit | Exists: consent forms, access log, locked audit rows, data rights | Lawyer's confirmation of periods | 1 |
 | 7 | Patient portal and messaging | Exists: private link, WhatsApp, SMS, email | Results release, secure chat | 1 |
 | 8 | Pharmacy and prescribing | Partly: prescriptions, pharmacy check page | Stock-linked dispensing, drug interaction data | 2 |
-| 9 | Laboratory (LIS) | Not started (dental lab cases only) | Orders, specimens, results, reference ranges, instrument links | 2 |
+| 9 | Laboratory (LIS) | Started on branch feat/lab-module-2026-12-20: test catalogue, orders, specimen, typed results with range flags, release, locked corrections. No machine links, no barcodes, no QC charts. | Orders, specimens, results, reference ranges, instrument links | 2 |
 | 10 | Radiology and imaging (PACS-lite) | Partly: DICOM viewer, imaging bridge, compare over time | Orders, reports, worklists | 2 |
 | 11 | Inventory and procurement | Exists: stock, expiry, reorder, suppliers | Purchase orders, multi-store | 2 |
 | 12 | Interoperability (FHIR, HL7) | Partly: FHIR read API, webhooks | Write APIs, HL7 v2 for lab machines | 2 |

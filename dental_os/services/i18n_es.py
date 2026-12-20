@@ -140,6 +140,7 @@ WORDS = {
     "Keep this card for later payments (optional).": "Guardar esta tarjeta para pagos posteriores (opcional).",
     "Keep this card. Show it to any dentist or doctor who treats you, and before a scan.": "Guarde esta tarjeta. Enséñela a cualquier dentista o médico que le trate, y antes de una prueba de imagen.",
     "Lab": "Laboratorio",
+    "Lab results": "Resultados de laboratorio",
     "Last four digits of your phone number": "Últimos cuatro dígitos de su teléfono",
     "Last name": "Apellidos",
     "Leave": "Salir",

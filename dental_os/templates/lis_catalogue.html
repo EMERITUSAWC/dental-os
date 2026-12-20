@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_lis_tabs.html" import tabs with context %}
+{% block title %}{{ _("Test catalogue") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Test catalogue") }}</h1>
+{{ tabs('catalogue') }}
+<p class="muted small">{{ _("Enter the ranges your laboratory gives for each test. A test with no ranges takes a written result. Changing a range never changes an order already placed.") }}</p>
+<section class="card"><h2>{{ _("Tests") }}</h2>
+  {% for t in rows %}<form method="post" class="row">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="tid" value="{{ t.id }}">
+    <label class="sr-only" for="c{{ t.id }}">{{ _("Code") }}</label><input id="c{{ t.id }}" name="code" value="{{ t.code }}" maxlength="20" size="8">
+    <label class="sr-only" for="n{{ t.id }}">{{ _("Name") }}</label><input id="n{{ t.id }}" name="name" value="{{ t.name }}" maxlength="80">
+    <label class="sr-only" for="u{{ t.id }}">{{ _("Unit") }}</label><input id="u{{ t.id }}" name="unit" value="{{ t.unit }}" maxlength="20" size="8">
+    <label class="sr-only" for="rl{{ t.id }}">{{ _("Lowest normal") }}</label><input id="rl{{ t.id }}" name="ref_low" value="{{ t.ref_low or '' }}" size="6" placeholder="{{ _('Low') }}">
+    <label class="sr-only" for="rh{{ t.id }}">{{ _("Highest normal") }}</label><input id="rh{{ t.id }}" name="ref_high" value="{{ t.ref_high or '' }}" size="6" placeholder="{{ _('High') }}">
+    <label class="sr-only" for="cl{{ t.id }}">{{ _("Critical low") }}</label><input id="cl{{ t.id }}" name="crit_low" value="{{ t.crit_low or '' }}" size="6" placeholder="{{ _('Critical low') }}">
+    <label class="sr-only" for="ch{{ t.id }}">{{ _("Critical high") }}</label><input id="ch{{ t.id }}" name="crit_high" value="{{ t.crit_high or '' }}" size="6" placeholder="{{ _('Critical high') }}">
+    <label class="sr-only" for="a{{ t.id }}">{{ _("In use") }}</label><select id="a{{ t.id }}" name="active"><option value="1" {{ 'selected' if t.active }}>{{ _("In use") }}</option><option value="0" {{ 'selected' if not t.active }}>{{ _("Switched off") }}</option></select>
+    <button type="submit">{{ _("Save") }}</button>
+  </form>{% endfor %}
+  <form method="post" class="row">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label class="sr-only" for="code">{{ _("Code") }}</label><input id="code" name="code" placeholder="{{ _('Code, for example HB') }}" maxlength="20" required>
+    <label class="sr-only" for="name">{{ _("Name") }}</label><input id="name" name="name" placeholder="{{ _('Name') }}" maxlength="80" required>
+    <label class="sr-only" for="unit">{{ _("Unit") }}</label><input id="unit" name="unit" placeholder="{{ _('Unit') }}" maxlength="20" size="8">
+    <label class="sr-only" for="ref_low">{{ _("Lowest normal") }}</label><input id="ref_low" name="ref_low" placeholder="{{ _('Low') }}" size="6">
+    <label class="sr-only" for="ref_high">{{ _("Highest normal") }}</label><input id="ref_high" name="ref_high" placeholder="{{ _('High') }}" size="6">
+    <label class="sr-only" for="crit_low">{{ _("Critical low") }}</label><input id="crit_low" name="crit_low" placeholder="{{ _('Critical low') }}" size="6">
+    <label class="sr-only" for="crit_high">{{ _("Critical high") }}</label><input id="crit_high" name="crit_high" placeholder="{{ _('Critical high') }}" size="6">
+    <button class="primary" type="submit">{{ _("Add test") }}</button>
+  </form>
+</section>
+{% endblock %}

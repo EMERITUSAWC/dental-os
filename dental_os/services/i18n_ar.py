@@ -140,6 +140,7 @@ WORDS = {
     "Keep this card for later payments (optional).": "احتفظ بهذه البطاقة للدفعات اللاحقة (اختياري).",
     "Keep this card. Show it to any dentist or doctor who treats you, and before a scan.": "احتفظ بهذه البطاقة. أظهرها لأي طبيب أسنان أو طبيب يعالجك، وقبل أي تصوير.",
     "Lab": "المختبر",
+    "Lab results": "نتائج المختبر",
     "Last four digits of your phone number": "آخر أربعة أرقام من رقم هاتفك",
     "Last name": "اسم العائلة",
     "Leave": "مغادرة",

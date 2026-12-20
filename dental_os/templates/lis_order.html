@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_lis_tabs.html" import tabs with context %}
+{% block title %}{{ o.order_no }}{% endblock %}
+{% block body %}
+<h1>{{ o.order_no }}: {{ p.first_name }} {{ p.last_name }}</h1>
+{{ tabs('home') }}
+<p>{{ _("Status") }}: <strong>{{ _(labels[o.status]) }}</strong>{% if o.specimen %} · {{ _("Specimen") }}: {{ o.specimen }}{% endif %}{% if o.note %} · {{ o.note }}{% endif %}</p>
+{% if o.status == 'cancelled' %}<p class="muted">{{ _("Cancelled") }}: {{ o.cancel_reason }}</p>{% endif %}
+{% if o.status == 'ordered' %}<form method="post" action="{{ url_for('lis.collect', oid=o.id) }}" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label for="specimen">{{ _("Specimen collected") }}</label><input id="specimen" name="specimen" maxlength="100" placeholder="{{ _('For example blood, EDTA tube') }}" required>
+  <button class="primary" type="submit">{{ _("Record specimen") }}</button>
+</form>{% endif %}
+<section class="card"><h2>{{ _("Results") }}</h2>
+<table><thead><tr><th>{{ _("Test") }}</th><th>{{ _("Normal range") }}</th><th>{{ _("Result") }}</th><th>{{ _("Flag") }}</th><th></th></tr></thead><tbody>
+{% for it in items %}{% set e = eff[loop.index0] %}<tr>
+  <td>{{ it.name }}</td>
+  <td>{% if it.ref_low is not none or it.ref_high is not none %}{{ it.ref_low or '' }} to {{ it.ref_high or '' }} {{ it.unit }}{% endif %}</td>
+  <td>{% if o.status in ('collected', 'resulted') %}<form method="post" action="{{ url_for('lis.result', item_id=it.id) }}" class="row">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}"><label class="sr-only" for="v{{ it.id }}">{{ _("Result") }}</label>
+      <input id="v{{ it.id }}" name="value" value="{{ it.result_value or '' }}" maxlength="200" size="10" required><button type="submit">{{ _("Save") }}</button></form>
+    {% else %}{{ e.value if e.value is not none else '' }} {{ it.unit }}{% if e.corrected %} <span class="muted small">({{ _("corrected from") }} {{ e.original }}: {{ e.reason }})</span>{% endif %}{% endif %}</td>
+  <td>{% if e.flag and e.flag != 'text' %}{{ _(flags[e.flag]) }}{% endif %}</td>
+  <td>{% if o.status == 'released' and can_sign %}<form method="post" action="{{ url_for('lis.correct', item_id=it.id) }}" class="row">
+      <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <label class="sr-only" for="cv{{ it.id }}">{{ _("Corrected result") }}</label><input id="cv{{ it.id }}" name="value" size="8" placeholder="{{ _('Corrected') }}" required>
+      <label class="sr-only" for="cr{{ it.id }}">{{ _("Reason") }}</label><input id="cr{{ it.id }}" name="reason" maxlength="200" placeholder="{{ _('Reason') }}" required>
+      <button type="submit">{{ _("Correct") }}</button></form>{% endif %}</td>
+</tr>{% endfor %}
+</tbody></table></section>
+{% if can_sign %}
+{% if o.status == 'resulted' %}<form method="post" action="{{ url_for('lis.release', oid=o.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <button class="primary" type="submit">{{ _("Release results") }}</button></form>{% endif %}
+{% if o.status in ('ordered', 'collected', 'resulted') %}<form method="post" action="{{ url_for('lis.cancel', oid=o.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label for="reason">{{ _("Cancel this order: reason") }}</label><input id="reason" name="reason" maxlength="200" required><button type="submit">{{ _("Cancel order") }}</button></form>{% endif %}
+{% endif %}
+{% endblock %}

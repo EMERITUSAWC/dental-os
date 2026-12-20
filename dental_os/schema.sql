@@ -2811,3 +2811,71 @@ CREATE TABLE IF NOT EXISTS user_tours (
   done_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (user_id, tour)
 );
+
+-- Version 0.76: the laboratory module. Ranges are kept as text so they are read exactly; a copy goes on each order line.
+CREATE TABLE IF NOT EXISTS lis_tests (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  unit TEXT NOT NULL DEFAULT '',
+  ref_low TEXT,
+  ref_high TEXT,
+  crit_low TEXT,
+  crit_high TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, code)
+);
+
+CREATE TABLE IF NOT EXISTS lis_orders (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  order_no TEXT NOT NULL,
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  ordered_by INTEGER REFERENCES users(id),
+  ordered_at TEXT NOT NULL,
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'ordered' CHECK (status IN ('ordered','collected','resulted','released','cancelled')),
+  specimen TEXT,
+  collected_at TEXT,
+  collected_by INTEGER REFERENCES users(id),
+  released_at TEXT,
+  released_by INTEGER REFERENCES users(id),
+  cancel_reason TEXT,
+  cancelled_at TEXT,
+  UNIQUE (clinic_id, order_no)
+);
+CREATE INDEX IF NOT EXISTS idx_lis_orders ON lis_orders(clinic_id, status, id);
+CREATE INDEX IF NOT EXISTS idx_lis_orders_patient ON lis_orders(clinic_id, patient_id, id);
+
+CREATE TABLE IF NOT EXISTS lis_order_items (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  order_id INTEGER NOT NULL REFERENCES lis_orders(id),
+  test_id INTEGER NOT NULL REFERENCES lis_tests(id),
+  name TEXT NOT NULL,                                    -- copied from the test when the order was placed
+  unit TEXT NOT NULL DEFAULT '',
+  ref_low TEXT,
+  ref_high TEXT,
+  crit_low TEXT,
+  crit_high TEXT,
+  result_value TEXT,
+  flag TEXT CHECK (flag IS NULL OR flag IN ('normal','low','high','critical_low','critical_high','text')),
+  resulted_at TEXT,
+  resulted_by INTEGER REFERENCES users(id),
+  UNIQUE (order_id, test_id)
+);
+CREATE INDEX IF NOT EXISTS idx_lis_items ON lis_order_items(clinic_id, order_id);
+
+CREATE TABLE IF NOT EXISTS lis_corrections (             -- a released result is never changed: a correction is a new line
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  item_id INTEGER NOT NULL REFERENCES lis_order_items(id),
+  value TEXT NOT NULL,
+  flag TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  by_user INTEGER REFERENCES users(id),
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lis_corr ON lis_corrections(clinic_id, item_id, id);

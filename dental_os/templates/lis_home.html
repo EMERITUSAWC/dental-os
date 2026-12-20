@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_lis_tabs.html" import tabs with context %}
+{% block title %}{{ _("Laboratory") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Laboratory") }}</h1>
+{{ tabs('home') }}
+<section class="card"><h2>{{ _("Needs attention") }}</h2>
+  <ul>
+    <li>{{ _("Waiting for the specimen") }}: {{ att.to_collect }}</li>
+    <li>{{ _("Waiting for results") }}: {{ att.to_result }}</li>
+    <li>{{ _("Ready to release") }}: {{ att.to_release }}</li>
+    <li>{{ _("Critical results not yet released") }}: <strong>{{ att.critical }}</strong></li>
+  </ul>
+  <p class="muted small">{{ _("To order a test, open the patient and choose their Lab results tab.") }}</p>
+</section>
+<section class="card"><h2>{{ _("Orders") }}</h2>
+  <p>
+    <a href="{{ url_for('lis.home') }}">{{ _("All") }}</a>
+    {% for k, v in labels.items() %} | <a href="{{ url_for('lis.home', status=k) }}">{{ _(v) }}</a>{% endfor %}
+  </p>
+  {% if rows %}<table><thead><tr><th>{{ _("Order") }}</th><th>{{ _("Patient") }}</th><th>{{ _("Ordered") }}</th><th>{{ _("Status") }}</th></tr></thead><tbody>
+  {% for r in rows %}<tr><td><a href="{{ url_for('lis.order', oid=r.id) }}">{{ r.order_no }}</a></td><td>{{ r.first_name }} {{ r.last_name }}</td><td>{{ r.ordered_at }}</td><td>{{ _(labels[r.status]) }}</td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">{{ _("No orders yet.") }}</p>{% endif %}
+</section>
+{% endblock %}
