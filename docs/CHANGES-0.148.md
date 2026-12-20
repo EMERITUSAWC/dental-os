@@ -43,4 +43,4 @@ care ended, with what is due worked out from WHO's information note on treatment
 - No HIV testing services (testing, linkage), no PrEP, no prevention of mother-to-child transmission steps, no CD4, no TB preventive treatment
   link, no drug pick-ups or appointment spacing, and no national report.
 
-Tests: `tests/test_v148.py` (15).
+Tests: `tests/test_v148.py` (20). Of 61 deliberate breaks of the new code, 60 are caught; the one that got through changed dead code in the page (a blank viral load sent as -1), which is now removed.

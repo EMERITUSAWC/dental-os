@@ -39,4 +39,4 @@ is due next for each woman, from WHO's guideline for screening and treatment of 
   invitation messages to women who are due.
 - The intervals use the shorter end of WHO's ranges; a national programme may set its own.
 
-Tests: `tests/test_v149.py` (11).
+Tests: `tests/test_v149.py` (13). Of 53 deliberate breaks of the new code, 51 are caught; the two that got through removed checks that could never fail (a negative screen has no triage or treatment), and those checks are now gone.

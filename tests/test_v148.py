@@ -316,3 +316,42 @@ class Pages(Svc):
         self.assertEqual(asst.get("/hiv/patient/3").status_code, 404)
         self.assertNotEqual(self.login("desk").get("/hiv").status_code, 200)
         self.assertNotEqual(self.login("desk").get("/hiv/patient/2").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_struck_counselling_does_not_count(self):
+        c = self.case(art=-400)
+        self.vl(c, 5000, -10)
+        s = self.eac(c, -5)
+        self.assertEqual(self.show()["due"], [])
+        H.strike_counselling(self.conn, self.clinic, self.user("dent"), s, "wrong_value", now=day())
+        self.conn.commit()
+        self.assertEqual(self.show()["due"], ["counselling"])
+
+    def test_same_day_counselling_counts(self):
+        c = self.case(art=-400)
+        self.vl(c, 5000, -10)
+        self.eac(c, -10)
+        self.assertEqual(self.show()["due"], [])
+
+    def test_suppressed_before_is_no_failure(self):
+        c = self.case(art=-400)
+        self.vl(c, 500, -200)
+        self.eac(c, -150)
+        self.vl(c, 5000, -50)
+        self.assertEqual(self.show()["due"], ["counselling"])
+
+    def test_repeat_due_on_the_day(self):
+        c = self.case(art=-400)
+        self.vl(c, 5000, -91)
+        self.eac(c, -90)
+        self.assertEqual(self.show()["due"], ["repeat_vl"])
+        c2 = self.case(pid=2, art=-400, diag=-410)
+        self.vl(c2, 5000, -90)
+        self.eac(c2, -90)
+        self.assertEqual(self.show(2)["due"], [])
+
+    def test_first_test_on_the_early_line(self):
+        c = self.case(art=-400)
+        self.vl(c, 0, -400 + 305)                                     # exactly 60 days before the 12-month mark: counts as the year test
+        self.assertEqual(self.show()["next_vl"].isoformat(), iso(-400 + 305 + 365))
