@@ -5318,3 +5318,37 @@ CREATE TABLE IF NOT EXISTS theatre_team (
   UNIQUE (case_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_theatre_team_user ON theatre_team(clinic_id, user_id);
+
+-- 0.180: the recovery room. One stay per theatre case, from arrival after the person left the theatre to where they went; scores on the five
+-- Aldrete criteria (StatPearls, Table 1), 0 to 2 each, with the total kept and checked.
+CREATE TABLE IF NOT EXISTS recovery_stays (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL UNIQUE REFERENCES theatre_cases(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  arrived_at TEXT NOT NULL,
+  arrived_by INTEGER NOT NULL REFERENCES users(id),
+  discharged_at TEXT,
+  destination TEXT CHECK (destination IS NULL OR destination IN ('ward','day_unit','home','icu','theatre','other')),
+  discharged_by INTEGER REFERENCES users(id),
+  discharge_score INTEGER CHECK (discharge_score IS NULL OR discharge_score BETWEEN 0 AND 10),
+  CHECK ((discharged_at IS NULL AND destination IS NULL) OR (discharged_at IS NOT NULL AND destination IS NOT NULL AND discharged_at >= arrived_at)),
+  CHECK (destination IS NULL OR destination IN ('icu','theatre') OR discharge_score >= 8)
+);
+CREATE INDEX IF NOT EXISTS idx_recovery_stays_patient ON recovery_stays(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS recovery_scores (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  stay_id INTEGER NOT NULL REFERENCES recovery_stays(id),
+  scored_at TEXT NOT NULL,
+  activity INTEGER NOT NULL CHECK (activity BETWEEN 0 AND 2),
+  respiration INTEGER NOT NULL CHECK (respiration BETWEEN 0 AND 2),
+  circulation INTEGER NOT NULL CHECK (circulation BETWEEN 0 AND 2),
+  consciousness INTEGER NOT NULL CHECK (consciousness BETWEEN 0 AND 2),
+  oxygenation INTEGER NOT NULL CHECK (oxygenation BETWEEN 0 AND 2),
+  total INTEGER NOT NULL,
+  scored_by INTEGER NOT NULL REFERENCES users(id),
+  CHECK (total = activity + respiration + circulation + consciousness + oxygenation)
+);
+CREATE INDEX IF NOT EXISTS idx_recovery_scores_stay ON recovery_scores(clinic_id, stay_id);

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Recovery room") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('theatre.patient', pid=s.patient_id) }}">{{ s.first_name }} {{ s.last_name }}</a>: {{ _("recovery") }}</h1>
+<p class="small">{{ s.procedure_name }} | {{ _("Arrived") }} {{ s.arrived_at }} | <a href="{{ url_for('theatre.recovery_board') }}">{{ _("Recovery room") }}</a></p>
+{% if s.discharged_at %}<p class="card">{{ _("Left recovery at %(t)s for: %(d)s.", t=s.discharged_at, d=_(destinations[s.destination])) }}</p>{% endif %}
+<section class="card"><h2>{{ _("Aldrete scores") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Time") }}</th>{% for k, label, w in criteria %}<th>{{ _(label) }}</th>{% endfor %}<th>{{ _("Total") }}</th><th>{{ _("By") }}</th></tr>
+  {% for r in rows %}<tr><td class="nw">{{ r.scored_at }}</td>{% for k, label, w in criteria %}<td>{{ r[k] }}</td>{% endfor %}<td><strong>{{ r.total }}</strong></td><td>{{ r.display_name }}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("Not scored yet.") }}</p>{% endif %}
+</section>
+{% if not s.discharged_at %}
+<section class="card"><h2>{{ _("Score now") }}</h2>
+  <form method="post" action="{{ url_for('theatre.recovery_score', sid=s.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    {% for k, label, words in criteria %}<fieldset><legend>{{ _(label) }}</legend>
+      {% for n in (2, 1, 0) %}<label><input type="radio" name="{{ k }}" value="{{ n }}" required> {{ n }}: {{ _(words[n]) }}</label><br>{% endfor %}</fieldset>{% endfor %}
+    <label>{{ _("Time (blank for now)") }} <input type="datetime-local" name="at"></label>
+    <p class="row"><button class="primary" type="submit">{{ _("Record the score") }}</button></p>
+  </form>
+</section>
+<section class="card"><h2>{{ _("Leave recovery") }}</h2>
+  <p class="muted small">{{ _("To a ward, the day unit or home the latest score must be 8 or more. To intensive care or back to theatre, any score.") }}</p>
+  <form method="post" action="{{ url_for('theatre.recovery_discharge', sid=s.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select name="destination" aria-label="{{ _('Where the person is going') }}">{% for k, l in destinations.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+    <input type="datetime-local" name="at" aria-label="{{ _('Time (blank for now)') }}">
+    <button type="submit">{{ _("Record that they left") }}</button></form>
+</section>
+{% endif %}
+<p class="muted small">{{ _("Criteria and wording as in StatPearls, Aldrete Scoring System, Table 1 (2023), with oxygen saturation in place of colour.") }}</p>
+{% endblock %}

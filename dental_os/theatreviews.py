@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
-from .services import patients as P, permissions, surgerylist as SL, prefcards as PC, theatre as T, theatreitems as TI, theatresessions as TS, theatreteam as TT, whochecklist as WC
+from .services import patients as P, permissions, surgerylist as SL, prefcards as PC, theatre as T, theatreitems as TI, theatresessions as TS, theatreteam as TT, recovery as RC, whochecklist as WC
 from .services.timeutil import now_local
 
 bp = Blueprint("theatre", __name__)
@@ -90,7 +90,7 @@ def day():
 def report():
     today = now_local(g.clinic["timezone"]).strftime("%Y-%m-%d")
     start, end = request.args.get("start") or today, request.args.get("end") or today
-    data = counted = checked = used = team = None
+    data = counted = checked = used = team = recov = None
     try:
         data = T.report(get_db(), g.clinic, start, end)
         from .services import surgicalcounts as SC
@@ -98,10 +98,11 @@ def report():
         checked = WC.report(get_db(), g.clinic["id"], start, end)                  # 0.176
         used = TS.report(get_db(), g.clinic, start, end)                          # 0.178
         team = TT.report(get_db(), g.clinic, start, end)                          # 0.179
+        recov = RC.report(get_db(), g.clinic, start, end)                         # 0.180
     except T.TheatreError as exc:
         flash(str(exc), "error")
     return render_template("theatre_report.html", r=data, start=start, end=end, priorities=T.PRIORITIES, cancel_reasons=T.CANCEL_REASONS, counted=counted,
-                           checked=checked, phases=WC.PHASES, used=used, session_reasons=TS.CANCEL_REASONS, team=team, roles=TT.ROLES)
+                           checked=checked, phases=WC.PHASES, used=used, session_reasons=TS.CANCEL_REASONS, team=team, roles=TT.ROLES, recov=recov, destinations=RC.DESTINATIONS)
 
 
 @bp.get("/theatre/patient/<int:pid>")
@@ -561,3 +562,63 @@ def team_leave(cid, mid):
         abort(404)
     return _do(lambda: TT.leave(get_db(), g.clinic, g.user, mid, (request.form.get("at") or "").strip() or None), "The time they left is recorded.",
                url_for("theatre.team", cid=cid))
+
+
+# ------------------------------------------------------------------------------------------------------------------------- recovery (0.180)
+def _scores(f):
+    return {k: _whole(f.get(k)) for k, _l, _w in RC.CRITERIA}
+
+
+@bp.get("/theatre/recovery")
+@clinical_required
+def recovery_board():
+    return render_template("theatre_recovery.html", rows=RC.board(get_db(), g.clinic), need=RC.DISCHARGE_SCORE)
+
+
+@bp.post("/theatre/case/<int:cid>/recovery")
+@clinical_required
+def recovery_arrive(cid):
+    _case(cid)
+    db = get_db()
+    try:
+        sid = RC.arrive(db, g.clinic, g.user, cid, (request.form.get("at") or "").strip() or None)
+        db.commit()
+        flash("The arrival in recovery is recorded.", "ok")
+        return redirect(url_for("theatre.recovery_stay", sid=sid))
+    except T.TheatreError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for("theatre.recovery_board"))
+
+
+def _rstay(sid):
+    row = RC.get(get_db(), g.clinic["id"], sid)
+    if not row:
+        abort(404)
+    return row
+
+
+@bp.get("/theatre/recovery/<int:sid>")
+@clinical_required
+def recovery_stay(sid):
+    stay = _rstay(sid)
+    return render_template("theatre_recovery_stay.html", s=stay, rows=RC.scores(get_db(), g.clinic["id"], sid), criteria=RC.CRITERIA,
+                           destinations=RC.DESTINATIONS, need=RC.DISCHARGE_SCORE)
+
+
+@bp.post("/theatre/recovery/<int:sid>/score")
+@clinical_required
+def recovery_score(sid):
+    _rstay(sid)
+    f = request.form
+    return _do(lambda: RC.score(get_db(), g.clinic, g.user, sid, _scores(f), (f.get("at") or "").strip() or None), "The score is recorded.",
+               url_for("theatre.recovery_stay", sid=sid))
+
+
+@bp.post("/theatre/recovery/<int:sid>/discharge")
+@clinical_required
+def recovery_discharge(sid):
+    _rstay(sid)
+    f = request.form
+    return _do(lambda: RC.discharge(get_db(), g.clinic, g.user, sid, f.get("destination"), (f.get("at") or "").strip() or None),
+               "The person has left recovery.", url_for("theatre.recovery_stay", sid=sid))
