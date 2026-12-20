@@ -3,7 +3,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import permissions, cdregister as CD, pharm as P, pharmrecall as RC, prescriptions as RX, stock as ST
+from .services import permissions, cdregister as CD, pharm as P, pharmrecall as RC, prescriptions as RX, purchase as PO, stock as ST
 
 bp = Blueprint("pharm", __name__)
 
@@ -29,7 +29,7 @@ def _checkers(db, cid):
 @clinical_required
 def home():
     db, cid = get_db(), g.clinic["id"]
-    return render_template("pharm_home.html", att=P.attention(db, g.clinic), rows=P.queue(db, cid), low=P.low_stock(db, g.clinic),
+    return render_template("pharm_home.html", att=P.attention(db, g.clinic), rows=P.queue(db, cid), low=P.low_stock(db, g.clinic), waiting_orders=PO.waiting(db, cid),
                            cd=CD.attention(db, g.clinic) if CD.items(db, g.clinic) else None)
 
 
@@ -302,3 +302,103 @@ def controlled_resolve(item_id, check_id):
     except CD.CdError as exc:
         _fail(exc)
     return redirect(url_for("pharm.controlled_item", item_id=item_id))
+
+
+# ------------------------------------------------------------------------------------------------------- purchase orders
+def _order_or_404(oid):
+    o = PO.get(get_db(), g.clinic["id"], oid)
+    if not o:
+        abort(404)
+    return o
+
+
+@bp.get("/pharmacy/orders")
+@clinical_required
+def orders():
+    db, cid = get_db(), g.clinic["id"]
+    return render_template("pharm_orders.html", rows=PO.orders(db, cid), groups=PO.suggestions(db, g.clinic) if g.user["role"] == "manager" else [],
+                           suppliers=ST.suppliers(db, cid, True))
+
+
+@bp.post("/pharmacy/orders")
+@manager_required
+def order_new():
+    db = get_db()
+    f = request.form
+    try:
+        oid = PO.create(db, g.clinic, g.user, f.get("supplier_id", type=int), f.get("note"), from_suggestion=f.get("from_suggestion") == "1")
+        db.commit()
+        flash("Order made.", "ok")
+        return redirect(url_for("pharm.order", oid=oid))
+    except PO.PurchaseError as exc:
+        _fail(exc)
+        return redirect(url_for("pharm.orders"))
+
+
+@bp.get("/pharmacy/orders/<int:oid>")
+@clinical_required
+def order(oid):
+    db, cid = get_db(), g.clinic["id"]
+    o = _order_or_404(oid)
+    ls = PO.lines(db, cid, oid)
+    items = [r["item"] for r in ST.items(db, g.clinic) if r["item"]["supplier_id"] == o["supplier_id"]] if o["status"] == "draft" else []
+    return render_template("pharm_order.html", o=o, lines=ls, state=PO.state(o, ls), items=items, total_p=sum(l["total_p"] for l in ls))
+
+
+@bp.get("/pharmacy/orders/<int:oid>/text")
+@clinical_required
+def order_text(oid):
+    _order_or_404(oid)
+    return PO.as_text(get_db(), g.clinic, oid), 200, {"Content-Type": "text/plain; charset=utf-8"}
+
+
+def _order_action(oid, fn, ok):
+    db = get_db()
+    _order_or_404(oid)
+    try:
+        fn(db)
+        db.commit()
+        flash(ok, "ok")
+    except PO.PurchaseError as exc:
+        _fail(exc)
+    return redirect(url_for("pharm.order", oid=oid))
+
+
+@bp.post("/pharmacy/orders/<int:oid>/line")
+@manager_required
+def order_add(oid):
+    f = request.form
+    return _order_action(oid, lambda db: PO.add_line(db, g.clinic, g.user, oid, f.get("item_id", type=int), f.get("qty", type=int)), "Line added.")
+
+
+@bp.post("/pharmacy/orders/<int:oid>/line/<int:lid>/qty")
+@manager_required
+def order_qty(oid, lid):
+    f = request.form
+    return _order_action(oid, lambda db: PO.set_qty(db, g.clinic, g.user, oid, lid, f.get("qty", type=int)), "Saved.")
+
+
+@bp.post("/pharmacy/orders/<int:oid>/line/<int:lid>/remove")
+@manager_required
+def order_remove(oid, lid):
+    return _order_action(oid, lambda db: PO.remove_line(db, g.clinic, g.user, oid, lid), "Line removed.")
+
+
+@bp.post("/pharmacy/orders/<int:oid>/send")
+@manager_required
+def order_send(oid):
+    return _order_action(oid, lambda db: PO.send(db, g.clinic, g.user, oid), "Order marked as sent.")
+
+
+@bp.post("/pharmacy/orders/<int:oid>/cancel")
+@manager_required
+def order_cancel(oid):
+    return _order_action(oid, lambda db: PO.cancel(db, g.clinic, g.user, oid), "Order cancelled.")
+
+
+@bp.post("/pharmacy/orders/<int:oid>/receive/<int:lid>")
+@clinical_required
+def order_receive(oid, lid):
+    f = request.form
+    return _order_action(oid, lambda db: PO.receive(db, g.clinic, g.user, oid, lid, f.get("qty", type=int), f.get("lot"), f.get("expires_on")),
+                         "Delivery recorded.")

@@ -3095,3 +3095,43 @@ CREATE TABLE IF NOT EXISTS cd_resolutions (              -- how a discrepancy wa
   resolved_by INTEGER NOT NULL REFERENCES users(id),
   resolved_at TEXT NOT NULL
 );
+
+-- Version 0.87: purchase orders to suppliers. A draft can be edited; once sent its lines are fixed. Receipts are never edited or deleted.
+CREATE TABLE IF NOT EXISTS purchase_orders (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','sent','cancelled')),
+  note TEXT,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  sent_by INTEGER REFERENCES users(id),
+  sent_at TEXT,
+  cancelled_by INTEGER REFERENCES users(id),
+  cancelled_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_purchase_orders ON purchase_orders(clinic_id, status, id);
+
+CREATE TABLE IF NOT EXISTS purchase_lines (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  order_id INTEGER NOT NULL REFERENCES purchase_orders(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  unit_cost_p INTEGER NOT NULL DEFAULT 0 CHECK (unit_cost_p >= 0),
+  UNIQUE (order_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_purchase_lines ON purchase_lines(clinic_id, order_id);
+
+CREATE TABLE IF NOT EXISTS purchase_receipts (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  line_id INTEGER NOT NULL REFERENCES purchase_lines(id),
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  lot TEXT,
+  expires_on TEXT,
+  move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  received_by INTEGER NOT NULL REFERENCES users(id),
+  received_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_purchase_receipts ON purchase_receipts(clinic_id, line_id);

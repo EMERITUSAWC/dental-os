@@ -6,7 +6,7 @@ medicines in stock with one to reorder and one expiring, and prescriptions with 
 person, a real result or a real price. It goes through the same service functions the screens use, so every rule still applies."""
 from datetime import timedelta
 
-from .services import lis as L, lisqc as QC, lisreagent as LR, cdregister as CD, pharm as PH, pharmrecall as RC, portalres as PR, prescriptions as RX, stock as ST
+from .services import lis as L, lisqc as QC, lisreagent as LR, cdregister as CD, pharm as PH, pharmrecall as RC, portalres as PR, prescriptions as RX, purchase as PO, stock as ST
 from .services import timeutil as T
 
 NOTE = "Demo order"          # marks the orders this file made, so a second run can see them
@@ -92,6 +92,11 @@ def seed_lab(conn, clinic_id):
     PH.link(conn, clinic, boss["id"], dzp_drug, dzp)
     if assistant["id"] != dentist["id"]:
         CD.check(conn, clinic, assistant, dzp, 29, dentist["id"], "Made-up discrepancy for the demo: one tablet cannot be found")
+    po = PO.create(conn, clinic, boss, supplier)
+    PO.add_line(conn, clinic, boss, po, amox, 100)
+    PO.add_line(conn, clinic, boss, po, ibu, 60)
+    PO.send(conn, clinic, boss, po)
+    PO.receive(conn, clinic, assistant, po, PO.lines(conn, cid, po)[1]["id"], 30, "DEMO-IBU-02", (today + timedelta(days=300)).isoformat())
     pharmacy = ""
     if not (clinic["address"] or "").strip():
         pharmacy = "stock but no prescriptions, because the clinic has no address yet (add it under Settings, it is printed on prescriptions)"
@@ -102,6 +107,6 @@ def seed_lab(conn, clinic_id):
         RC.open_recall(conn, clinic, boss, amox, "DEMO-AMX-01", "Made-up supplier notice, for the demo only")
         RX.create(conn, clinic, dentist, sam, provider,
                   [{"drug_id": drugs["Ibuprofen"], "dose": "1 tablet three times daily after food", "days": 3, "quantity": "9 tablets"}], notes="Demo")
-        pharmacy = "2 medicines in stock (one to reorder, one expiring soon) and 2 prescriptions, one dispensed and one waiting, and one made-up recall open so you can see how it is followed up"
+        pharmacy = "2 medicines in stock (one to reorder, one expiring soon) and 2 prescriptions, one dispensed and one waiting, one made-up recall open so you can see how it is followed up, and one made-up order sent to the supplier with part of it received"
     conn.commit()
     return f"Added lab demo data: 5 lab orders in every stage, quality control, reagent lots, one result shared to a phone, and {pharmacy}."

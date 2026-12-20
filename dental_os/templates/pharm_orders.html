@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_pharm_tabs.html" import tabs with context %}
+{% block title %}{{ _("Orders") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Orders") }}</h1>
+{{ tabs('orders') }}
+<p class="muted">{{ _("An order to a supplier. A manager makes it and marks it sent. When the goods arrive, record each line here so the stock and its lot numbers are kept. This program does not send anything to the supplier or pay for anything.") }}</p>
+{% if user.role == 'manager' %}
+{% for gp in groups %}<section class="card"><h2>{{ gp.supplier }}</h2>
+  <p class="muted">{{ _("Low on stock and not yet on an order:") }}</p>
+  <ul>{% for l in gp.lines %}<li>{{ l.want }} &times; {{ l.item.name }}</li>{% endfor %}</ul>
+  <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="supplier_id" value="{{ gp.supplier_id }}"><input type="hidden" name="from_suggestion" value="1">
+    <button type="submit">{{ _("Make an order from these") }}</button></form>
+</section>{% endfor %}
+<section class="card"><h2>{{ _("Start an empty order") }}</h2>
+{% if suppliers %}<form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label>{{ _("Supplier") }} <select name="supplier_id">{% for s in suppliers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></label>
+  <label>{{ _("Note") }} <input name="note" maxlength="300"></label>
+  <button type="submit">{{ _("Start order") }}</button></form>
+{% else %}<p class="muted">{{ _("Add a supplier under Stock first.") }}</p>{% endif %}</section>
+{% endif %}
+<section class="card"><h2>{{ _("All orders") }}</h2>
+{% if rows %}<table><thead><tr><th>{{ _("Order") }}</th><th>{{ _("Supplier") }}</th><th>{{ _("Lines") }}</th><th>{{ _("About") }}</th><th>{{ _("Status") }}</th><th></th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.order.id }}</td><td>{{ r.order.supplier_name }}</td><td>{{ r.lines }}</td><td class="nw">{{ r.total_p|money }}</td>
+<td>{% if r.state == 'draft' %}{{ _("Draft") }}{% elif r.state == 'sent' %}{{ _("Sent") }}{% elif r.state == 'partly' %}{{ _("Partly received") }}{% elif r.state == 'received' %}{{ _("Received") }}{% else %}{{ _("Cancelled") }}{% endif %}</td>
+<td><a href="{{ url_for('pharm.order', oid=r.order.id) }}">{{ _("Open") }}</a></td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="muted">{{ _("No orders yet.") }}</p>{% endif %}</section>
+{% endblock %}

@@ -12,6 +12,7 @@
     <li>{{ _("Linked stock already expired") }}: <strong>{{ att.expired }}</strong></li>
     <li>{{ _("Medicines at or below the reorder level") }}: {{ att.low }}</li>
     <li>{{ _("Recalls open") }}: <strong>{{ att.recalls }}</strong></li>
+    <li>{{ _("Orders waiting for delivery") }}: {{ waiting_orders }}</li>
     {% if cd %}<li>{{ _("Controlled drugs due a check") }}: <strong>{{ cd.cd_due }}</strong></li>
     <li>{{ _("Controlled drug discrepancies open") }}: <strong>{{ cd.cd_discrepancies }}</strong></li>{% endif %}
   </ul>

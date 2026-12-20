@@ -1,0 +1,42 @@
+"""French for the pharmacy purchase orders (version 0.87)."""
+
+STAFF48 = {
+    'Add a supplier under Stock first.': 'Ajoutez d’abord un fournisseur dans Stock.',
+    'All orders': 'Toutes les commandes',
+    'An order to a supplier. A manager makes it and marks it sent. When the goods arrive, record each line here so the stock and its lot numbers are kept. This program does not send anything to the supplier or pay for anything.': 'Une commande à un fournisseur. Un responsable la crée et la marque comme envoyée. À l’arrivée des marchandises, enregistrez chaque ligne ici pour conserver le stock et les numéros de lot. Ce programme n’envoie rien au fournisseur et ne paie rien.',
+    'Cancel this order': 'Annuler cette commande',
+    'How many arrived': 'Quantité arrivée',
+    'How many to order': 'Quantité à commander',
+    'Low on stock and not yet on an order:': 'Stock bas et pas encore sur une commande :',
+    'Make an order from these': 'Créer une commande avec ces articles',
+    'No lines yet.': 'Aucune ligne pour l’instant.',
+    'No stock items are set to come from this supplier.': 'Aucun article de stock n’est lié à ce fournisseur.',
+    'Orders waiting for delivery': 'Commandes en attente de livraison',
+    'Partly received': 'Reçue en partie',
+    'Receive': 'Réceptionner',
+    'Show as plain text to paste into a message': 'Afficher en texte simple à coller dans un message',
+    'Start an empty order': 'Commencer une commande vide',
+    'Start order': 'Commencer la commande',
+}
+
+MESSAGES48 = {
+    'Order made.': 'Commande créée.',
+    'Line removed.': 'Ligne supprimée.',
+    'Order marked as sent.': 'Commande marquée comme envoyée.',
+    'Only a manager can do this.': 'Seul un responsable peut faire cela.',
+    'Pick a supplier from this clinic.': 'Choisissez un fournisseur de cette clinique.',
+    'Nothing is waiting to be ordered from that supplier.': 'Rien n’est en attente de commande chez ce fournisseur.',
+    'That order has been sent, so its lines are fixed. Cancel it and make a new one.': 'Cette commande a été envoyée, ses lignes sont donc figées. Annulez-la et créez-en une nouvelle.',
+    'Pick a stock item from this clinic.': 'Choisissez un article de stock de cette clinique.',
+    'That item is bought from a different supplier. Change its supplier under Stock first.': 'Cet article est acheté chez un autre fournisseur. Changez d’abord son fournisseur dans Stock.',
+    'That item is already on this order. Change its quantity instead.': 'Cet article figure déjà sur cette commande. Modifiez plutôt sa quantité.',
+    'That line was not found.': 'Cette ligne est introuvable.',
+    'Add at least one line before sending.': 'Ajoutez au moins une ligne avant l’envoi.',
+    'That order is already cancelled.': 'Cette commande est déjà annulée.',
+    'Some of this order has already arrived, so it cannot be cancelled.': 'Une partie de cette commande est déjà arrivée, elle ne peut donc pas être annulée.',
+    'Only a dentist, assistant or manager can receive stock.': 'Seul un dentiste, un assistant ou un responsable peut réceptionner du stock.',
+    'Only a sent order can be received against.': 'Seule une commande envoyée peut être réceptionnée.',
+    'That is more than is still to come on this line.': 'C’est plus que ce qui reste à arriver sur cette ligne.',
+    'Write the lot number from the box. A medicine must be received with its lot.': 'Écrivez le numéro de lot figurant sur la boîte. Un médicament doit être réceptionné avec son lot.',
+    'Enter a whole number above zero.': 'Saisissez un nombre entier supérieur à zéro.',
+}

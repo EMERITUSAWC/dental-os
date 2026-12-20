@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_pharm_tabs.html" import tabs with context %}
+{% block title %}{{ _("Order") }} {{ o.id }}{% endblock %}
+{% block body %}
+<h1>{{ _("Order") }} {{ o.id }}: {{ o.supplier_name }}</h1>
+{{ tabs('orders') }}
+<p>{% if state == 'draft' %}{{ _("Draft") }}{% elif state == 'sent' %}{{ _("Sent") }}{% elif state == 'partly' %}{{ _("Partly received") }}{% elif state == 'received' %}{{ _("Received") }}{% else %}{{ _("Cancelled") }}{% endif %}
+ {% if o.note %}<span class="muted">{{ o.note }}</span>{% endif %}
+ {% if o.supplier_phone %}<span class="muted">{{ o.supplier_phone }}</span>{% endif %}
+ {% if o.supplier_email %}<span class="muted">{{ o.supplier_email }}</span>{% endif %}</p>
+<section class="card"><div class="tbl-wrap"><table><thead><tr><th>{{ _("Item") }}</th><th>{{ _("Order") }}</th><th>{{ _("Received") }}</th><th>{{ _("Still to come") }}</th><th>{{ _("About") }}</th><th></th></tr></thead><tbody>
+{% for l in lines %}<tr><td>{{ l.item_name }}{% if l.sku %} <span class="muted small">{{ l.sku }}</span>{% endif %}</td>
+<td>{% if state == 'draft' and user.role == 'manager' %}<form method="post" action="{{ url_for('pharm.order_qty', oid=o.id, lid=l.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input type="number" name="qty" min="1" value="{{ l.qty }}" aria-label="{{ _('How many to order') }}"><button type="submit">{{ _("Save") }}</button></form>{% else %}{{ l.qty }}{% endif %}</td>
+<td>{{ l.received }}</td><td>{{ l.outstanding }}</td><td class="nw">{{ l.total_p|money }}</td>
+<td>{% if state == 'draft' and user.role == 'manager' %}<form method="post" action="{{ url_for('pharm.order_remove', oid=o.id, lid=l.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Remove") }}</button></form>
+{% elif state in ('sent', 'partly') and l.outstanding > 0 %}<form method="post" action="{{ url_for('pharm.order_receive', oid=o.id, lid=l.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input type="number" name="qty" min="1" max="{{ l.outstanding }}" value="{{ l.outstanding }}" required aria-label="{{ _('How many arrived') }}">
+  <input name="lot" maxlength="60" placeholder="{{ _('Lot number') }}" aria-label="{{ _('Lot number') }}">
+  <input type="date" name="expires_on" aria-label="{{ _('Expiry date') }}">
+  <button type="submit">{{ _("Receive") }}</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">{{ _("No lines yet.") }}</td></tr>{% endfor %}
+<tr><td colspan="4"><strong>{{ _("Estimated total") }}</strong></td><td class="nw"><strong>{{ total_p|money }}</strong></td><td></td></tr>
+</tbody></table></div></section>
+{% if state == 'draft' and user.role == 'manager' %}
+<section class="card"><h2>{{ _("Add a line") }}</h2>
+{% if items %}<form method="post" action="{{ url_for('pharm.order_add', oid=o.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label>{{ _("Stock item") }} <select name="item_id">{% for i in items %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</select></label>
+  <label>{{ _("How many to order") }} <input type="number" name="qty" min="1" value="1" required></label>
+  <button type="submit">{{ _("Add line") }}</button></form>
+{% else %}<p class="muted">{{ _("No stock items are set to come from this supplier.") }}</p>{% endif %}</section>
+<form method="post" action="{{ url_for('pharm.order_send', oid=o.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Mark as sent") }}</button></form>
+{% endif %}
+<p><a href="{{ url_for('pharm.order_text', oid=o.id) }}">{{ _("Show as plain text to paste into a message") }}</a></p>
+{% if state in ('draft', 'sent') and user.role == 'manager' %}<form method="post" action="{{ url_for('pharm.order_cancel', oid=o.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Cancel this order") }}</button></form>{% endif %}
+{% endblock %}
