@@ -19,6 +19,11 @@ class Prices(Svc):
         self.price("red_cells", "300")
         self.assertEqual((BB.prices(self.conn, 1)["red_cells"], BB.prices(self.conn, 1)["plasma"], BB.prices(self.conn, 2)["red_cells"]), (30000, 8000, 0))
         self.assertEqual(self.conn.execute("SELECT updated_by FROM blood_prices WHERE product = 'red_cells'").fetchone()[0], self.user("mgr")["id"])
+        self.conn.execute("UPDATE blood_prices SET updated_by = NULL")
+        self.conn.commit()
+        self.price("red_cells", "300")
+        self.assertEqual(self.conn.execute("SELECT updated_by FROM blood_prices WHERE product = 'red_cells'").fetchone()[0], self.user("mgr")["id"])
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'blood_price.set' ORDER BY id").fetchone()[0], "red_cells")
         for args, words in ((("dent", "red_cells", "10"), "manager"), (("mgr", "blood", "10"), "product"), (("mgr", "red_cells", "abc"), "numbers"),
                             (("mgr", "red_cells", "-5"), "more than zero")):
             with self.assertRaises(BB.BloodError) as cm:
@@ -33,10 +38,11 @@ class Charging(Svc):
     def test_given_is_charged_once(self):
         self.price()
         t, u = self.running()
-        TR.finish(self.conn, self.clinic, self.user("asst"), t, "given", ended_at=hm(130), now=at(130))
+        TR.finish(self.conn, self.clinic, self.user("asst"), t, "given", ended_at=hm(130), now=at(130 + 24 * 60))      # recorded the next day
         self.conn.commit()
         row = self.conn.execute("SELECT procedure_id, amount_p FROM transfusions WHERE id = ?", (t,)).fetchone()
-        p = self.conn.execute("SELECT patient_id, status, fee_p, done_on, code_id FROM procedures WHERE id = ?", (row["procedure_id"],)).fetchone()
+        p = self.conn.execute("SELECT patient_id, status, fee_p, done_on, code_id, created_by FROM procedures WHERE id = ?", (row["procedure_id"],)).fetchone()
+        self.assertEqual(p["created_by"], self.user("asst")["id"])
         code = self.conn.execute("SELECT code, name FROM procedure_codes WHERE id = ?", (p["code_id"],)).fetchone()
         self.assertEqual((row["amount_p"], tuple(p)[:4], tuple(code)), (25000, (1, "done", 25000, iso(0)), ("BLOOD", "Blood unit")))
         t2, u2 = self.issued(number="U-2", minute=150)

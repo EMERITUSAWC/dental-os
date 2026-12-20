@@ -23,4 +23,4 @@ the work around it. This version closes the gap left by 0.142.
 - No charge for the grouping, the crossmatch or the bedside work; a clinic that charges for those can add them as treatment as before.
 - No payer price lists for blood beyond the usual treatment price lists.
 
-Tests: `tests/test_v144.py` (5).
+Tests: `tests/test_v144.py` (5). All 14 deliberate breaks of the new code are caught (four only after tests were added: who last set a price, the audit detail, the date of a charge recorded the next day, and who made it).
