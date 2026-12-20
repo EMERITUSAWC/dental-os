@@ -14,5 +14,5 @@ other.
 
 - The other parts (lying and standing blood pressure, medicines review) are not yet drawn from other records.
 
-Tests: `tests/test_v164.py` (2), plus `tests.test_v158`, `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. Deliberate breaks: see
-below.
+Tests: `tests/test_v164.py` (2), plus `tests.test_v158`, `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. All 6 deliberate breaks
+of the new code are caught. Not yet run on PostgreSQL or in a browser.
