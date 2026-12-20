@@ -202,3 +202,34 @@ class Pages(Svc):
         desk = self.login("desk")
         self.assertNotEqual(desk.get("/imagingorders/alerts").status_code, 200)
         self.post(desk, f"/imagingorders/alerts/{aid}/ack", {"told": "abc", "action": "abc"})
+
+
+class Gaps(Svc):
+    def test_hours_round_down_and_report_edges(self):
+        a1 = self.alert(self.reported(), "critical", at=0)
+        self.assertEqual(IA.alerts(self.conn, self.clinic, now=h(1) + timedelta(minutes=40))[0]["hours"], 1)
+        a2 = self.alert(self.reported(eid=self.mk("CT1", "CT head", "ct", "100")), "critical", at=1)
+        a3 = self.alert(self.reported(eid=self.mk("US1", "Ultrasound", "ultrasound", "60")), "critical", at=2)
+        u = self.alert(self.reported(eid=self.mk("MR1", "MRI knee", "mri", "200")), "unexpected", at=3)
+        self.ack(a1, at=5)
+        self.ack(a2, at=6)
+        late = self.alert(self.reported(eid=self.mk("XR2", "Wrist X-ray", "xray", "30")), "critical", at=24)
+        r = IA.report(self.conn, self.clinic, "2026-12-08", "2026-12-08", now=h(40))
+        self.assertEqual((r["raised"], r["critical_in_time"], r["critical_overdue"]), (4, 67, 1))
+        self.assertEqual(IA.report(self.conn, self.clinic, "2026-12-09", "2026-12-09", now=h(40))["raised"], 1)
+        self.assertTrue(u and late and a3)
+
+    def test_pages_need_a_level_and_a_report(self):
+        o = self.order()
+        self.conn.commit()
+        dent = self.login("dent")
+        self.assertNotIn("Raise alert", self.page(dent, "/imagingorders/patient/1"))
+        IO = __import__("dental_os.services.imagingorders", fromlist=["x"])
+        IO.perform(self.conn, self.clinic, self.user("asst"), o, None)
+        IO.report(self.conn, self.clinic, self.user("dent"), o, "Mass seen.", "Needs review.")
+        self.conn.commit()
+        self.assertIn("Raise alert", self.page(dent, "/imagingorders/patient/1"))
+        self.post(dent, f"/imagingorders/{o}/alert", {})
+        self.assertEqual(self.count("imaging_alerts"), 0)
+        self.post(dent, f"/imagingorders/{o}/alert", {"level": "unexpected"})
+        self.assertEqual(self.conn.execute("SELECT level FROM imaging_alerts").fetchone()[0], "unexpected")
