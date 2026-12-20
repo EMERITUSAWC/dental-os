@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
-from .services import patients as P, permissions, surgerylist as SL, prefcards as PC, theatre as T, theatreitems as TI, theatresessions as TS, theatreteam as TT, recovery as RC, whochecklist as WC, surgeryurgency as SU
+from .services import patients as P, permissions, surgerylist as SL, prefcards as PC, theatre as T, theatreitems as TI, theatresessions as TS, theatreteam as TT, recovery as RC, whochecklist as WC, surgeryurgency as SU, makeroom as MR
 from .services.timeutil import now_local
 
 bp = Blueprint("theatre", __name__)
@@ -82,7 +82,8 @@ def day():
     sessions = {}
     for s in TS.for_day(db, g.clinic["id"], d["date"]):          # 0.178
         sessions.setdefault(s["theatre_id"], []).append(s)
-    return render_template("theatre_day.html", d=d, theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], sessions=sessions, **_words())
+    moved = MR.moved_ids(db, g.clinic["id"], [c["id"] for t in d["theatres"] for c in t["cases"]])          # 0.182
+    return render_template("theatre_day.html", d=d, theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], sessions=sessions, moved=moved, **_words())
 
 
 @bp.get("/theatre/report")
@@ -90,7 +91,7 @@ def day():
 def report():
     today = now_local(g.clinic["timezone"]).strftime("%Y-%m-%d")
     start, end = request.args.get("start") or today, request.args.get("end") or today
-    data = counted = checked = used = team = recov = urgency = None
+    data = counted = checked = used = team = recov = urgency = moves = None
     try:
         data = T.report(get_db(), g.clinic, start, end)
         from .services import surgicalcounts as SC
@@ -100,11 +101,12 @@ def report():
         team = TT.report(get_db(), g.clinic, start, end)                          # 0.179
         recov = RC.report(get_db(), g.clinic, start, end)                         # 0.180
         urgency = SU.report(get_db(), g.clinic, start, end)                       # 0.181
+        moves = MR.report(get_db(), g.clinic, start, end)                         # 0.182
     except T.TheatreError as exc:
         flash(str(exc), "error")
     return render_template("theatre_report.html", r=data, start=start, end=end, priorities=T.PRIORITIES, cancel_reasons=T.CANCEL_REASONS, counted=counted,
                            checked=checked, phases=WC.PHASES, used=used, session_reasons=TS.CANCEL_REASONS, team=team, roles=TT.ROLES, recov=recov, destinations=RC.DESTINATIONS,
-                           urgency=urgency, categories=SU.CATEGORIES)
+                           urgency=urgency, categories=SU.CATEGORIES, moves=moves)
 
 
 @bp.get("/theatre/patient/<int:pid>")
@@ -635,8 +637,20 @@ def urgency(cid):
         f = request.form
         return _do(lambda: SU.set_urgency(get_db(), g.clinic, g.user, cid, f.get("category"), (f.get("decided_at") or "").strip() or None),
                    "The urgency is recorded.", url_for("theatre.urgency", cid=cid))
-    return render_template("theatre_urgency.html", c=case, p=_patient(case["patient_id"]), u=SU.for_case(get_db(), g.clinic["id"], cid),
-                           categories=SU.CATEGORIES, can_set=permissions.can_sign(g.user) and case["status"] == "booked")
+    u = SU.for_case(get_db(), g.clinic["id"], cid)
+    can_set = permissions.can_sign(g.user) and case["status"] == "booked"
+    movable = MR.movable(get_db(), g.clinic, dict(case, category=u["category"] if u else None)) if can_set else []
+    return render_template("theatre_urgency.html", c=case, p=_patient(case["patient_id"]), u=u, categories=SU.CATEGORIES, can_set=can_set,
+                           movable=movable, moves=MR.for_case(get_db(), g.clinic["id"], cid))
+
+
+@bp.post("/theatre/case/<int:cid>/make-room")
+@clinical_required
+def make_room(cid):
+    _case(cid)
+    f = request.form
+    return _do(lambda: MR.make_room(get_db(), g.clinic, g.user, cid, _whole(f.get("case_id"), -1), (f.get("new_start") or "").strip()),
+               "The case is moved and this case has its slot.", url_for("theatre.urgency", cid=cid))
 
 
 @bp.get("/theatre/urgent")

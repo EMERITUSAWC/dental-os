@@ -53,6 +53,13 @@
     {% for x in urgency %}<tr><td>{{ categories[x.category][0] }} {{ _(categories[x.category][3]) }}</td><td>{{ x.decided }}</td><td>{{ x.in_theatre }}</td><td>{{ x.cancelled }}</td><td>{{ x.waiting }}</td><td>{{ num(x.median_minutes) }}</td>
       <td>{% if x.target is none %}<span class="muted">{{ _("No target set") }}</span>{% elif x.within_pct is none %}<span class="muted">{{ _("None reached theatre") }}</span>{% else %}{{ x.within }} ({{ x.within_pct }}%){% endif %}</td></tr>{% endfor %}
   </table></div></section>{% endif %}
+{% if moves %}<section class="card"><h2>{{ _("Cases moved for urgent surgery") }}</h2>
+  <div class="tbl-wrap"><table>
+    <tr><td>{{ _("Moves") }}</td><td>{{ moves.moves }}</td></tr>
+    <tr><td>{{ _("Cases moved") }}</td><td>{{ moves.cases }}</td></tr>
+    <tr><td>{{ _("People whose operation was moved") }}</td><td>{{ moves.people }}</td></tr>
+    {% for k, n in moves.by_category.items() %}<tr><td class="small">{{ _("For a case in category %(c)s", c=categories[k][0] ~ " " ~ _(categories[k][3])) }}</td><td>{{ n }}</td></tr>{% endfor %}
+  </table></div></section>{% endif %}
 {% if recov %}<section class="card"><h2>{{ _("Recovery room") }}</h2>
   <div class="tbl-wrap"><table>
     <tr><td>{{ _("Stays") }}</td><td>{{ recov.stays }}</td></tr>

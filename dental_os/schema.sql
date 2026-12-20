@@ -5374,3 +5374,20 @@ CREATE TABLE IF NOT EXISTS theatre_urgency_targets (
   minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 20160),
   UNIQUE (clinic_id, category)
 );
+
+-- 0.182: a less urgent case moved to make room for an immediate or urgent one. Every move is kept; the rows follow the moved case
+-- (privacy.CHILD).
+CREATE TABLE IF NOT EXISTS theatre_bumps (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  for_case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  old_start TEXT NOT NULL CHECK (old_start != ''),
+  new_start TEXT NOT NULL CHECK (new_start != ''),
+  category TEXT NOT NULL CHECK (category IN ('immediate','urgent')),
+  done_at TEXT NOT NULL,
+  done_by INTEGER NOT NULL REFERENCES users(id),
+  CHECK (for_case_id != case_id)
+);
+CREATE INDEX IF NOT EXISTS idx_theatre_bumps_case ON theatre_bumps(clinic_id, case_id);
+CREATE INDEX IF NOT EXISTS idx_theatre_bumps_day ON theatre_bumps(clinic_id, done_at);
