@@ -1,4 +1,4 @@
-# Dental OS, version 0.152
+# Dental OS, version 0.153
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.152: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.153: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -247,6 +247,7 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.150: the anaesthetic record for each theatre case: assessment with consent, equipment check, start, readings and drugs, end with complications and handover with a pain score; blood pressure gaps over five minutes shown (WHO-WFSA 2018), with a report.
 - 0.151: antibiotic stewardship: a manager marks each drug Access, Watch, Reserve or not an antibiotic (WHO AWaRe); a report of antibiotic lines by group with the Access share against the 70% line agreed at the UN General Assembly in 2024, and Reserve lines for review.
 - 0.152: alerts on imaging reports: critical or urgent, or significant unexpected finding; open until a different clinician takes responsibility and says what happens next; overdue after 24 hours; report of time to acknowledgement (RCR 2016).
+- 0.153: ambulance pre-alerts, arrivals and handovers in the emergency department; waits marked at 15, 30 and 60 minutes (NHS England 2017); a handover report.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

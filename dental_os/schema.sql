@@ -4677,3 +4677,37 @@ CREATE TABLE IF NOT EXISTS imaging_alerts (              -- open until a differe
 );
 CREATE INDEX IF NOT EXISTS idx_imaging_alerts_open ON imaging_alerts(clinic_id, acknowledged_at);
 CREATE INDEX IF NOT EXISTS idx_imaging_alerts_patient ON imaging_alerts(clinic_id, patient_id);
+
+-- 0.153: ambulance pre-alerts and handovers (services/ambulance.py)
+CREATE TABLE IF NOT EXISTS ambulance_arrivals (          -- one ambulance, from the pre-alert (if any) to the handover of the person to a clinician
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  service TEXT NOT NULL,
+  call_sign TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL CHECK (status IN ('expected','arrived','handed_over','cancelled')),
+  prealert_at TEXT,
+  prealert_by INTEGER REFERENCES users(id),
+  expected_at TEXT,
+  summary TEXT NOT NULL DEFAULT '',                       -- what the crew said when ringing ahead; never in the activity log
+  arrived_at TEXT,                                        -- the ambulance is outside the department: the handover clock starts
+  arrived_by INTEGER REFERENCES users(id),
+  patient_id INTEGER REFERENCES patients(id),
+  visit_id INTEGER UNIQUE REFERENCES visits(id),
+  crew_name TEXT NOT NULL DEFAULT '',                     -- who handed over; never in the activity log
+  handed_over_at TEXT,
+  accepted_by INTEGER REFERENCES users(id),
+  cancel_reason TEXT NOT NULL DEFAULT '' CHECK (cancel_reason IN ('','diverted','not_conveyed','duplicate','other')),
+  cancelled_at TEXT,
+  cancelled_by INTEGER REFERENCES users(id),
+  CHECK ((prealert_at IS NULL) = (expected_at IS NULL)),
+  CHECK (status != 'expected' OR (prealert_at IS NOT NULL AND arrived_at IS NULL)),
+  CHECK (status NOT IN ('arrived','handed_over') OR arrived_at IS NOT NULL),
+  CHECK ((status = 'handed_over') = (handed_over_at IS NOT NULL)),
+  CHECK (status != 'handed_over' OR (patient_id IS NOT NULL AND visit_id IS NOT NULL AND accepted_by IS NOT NULL AND crew_name != ''
+                                     AND handed_over_at >= arrived_at)),
+  CHECK ((status = 'cancelled') = (cancel_reason != '')),
+  CHECK (status != 'cancelled' OR (prealert_at IS NOT NULL AND arrived_at IS NULL AND cancelled_at IS NOT NULL)),
+  CHECK (arrived_at IS NULL OR prealert_at IS NULL OR arrived_at >= prealert_at)
+);
+CREATE INDEX IF NOT EXISTS idx_ambulance_arrivals_open ON ambulance_arrivals(clinic_id, status);
+CREATE INDEX IF NOT EXISTS idx_ambulance_arrivals_patient ON ambulance_arrivals(clinic_id, patient_id);
