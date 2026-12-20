@@ -97,7 +97,7 @@ def set_target(db, clinic, user, category, minutes_text, now=None):
         db.execute("DELETE FROM theatre_urgency_targets WHERE clinic_id = ? AND category = ?", (cid, category))
     else:
         if text is None or not text.isdigit() or not 1 <= int(text) <= MAX_TARGET:
-            raise TheatreError(f"Give the target as whole minutes from 1 to {MAX_TARGET} (14 days).")
+            raise TheatreError("Give the target as whole minutes from 1 to 20160 (14 days).")
         _begin(db)
         db.execute("""INSERT INTO theatre_urgency_targets(clinic_id, category, minutes) VALUES (?,?,?)
                       ON CONFLICT(clinic_id, category) DO UPDATE SET minutes = excluded.minutes""", (cid, category, int(text)))
