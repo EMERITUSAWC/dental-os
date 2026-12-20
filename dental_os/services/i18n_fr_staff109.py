@@ -1,0 +1,47 @@
+"""French for version 0.158: alerts for critical, urgent and significant unexpected imaging findings."""
+
+STAFF109 = {
+    '%(h)s hours ago': 'il y a %(h)s heures',
+    'Acknowledged': 'Pris en charge',
+    'Alert for %(n)s': 'Alerte pour %(n)s',
+    'Alerts raised': 'Alertes émises',
+    'Alerts report': 'Rapport des alertes',
+    'Critical or urgent': 'Critique ou urgent',
+    'Critical or urgent alerts acknowledged within 24 hours': 'Alertes critiques ou urgentes prises en charge en moins de 24 heures',
+    'Critical or urgent alerts still open after 24 hours': 'Alertes critiques ou urgentes encore ouvertes après 24 heures',
+    'Imaging alerts': 'Alertes d’imagerie',
+    'Median hours to acknowledgement': 'Délai médian de prise en charge (heures)',
+    'No alert': 'Pas d’alerte',
+    'No imaging alerts are open.': 'Aucune alerte d’imagerie n’est ouverte.',
+    'Open more than %(h)s hours': 'Ouverte depuis plus de %(h)s heures',
+    'Raise alert': 'Émettre une alerte',
+    'Raised': 'Émise',
+    'Recently acknowledged': 'Prises en charge récemment',
+    'Reports flagged for action: critical or urgent findings, which need action at once or a medical review within 24 hours, and significant unexpected findings. Each alert stays here until a different clinician takes responsibility and says what happens next (Royal College of Radiologists, 2016).':
+        'Comptes rendus signalés pour action : résultats critiques ou urgents, qui demandent une action immédiate ou un avis médical sous 24 heures, et résultats inattendus importants. Chaque alerte reste ici jusqu’à ce qu’un autre clinicien la prenne en charge et indique la suite (Royal College of Radiologists, 2016).',
+    'Significant unexpected finding': 'Résultat inattendu important',
+    'Take responsibility': 'Prendre en charge',
+    'Taken by': 'Prise en charge par',
+    'Waiting for someone to take responsibility': 'En attente de prise en charge',
+    'What happens next': 'La suite prévue',
+    'Who told you, and how': 'Qui vous a prévenu, et comment',
+    'You raised this alert; a different clinician must take responsibility.': 'Vous avez émis cette alerte ; un autre clinicien doit la prendre en charge.',
+    'after %(h)s hours': 'après %(h)s heures',
+}
+
+MESSAGES109 = {
+    'Keep the next step to 200 characters.': 'Limitez la suite prévue à 200 caractères.',
+    'Keep who told you to 200 characters.': 'Limitez qui vous a prévenu à 200 caractères.',
+    'Only clinical staff can handle imaging alerts.': 'Seul le personnel clinique peut traiter les alertes d’imagerie.',
+    'Pick critical or urgent, or significant unexpected finding.': 'Choisissez critique ou urgent, ou résultat inattendu important.',
+    'Say what happens next.': 'Indiquez la suite prévue.',
+    'Say who told you about the finding, and how.': 'Indiquez qui vous a prévenu du résultat, et comment.',
+    'Someone has already taken responsibility for this alert.': 'Quelqu’un a déjà pris cette alerte en charge.',
+    'That exam was not found.': 'Cet examen est introuvable.',
+    'The alert cannot be acknowledged before it was raised.': 'L’alerte ne peut pas être prise en charge avant d’avoir été émise.',
+    'The alert is raised.': 'L’alerte est émise.',
+    'The person who raised the alert cannot acknowledge it.': 'La personne qui a émis l’alerte ne peut pas la prendre en charge.',
+    'This report already has an alert.': 'Ce compte rendu a déjà une alerte.',
+    'Write the report before raising an alert.': 'Rédigez le compte rendu avant d’émettre une alerte.',
+    'You have taken responsibility for the alert.': 'Vous avez pris l’alerte en charge.',
+}

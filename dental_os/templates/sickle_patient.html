@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Sickle cell") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("sickle cell") }}</h1>
+{{ tabs(p, 'sickle') }}
+<p class="muted small">{{ _("A result is confirmed when two tests on different days agree. For HbSS: penicillin until the fifth birthday, a transcranial Doppler screen every year from 2 to 16, and hydroxyurea offered from 9 months (NHLBI Expert Panel, 2014).") }}
+  <a href="{{ url_for('sickle.board') }}">{{ _("Sickle cell register") }}</a></p>
+{% set st = s.status %}
+<section class="card"><h2>{% if st.result %}{{ _(sc_results[st.result]) }}{% else %}{{ _(sc_states[st.state]) }}{% endif %}</h2>
+  <p><span class="pill {{ 'ok' if st.state == 'confirmed' else 'bad' if st.state == 'conflict' else 'warn' }}">{{ _(sc_states[st.state]) }}</span>
+    {% if s.dose %}{{ _("Penicillin dose: %(n)s mg twice a day.", n=s.dose) }}{% endif %}</p>
+  {% if s.due %}<ul>{% for d in s.due %}<li><span class="pill warn">{{ _(sc_dues[d]) }}</span></li>{% endfor %}</ul>{% endif %}
+  <form method="post" action="{{ url_for('sickle.test', pid=p.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="st-m">{{ _("Test") }}</label><select id="st-m" name="method">{% for k, l in sc_methods.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+    <label for="st-r">{{ _("Result") }}</label><select id="st-r" name="result">{% for k, l in sc_results.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+    <label for="st-d">{{ _("Date") }}</label><input id="st-d" type="date" name="tested_on" value="{{ today }}" max="{{ today }}">
+    <label for="st-s">{{ _("Sample reference") }}</label><input id="st-s" name="sample_ref" maxlength="40">
+    <button type="submit">{{ _("Record the test") }}</button></form></section>
+{% if s.tests %}<section class="card"><h2>{{ _("Tests") }}</h2>
+<div class="tbl-wrap"><table><tr><th>{{ _("Date") }}</th><th>{{ _("Test") }}</th><th>{{ _("Result") }}</th><th>{{ _("Sample reference") }}</th><th></th></tr>
+  {% for t in s.tests %}<tr class="{{ 'muted' if t.void_reason }}"><td class="nw">{{ t.tested_on }}</td><td>{{ _(sc_methods[t.method]) }}</td><td>{{ _(sc_results[t.result]) }}</td><td>{{ t.sample_ref }}</td>
+    <td>{% if t.void_reason %}{{ _("Struck out") }}{% else %}<form method="post" action="{{ url_for('sickle.test_strike', test_id=t.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <label for="stx-{{ t.id }}">{{ _("Why") }}</label><select id="stx-{{ t.id }}" name="reason">{% for k, l in strike_reasons.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+      <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}</table></div></section>{% endif %}
+{% if st.result in ("SS", "SC", "Sb0", "Sb+") %}<section class="card"><h2>{{ _("Reviews") }}</h2>
+  <form method="post" action="{{ url_for('sickle.review', pid=p.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="sr-d">{{ _("Date") }}</label><input id="sr-d" type="date" name="seen_on" value="{{ today }}" max="{{ today }}">
+    <label for="sr-p">{{ _("Penicillin") }}</label><select id="sr-p" name="penicillin">{% for k, l in sc_penicillin.items() %}<option value="{{ k }}" {{ 'selected' if s.last and s.last.penicillin == k }}>{{ _(l) }}</option>{% endfor %}</select>
+    <label for="sr-h">{{ _("Hydroxyurea") }}</label><select id="sr-h" name="hydroxyurea">{% for k, l in sc_hydroxyurea.items() %}<option value="{{ k }}" {{ 'selected' if s.last and s.last.hydroxyurea == k }}>{{ _(l) }}</option>{% endfor %}</select>
+    <label for="sr-t">{{ _("TCD speed (cm/s)") }}</label><input id="sr-t" name="tcd" inputmode="numeric" size="4">
+    <label for="sr-n">{{ _("Note") }}</label><input id="sr-n" name="note" maxlength="300">
+    <button type="submit">{{ _("Record the review") }}</button></form>
+  {% if s.reviews %}<div class="tbl-wrap"><table><tr><th>{{ _("Date") }}</th><th>{{ _("Penicillin") }}</th><th>{{ _("Hydroxyurea") }}</th><th>{{ _("TCD speed (cm/s)") }}</th><th>{{ _("Note") }}</th><th></th></tr>
+    {% for r in s.reviews %}<tr class="{{ 'muted' if r.void_reason }}"><td class="nw">{{ r.seen_on }}</td><td>{{ _(sc_penicillin[r.penicillin]) }}</td><td>{{ _(sc_hydroxyurea[r.hydroxyurea]) }}</td>
+      <td>{% if r.tcd_cm_s is not none %}{{ r.tcd_cm_s }} <span class="pill {{ 'ok' if r.band == 'normal' else 'bad' }}">{{ _(sc_bands[r.band]) }}</span>{% endif %}</td><td>{{ r.note }}</td>
+      <td>{% if r.void_reason %}{{ _("Struck out") }}{% else %}<form method="post" action="{{ url_for('sickle.review_strike', review_id=r.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="reason" value="wrong_value"><button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}</section>{% endif %}
+{% endblock %}

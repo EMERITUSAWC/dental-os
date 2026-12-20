@@ -5,6 +5,7 @@
 <h1>{{ _("Imaging orders") }}</h1>
 <p class="muted small">{{ _("Exams the clinic does itself. Doing the exam puts the price on the person's account. Someone writes the report, and a different person must check it before it is final.") }}</p>
 <p class="small"><a href="{{ url_for('imagingorders.worklist') }}">{{ _("All types") }}</a>{% for k, label in modalities.items() %} | <a href="{{ url_for('imagingorders.worklist', modality=k) }}"{% if kind == k %} aria-current="true"{% endif %}>{{ _(label) }}</a>{% endfor %}</p>
+<p><a href="{{ url_for('imagingorders.alerts') }}">{{ _("Imaging alerts") }}</a>{% if open_alerts %} <span class="pill bad">{{ _("%(n)s open", n=open_alerts) }}</span>{% endif %}</p>
 <section class="card"><h2>{{ _("Waiting for action") }}</h2>
 {% if rows %}<div class="tbl-wrap"><table>
   <tr><th>{{ _("Person") }}</th><th>{{ _("Exam") }}</th><th>{{ _("Priority") }}</th><th>{{ _("State") }}</th><th>{{ _("Report") }}</th><th></th></tr>

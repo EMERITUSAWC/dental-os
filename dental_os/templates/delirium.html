@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Delirium screening") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Delirium screening") }}</h1>
+<p class="muted small">{{ _("Check people at risk of delirium on admission, including everyone aged 65 or over, and when a change is noticed (NICE CG103). A 4AT score of 4 or more suggests possible delirium and needs a prompt clinical assessment.") }}
+  <a href="{{ url_for('wards.board') }}">{{ _("Wards and beds") }}</a></p>
+<section class="card"><h2>{{ _("Waiting for the clinical assessment") }}</h2>
+{% if b.waiting %}<ul>{% for v in b.waiting %}<li><a href="{{ url_for('delirium.visit', vid=v.id) }}">{{ v.first_name }} {{ v.last_name }}</a>
+  <span class="pill bad">{{ _("4AT %(n)s", n=v.total) }}</span> <span class="muted small">{{ v.screened_at }}</span></li>{% endfor %}</ul>
+{% else %}<p class="muted">{{ _("No screen is waiting for a clinical assessment.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Not screened yet, 65 or over") }}</h2>
+{% if b.unscreened %}<ul>{% for v in b.unscreened %}<li><a href="{{ url_for('delirium.visit', vid=v.id) }}">{{ v.first_name }} {{ v.last_name }}</a></li>{% endfor %}</ul>
+{% else %}<p class="muted">{{ _("Everyone aged 65 or over has been screened.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("With delirium") }}</h2>
+{% if b.delirium %}<ul>{% for v in b.delirium %}<li><a href="{{ url_for('delirium.visit', vid=v.id) }}">{{ v.first_name }} {{ v.last_name }}</a></li>{% endfor %}</ul>
+{% else %}<p class="muted">{{ _("Nobody on a stay has delirium recorded.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Delirium report") }}</h2>
+<form method="get" class="row inline-form"><label for="de-s">{{ _("From") }}</label><input id="de-s" type="date" name="start" value="{{ start }}">
+  <label for="de-e">{{ _("To") }}</label><input id="de-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<div class="tbl-wrap"><table>
+  <tr><td>{{ _("Stays started, 65 or over") }}</td><td>{{ r.stays }}</td></tr>
+  <tr><td>{{ _("Screened") }}</td><td>{{ (r.screened ~ "%") if r.screened is not none else "-" }}</td></tr>
+  {% for k, l in bands.items() %}<tr><td>{{ _(l) }}</td><td>{{ r.bands[k] }}</td></tr>{% endfor %}
+  <tr><td>{{ _("Clinical assessments") }}</td><td>{{ r.assessed }}</td></tr>
+  <tr><td>{{ _("Stays with delirium") }}</td><td>{{ r.delirium }}</td></tr>
+</table></div>{% endif %}
+</section>
+<p class="muted small">4AT (c) 2011-2014 Alasdair MacLullich, Tracy Ryan and Helen Cash, CC BY 4.0, <a href="https://www.the4at.com">www.the4at.com</a>. {{ _("Adapted: the wording is shortened here, and the published validation of the official 4AT should not be assumed to apply to this form.") }}</p>
+{% endblock %}

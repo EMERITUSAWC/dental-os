@@ -1,4 +1,4 @@
-# Dental OS, version 0.144
+# Dental OS, version 0.176
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.144: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.176: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -245,6 +245,38 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.142: WHO Labour Care Guide: a labour record from 5 cm, observations with the Guide's alert criteria, dilatation and second-stage time limits, when the next fetal heart rate is due, and a list of women in labour.
 - 0.143: maternal and perinatal death review: the review of a death (ICD-MM cause group, the three delays, avoidable or not), actions with owners and due dates, and a list of deaths waiting for review.
 - 0.144: after a death: no message to a person who has died on any channel, one step to cancel visits still to come, switch off recalls and skip waiting messages, and the death shown on the patient's page.
+- 0.145: stillbirths and newborn deaths reviewed with WHO ICD-PM cause groups, the mother's condition, the three delays and actions, with a waiting list and a summary.
+- 0.146: birth and death notices: each birth, stillbirth and death at the facility tracked until it is notified to the District Registrar (seven days in Ghana), with what is overdue and a report of notices on time and late.
+- 0.147: blood groups and the blood fridge: ABO and RhD groupings confirmed on two samples, units in stock with expiry, and the units that suit a person, best choice first.
+- 0.148: transfusions: issue a suitable unit, a two-person bedside check with the unit number typed from the bag, observations before, at 15 minutes and after, the four-hour limit, and reactions.
+- 0.149: bleeding after birth: blood loss measured after each birth, a haemorrhage record opened at 500 mL or 300 mL with an abnormal observation, the time of each part of the MOTIVE bundle, and a report.
+- 0.150: blood charges: a manager sets a price for each blood product, and each unit given goes on the person's account once.
+- 0.151: kangaroo mother care for babies born before 37 weeks or under 2.5 kg: spells of skin-to-skin care, the minutes to the first and the hours in the last day, with a board and a report.
+- 0.152: treatment for child wasting: cases for children of 6 to 59 months from arm measurement, z-score and oedema, visits with therapeutic food, recovery only after two good visits in a row, with a board and a report.
+- 0.153: sickle cell register: haemoglobin tests confirmed when two agree, follow-up reviews, and what is due for HbSS (penicillin to 5, yearly TCD from 2 to 16, hydroxyurea from 9 months), with a register board and a report.
+- 0.154: HIV care and treatment register: diagnosis, start of ART, regimen, viral loads and counselling, with what is due from WHO (viral load at 6 and 12 months then yearly, repeat and counselling after a high result, treatment failure flagged), a board and a report.
+- 0.155: cervical cancer screening register: HPV DNA, VIA or cytology, triage and treatment, with what is due from WHO 2021 (first screen at 30, or 25 with HIV; routine intervals; retest after treatment; stop after 50), a board and a report.
+- 0.156: the anaesthetic record for each theatre case: assessment with consent, equipment check, start, readings and drugs, end with complications and handover with a pain score; blood pressure gaps over five minutes shown (WHO-WFSA 2018), with a report.
+- 0.157: antibiotic stewardship: a manager marks each drug Access, Watch, Reserve or not an antibiotic (WHO AWaRe); a report of antibiotic lines by group with the Access share against the 70% line agreed at the UN General Assembly in 2024, and Reserve lines for review.
+- 0.158: alerts on imaging reports: critical or urgent, or significant unexpected finding; open until a different clinician takes responsibility and says what happens next; overdue after 24 hours; report of time to acknowledgement (RCR 2016).
+- 0.159: ambulance pre-alerts, arrivals and handovers in the emergency department; waits marked at 15, 30 and 60 minutes (NHS England 2017); a handover report.
+- 0.160: sepsis screens for people aged 16 or over: band from NEWS2 and the clinician's criteria, timed review, lactate and antibiotics, overdue marks (antibiotics within 1 hour for high risk) and a report (NICE NG253).
+- 0.161: blood clot (VTE) risk assessment on admission for people aged 16 or over, reassessments, the first dose of drug prophylaxis within 14 hours, a list of stays waiting and a report (NICE NG89).
+- 0.162: pressure ulcer care for adults admitted: risk assessments, changes of position every 6 or 4 hours, ulcers by category present on admission or acquired, a board and a report (NICE CG179).
+- 0.163: nursing shift handover for each ward in a set order (situation, background, assessment, recommendation), given when everyone in a bed has an entry, accepted by someone else, and a report.
+- 0.164: falls in hospital: the falls assessment for inpatients aged 65 or over (or 50 to 64 with a condition), its six audited parts, due again weekly or after a fall; each fall with the check before moving, signs of injury, safe handling, head injury and fast-track, and the medical examination within 12 hours or 30 minutes with the harm; board and report (NICE NG249, QS86).
+- 0.165: nutrition screening for adults admitted with 'MUST' (body mass index, unplanned weight loss, acute disease effect; low, medium or high, or judged when nothing can be measured), screens due weekly, and referral to a dietitian for high risk; board and report (NICE CG32, BAPEN).
+- 0.166: delirium screening with the 4AT for adults on a stay (alertness, AMT4, months backwards, acute change; a reason when a test could not be tried), and the clinical assessment after a score of 4 or more by a dentist or a manager; board and report (NICE CG103).
+- 0.167: charts of nursing readings on the person's nursing page: breathing, oxygen, blood pressure, pulse, temperature and the NEWS2 total over 24 hours, 3 days or 7 days, with the NEWS2 score-0 band shaded and the totals of 5 and 7 marked.
+- 0.168: food and drink chart for a stay (meals with how much was eaten, supplements, drinks in ml, struck out with a reason), and the review of intake after 3 days following a medium-risk 'MUST' screen; board (BAPEN).
+- 0.169: ward safety board: one row per person in a bed with NEWS2, sepsis, VTE, pressure ulcers, falls, nutrition and delirium, missing checks marked only where due for the person's age, and counts of what is missing on each ward.
+- 0.170: the falls assessment shows the stay's latest 4AT delirium screen, linked, and offers the delirium part already ticked when the screen is newer than the last falls assessment.
+- 0.171: emergency department flow: a list of people waiting for admission with a mark past 12 hours, and a report of the waits from the decision to admit (the senior review and bed request times are 0.130's).
+- 0.172: repeat prescriptions: a written prescription authorised as 2 to 13 issues at a fixed interval within a year, each later issue made after two questions and a fresh allergy check, with hold, cancel and a list of repeats due (NHS England electronic repeat dispensing). Also fixes a fault since 0.58 where a person's prescriptions page failed once they had a prescription.
+- 0.173: part supply and owings: hand over part of a medicine and owe the rest, then hand over the rest as the same dispense with its own charge, the checks run again; owings close when not needed or when the dispense is taken back, and run out after 28 days for a controlled medicine or six months for others.
+- 0.174: surgical counts for a theatre case: swabs, sharps and instruments counted by two people at the baseline, when items are added and at closing; a closing count must match or be resolved (item found, or a clear radiograph) before the sign out check, once a baseline is recorded; a report of cases signed out with no count (WHO Surgical Safety Checklist).
+- 0.175: implants and consumables used in theatre: a theatre price list; items recorded in a case come out of stock and go on the account; an implant is one unit from the lot picked, with its lot, serial, device identifier and site; take back by a manager; find everyone given an implant from a lot.
+- 0.176: the WHO Surgical Safety Checklist questions at sign in, time out and sign out: answering a part does its step, a check that must be confirmed refuses a no, the antibiotic must be within 60 minutes before the time out, and the counts answer follows the surgical counts; the theatre report shows steps done without the questions.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

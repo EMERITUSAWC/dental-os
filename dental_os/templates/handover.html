@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Shift handover") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Shift handover") }}</h1>
+<p class="muted small">{{ _("The person going off shift writes an entry for everyone in a bed on the ward, in a set order: situation, background, assessment and recommendation. A different member of staff accepts the handover, and then it cannot change.") }}
+  <a href="{{ url_for('wards.board') }}">{{ _("Wards and beds") }}</a></p>
+<section class="card"><h2>{{ _("Wards") }}</h2>
+{% if wards %}<ul>{% for w in wards %}<li><a href="{{ url_for('handover.ward', wid=w.id) }}">{{ w.name }}</a></li>{% endfor %}</ul>
+{% else %}<p class="muted">{{ _("There are no wards yet.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Handovers waiting") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Ward") }}</th><th>{{ _("Started") }}</th><th>{{ _("State") }}</th></tr>
+  {% for h in rows %}<tr><td><a href="{{ url_for('handover.ward', wid=h.ward_id) }}">{{ h.ward_name }}</a></td><td class="nw">{{ h.started_at }}, {{ h.started_name }}</td>
+    <td>{% if h.status == 'draft' %}{{ _("Being written") }}{% else %}<span class="pill warn">{{ _("Given, waiting to be accepted") }}</span>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No handover is waiting.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Handover report") }}</h2>
+<form method="get" class="row inline-form"><label for="ho-s">{{ _("From") }}</label><input id="ho-s" type="date" name="start" value="{{ start }}">
+  <label for="ho-e">{{ _("To") }}</label><input id="ho-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<div class="tbl-wrap"><table>
+  <tr><td>{{ _("Handovers given") }}</td><td>{{ r.given }}</td></tr>
+  <tr><td>{{ _("Accepted") }}</td><td>{{ r.accepted }}</td></tr>
+  <tr><td>{{ _("Median minutes from giving to accepting") }}</td><td>{{ r.median_minutes|int if r.median_minutes is not none else "-" }}</td></tr>
+  <tr><td>{{ _("Still waiting to be accepted") }}</td><td>{{ r.waiting }}</td></tr>
+</table></div>{% endif %}</section>
+{% endblock %}

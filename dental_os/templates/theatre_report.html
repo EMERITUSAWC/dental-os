@@ -30,4 +30,29 @@
   <div class="tbl-wrap"><table><tr><th>{{ _("Theatre") }}</th><th>{{ _("Cases") }}</th><th>{{ _("Done") }}</th><th>{{ _("Operating time (min)") }}</th></tr>
     {% for t in r.by_theatre %}<tr><td>{{ t.name }}</td><td>{{ t.booked }}</td><td>{{ t.done }}</td><td>{{ t.operating_minutes }}</td></tr>{% endfor %}</table></div></section>{% endif %}
 {% endif %}
+{% if used %}<section class="card"><h2>{{ _("Theatre sessions") }}</h2>
+  <div class="tbl-wrap"><table>
+    <tr><td>{{ _("Sessions planned") }}</td><td>{{ used.sessions }}</td></tr>
+    <tr><td>{{ _("Planned time (min)") }}</td><td>{{ used.planned_minutes }}</td></tr>
+    <tr><td>{{ _("Capped use") }}</td><td>{{ num(used.capped_pct, '%') }}</td></tr>
+    <tr><td>{{ _("Uncapped use") }}</td><td>{{ num(used.uncapped_pct, '%') }}</td></tr>
+    <tr><td>{{ _("Late starts") }}</td><td>{{ used.late_starts }}</td></tr>
+    <tr><td>{{ _("Early finishes") }}</td><td>{{ used.early_finishes }}</td></tr>
+    <tr><td>{{ _("Overruns") }}</td><td>{{ used.overruns }}</td></tr>
+    <tr><td>{{ _("Sessions with no case done") }}</td><td>{{ used.empty }}</td></tr>
+    <tr><td>{{ _("Sessions cancelled") }}</td><td>{{ used.cancelled }}</td></tr>
+    {% for k, n in used.cancel_reasons.items() %}{% if n %}<tr><td class="small">{{ _(session_reasons[k]) }}</td><td>{{ n }}</td></tr>{% endif %}{% endfor %}
+  </table></div></section>{% endif %}
+{% if counted %}<section class="card"><h2>{{ _("Surgical counts") }}</h2>
+  <div class="tbl-wrap"><table>
+    <tr><td>{{ _("Signed out") }}</td><td>{{ counted.signed_out }}</td></tr>
+    <tr><td>{{ _("With counts") }}</td><td>{{ counted.counted }}</td></tr>
+    <tr><td>{{ _("Signed out with no count") }}</td><td>{{ counted.not_counted }}</td></tr>
+    <tr><td>{{ _("With a count that did not match") }}</td><td>{{ counted.wrong }}</td></tr>
+    <tr><td>{{ _("Resolved by a radiograph") }}</td><td>{{ counted.xray }}</td></tr>
+  </table></div></section>{% endif %}
+{% if checked %}<section class="card"><h2>{{ _("Checklist questions") }}</h2>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Step") }}</th><th>{{ _("Done") }}</th><th>{{ _("With the questions answered") }}</th></tr>
+    {% for phase, label in phases.items() %}<tr><td>{{ _(label) }}</td><td>{{ checked[phase].done }}</td><td>{{ checked[phase].answered }}</td></tr>{% endfor %}
+  </table></div></section>{% endif %}
 {% endblock %}

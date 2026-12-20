@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Imaging alerts") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Imaging alerts") }}</h1>
+<p class="muted small">{{ _("Reports flagged for action: critical or urgent findings, which need action at once or a medical review within 24 hours, and significant unexpected findings. Each alert stays here until a different clinician takes responsibility and says what happens next (Royal College of Radiologists, 2016).") }}</p>
+<p class="small"><a href="{{ url_for('imagingorders.worklist') }}">{{ _("Imaging orders") }}</a></p>
+<section class="card"><h2>{{ _("Waiting for someone to take responsibility") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Alert") }}</th><th>{{ _("Person") }}</th><th>{{ _("Exam") }}</th><th>{{ _("Raised") }}</th><th></th></tr>
+  {% for a in rows %}<tr><td><span class="pill {{ 'bad' if a.level == 'critical' else 'warn' }}">{{ _(levels[a.level]) }}</span>
+      {% if a.overdue %}<br><span class="pill bad">{{ _("Open more than %(h)s hours", h=limit) }}</span>{% endif %}</td>
+    <td><a href="{{ url_for('imagingorders.patient', pid=a.patient_id) }}">{{ a.first_name }} {{ a.last_name }}</a></td>
+    <td>{{ a.exam_name }}{% if a.impression %}<br><span class="muted small">{{ a.impression }}</span>{% endif %}</td>
+    <td class="nw">{{ a.raised_at }}<br><span class="muted small">{{ a.raised_name }}, {{ _("%(h)s hours ago", h=a.hours) }}</span></td>
+    <td>{% if a.raised_by != user.id %}<form method="post" action="{{ url_for('imagingorders.acknowledge', aid=a.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input name="told" maxlength="200" required placeholder="{{ _('Who told you, and how') }}" aria-label="{{ _('Who told you, and how') }}">
+      <input name="action" maxlength="200" required placeholder="{{ _('What happens next') }}" aria-label="{{ _('What happens next') }}">
+      <button class="primary" type="submit">{{ _("Take responsibility") }}</button></form>
+      {% else %}<span class="muted small">{{ _("You raised this alert; a different clinician must take responsibility.") }}</span>{% endif %}</td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("No imaging alerts are open.") }}</p>{% endif %}
+</section>
+{% if done %}<section class="card"><h2>{{ _("Recently acknowledged") }}</h2><div class="tbl-wrap"><table>
+  <tr><th>{{ _("Alert") }}</th><th>{{ _("Person") }}</th><th>{{ _("Exam") }}</th><th>{{ _("Taken by") }}</th><th>{{ _("Next step") }}</th></tr>
+  {% for a in done|reverse %}<tr><td>{{ _(levels[a.level]) }}</td><td><a href="{{ url_for('imagingorders.patient', pid=a.patient_id) }}">{{ a.first_name }} {{ a.last_name }}</a></td>
+    <td>{{ a.exam_name }}</td><td class="nw">{{ a.ack_name }}, {{ a.acknowledged_at }}<br><span class="muted small">{{ _("after %(h)s hours", h=a.hours) }}</span></td>
+    <td>{{ a.told }}<br><span class="muted small">{{ a.action }}</span></td></tr>{% endfor %}
+</table></div></section>{% endif %}
+<section class="card"><h2>{{ _("Alerts report") }}</h2>
+<form method="get" class="row inline-form"><label for="ia-s">{{ _("From") }}</label><input id="ia-s" type="date" name="start" value="{{ start }}">
+  <label for="ia-e">{{ _("To") }}</label><input id="ia-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<div class="tbl-wrap"><table>
+  <tr><td>{{ _("Alerts raised") }}</td><td>{{ r.raised }}</td></tr>
+  {% for k, l in levels.items() %}<tr><td>{{ _(l) }}</td><td>{{ r.by_level[k] }}</td></tr>{% endfor %}
+  <tr><td>{{ _("Acknowledged") }}</td><td>{{ r.acknowledged }}</td></tr>
+  <tr><td>{{ _("Median hours to acknowledgement") }}</td><td>{{ r.median_hours if r.median_hours is not none else "-" }}</td></tr>
+  <tr><td>{{ _("Critical or urgent alerts acknowledged within 24 hours") }}</td><td>{{ (r.critical_in_time ~ "%") if r.critical_in_time is not none else "-" }}</td></tr>
+  <tr><td>{{ _("Critical or urgent alerts still open after 24 hours") }}</td><td>{{ r.critical_overdue }}</td></tr>
+</table></div>{% endif %}</section>
+{% endblock %}

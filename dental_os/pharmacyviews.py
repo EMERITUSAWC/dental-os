@@ -4,7 +4,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import pharmacy as PH, stock as ST
+from .services import owings as OW, pharmacy as PH, stock as ST
 
 bp = Blueprint("pharmacy", __name__)
 
@@ -16,7 +16,7 @@ def _do(work, done, back):
         work()
         db.commit()
         flash(done, "ok")
-    except PH.PharmacyError as exc:
+    except (PH.PharmacyError, OW.OwingError) as exc:
         db.rollback()
         flash(str(exc), "error")
     return redirect(back)
@@ -32,7 +32,7 @@ def _whole(text):
 @clinical_required
 def queue():
     db = get_db()
-    return render_template("pharmacy.html", waiting=PH.waiting(db, g.clinic), recent=PH.recent(db, g.clinic))
+    return render_template("pharmacy.html", waiting=PH.waiting(db, g.clinic), recent=PH.recent(db, g.clinic), owings=OW.open_list(db, g.clinic))
 
 
 @bp.post("/pharmacy/dispense/<int:item_id>")
@@ -40,8 +40,28 @@ def queue():
 def dispense(item_id):
     if not PH.get_item(get_db(), g.clinic["id"], item_id):
         abort(404)
+    owed = (request.form.get("owed") or "").strip()
+    if owed:                                                                       # 0.173: part supply, the rest owed
+        return _do(lambda: OW.part_dispense(get_db(), g.clinic, g.user, item_id, _whole(request.form.get("qty")), _whole(owed),
+                                            request.form.get("reason")), "Dispensed. The rest is owed.", url_for("pharmacy.queue"))
     return _do(lambda: PH.dispense(get_db(), g.clinic, g.user, item_id, _whole(request.form.get("qty")),
                                        request.form.get("reason")), "Dispensed.", url_for("pharmacy.queue"))
+
+
+@bp.post("/pharmacy/owing/<int:oid>/supply")
+@clinical_required
+def owing_supply(oid):
+    if not OW.get(get_db(), g.clinic["id"], oid):
+        abort(404)
+    return _do(lambda: OW.supply(get_db(), g.clinic, g.user, oid, request.form.get("reason")), "The rest is handed over.", url_for("pharmacy.queue"))
+
+
+@bp.post("/pharmacy/owing/<int:oid>/close")
+@clinical_required
+def owing_close(oid):
+    if not OW.get(get_db(), g.clinic["id"], oid):
+        abort(404)
+    return _do(lambda: OW.cancel(get_db(), g.clinic, g.user, oid, request.form.get("reason")), "The owing is closed.", url_for("pharmacy.queue"))
 
 
 @bp.post("/pharmacy/return/<int:did>")

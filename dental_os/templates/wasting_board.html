@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Treatment for wasting") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Treatment for wasting") }}</h1>
+<p class="muted small">{{ _("Children of 6 to 59 months being treated for wasting or nutritional oedema, the longest since a visit first, and the cases opened and closed over any dates (WHO, 2023).") }}
+  <a href="{{ url_for('maternity.cwc_board') }}">{{ _("Child welfare") }}</a></p>
+<section class="card"><h2>{{ _("Open cases") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Child") }}</th><th>{{ _("Opened") }}</th><th>{{ _("Last visit") }}</th><th>{{ _("Status") }}</th></tr>
+  {% for c in rows %}<tr><td><a href="{{ url_for('maternity.wasting_patient', pid=c.patient_id) }}">{{ c.name }}</a></td><td class="nw">{{ c.opened_on }}</td>
+    <td class="nw">{{ c.last.seen_on if c.last else "" }} ({{ _("%(n)s days ago", n=c.days_since) }})</td>
+    <td>{{ _(ws_categories[c.category]) }}{% if c.ready %} <span class="pill ok">{{ _("Meets the recovery measures at two visits in a row") }}</span>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No child is being treated.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Over a period") }}</h2>
+<form method="get" class="row inline-form"><label for="wr-s">{{ _("From") }}</label><input id="wr-s" type="date" name="start" value="{{ start }}">
+  <label for="wr-e">{{ _("To") }}</label><input id="wr-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<div class="tbl-wrap"><table>
+  <tr><td>{{ _("Cases opened") }}</td><td>{{ r.opened }}</td></tr>
+  {% for k, l in ws_categories.items() %}<tr><td>&nbsp; {{ _(l) }}</td><td>{{ r.categories[k] }}</td></tr>{% endfor %}
+  {% for k, l in ws_care.items() %}<tr><td>&nbsp; {{ _(l) }}</td><td>{{ r.care[k] }}</td></tr>{% endfor %}
+  <tr><td>{{ _("Cases closed") }}</td><td>{{ r.closed }}</td></tr>
+  {% for k, l in ws_outcomes.items() %}<tr><td>&nbsp; {{ _(l) }}</td><td>{{ r.outcomes[k] }}</td></tr>{% endfor %}
+  <tr><td>{{ _("Recovered, of the cases closed") }}</td><td>{{ "%s%%"|format(r.recovered_share) if r.recovered_share is not none else "" }}</td></tr></table></div>{% endif %}</section>
+{% endblock %}

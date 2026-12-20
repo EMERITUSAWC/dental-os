@@ -125,7 +125,8 @@ class Worklist(Svc):
         n = self.die(pid=2, at=iso(-2) + " 08:00")
         m = self.maternal()                                             # recorded second but died later: the list goes by the time of death
         w = DR.worklist(self.conn, self.clinic, now=day())
-        self.assertEqual([(x["id"], x["marks"]) for x in w["waiting"]], [(n, ["neonatal"]), (m, ["maternal"])])
+        self.assertEqual([(x["id"], x["marks"]) for x in w["waiting"]], [(m, ["maternal"])])   # 0.145: a newborn death alone waits on the perinatal list
+        self.assertIn(n, [x["id"] for x in __import__("dental_os.services.perinatal", fromlist=["x"]).worklist(self.conn, self.clinic, now=day())["waiting"]])
         r = self.review(m, group=3)
         DR.add_action(self.conn, self.clinic, self.user(), r, "A", "M", iso(0), now=day())
         DR.add_action(self.conn, self.clinic, self.user(), r, "B", "M", iso(3), now=day())
@@ -133,8 +134,9 @@ class Worklist(Svc):
         self.conn.commit()
         self.assertEqual(DR.worklist(self.conn, self.clinic, now=day())["overdue"], 0)           # due today is not yet overdue
         w = DR.worklist(self.conn, self.clinic, now=day(1))
+        # 0.145: the newborn death n now waits on the perinatal list, not here
         self.assertEqual(([x["id"] for x in w["waiting"]], [a["action"] for a in w["actions"]], w["overdue"], w["actions"][0]["name"]),
-                         ([n], ["A", "B", "C"], 1, "Ama Mensah"))
+                         ([], ["A", "B", "C"], 1, "Ama Mensah"))
         self.assertEqual(DR.worklist(self.conn, self.other, now=day())["waiting"], [])
         r2 = self.review(n, avoidable="no", delays={**NO, "delay_seeking": "yes", "delay_reaching": "unknown"})
         ids = {row["action"]: row["id"] for row in self.conn.execute("SELECT id, action FROM death_review_actions")}
@@ -149,7 +151,7 @@ class Worklist(Svc):
         DR.strike_review(self.conn, self.clinic, self.user(), r2, "duplicate", now=day())
         self.conn.commit()
         self.assertEqual(DR.summary(self.conn, self.clinic, iso(0), iso(0))["reviews"], 1)
-        self.assertEqual([x["id"] for x in DR.worklist(self.conn, self.clinic, now=day())["waiting"]], [n])      # a struck review puts it back
+        self.assertEqual([x["id"] for x in DR.worklist(self.conn, self.clinic, now=day())["waiting"]], [])      # 0.145: n waits on the perinatal list instead
         self.assertEqual(DR.summary(self.conn, self.other, iso(0), iso(0))["reviews"], 0)
         for s_, e, words in (("x", iso(0), "2026-12-31"), (iso(0), iso(-1), "before the start"), (iso(-732), iso(0), "two years")):
             with self.assertRaises(D.DeathError) as cm:

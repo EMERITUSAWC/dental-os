@@ -6,7 +6,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
-from .services import emergency as E, patients as P, visits as VS
+from .services import ambulance as AM, emergency as E, patients as P, visits as VS
 from .services.timeutil import now_local
 
 bp = Blueprint("emergency", __name__)
@@ -175,3 +175,66 @@ def save_targets():
 @manager_required
 def reset_targets():
     return _do(lambda: E.reset_targets(get_db(), g.clinic, g.user), "The targets are back to the Manchester ones.", url_for("emergency.targets"))
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ 0.159: ambulances
+def _amb(work, done):
+    return _do(work, done, url_for("emergency.ambulances"))
+
+
+@bp.get("/ed/ambulances")
+@clinical_required
+def ambulances():
+    db = get_db()
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = AM.report(db, g.clinic, start, end)
+    except E.EmergencyError as exc:
+        flash(str(exc), "error")
+    return render_template("ed_ambulances.html", b=AM.board(db, g.clinic), r=data, start=start, end=end, reasons=AM.CANCEL_REASONS,
+                           limits=(AM.ACCEPT_MINUTES, AM.ESCALATE_MINUTES, AM.SERIOUS_MINUTES))
+
+
+@bp.post("/ed/ambulances/prealert")
+@clinical_required
+def ambulance_prealert():
+    f = request.form
+    return _amb(lambda: AM.prealert(get_db(), g.clinic, g.user, f.get("service"), f.get("call_sign"), f.get("expected_at"), f.get("summary")),
+                "The pre-alert is recorded.")
+
+
+@bp.post("/ed/ambulances/arrive")
+@clinical_required
+def ambulance_arrive_new():
+    f = request.form
+    return _amb(lambda: AM.arrive(get_db(), g.clinic, g.user, None, f.get("service"), f.get("call_sign"), f.get("at")), "The arrival is recorded.")
+
+
+def _ambulance(aid):
+    if not get_db().execute("SELECT 1 FROM ambulance_arrivals WHERE id = ? AND clinic_id = ?", (aid, g.clinic["id"])).fetchone():
+        abort(404)
+
+
+@bp.post("/ed/ambulances/<int:aid>/arrive")
+@clinical_required
+def ambulance_arrive(aid):
+    _ambulance(aid)
+    return _amb(lambda: AM.arrive(get_db(), g.clinic, g.user, aid, at=request.form.get("at")), "The arrival is recorded.")
+
+
+@bp.post("/ed/ambulances/<int:aid>/handover")
+@clinical_required
+def ambulance_handover(aid):
+    _ambulance(aid)
+    f = request.form
+    return _amb(lambda: AM.handover(get_db(), g.clinic, g.user, aid, _whole(f.get("visit_id")), f.get("crew_name"), f.get("at")),
+                "The handover is recorded.")
+
+
+@bp.post("/ed/ambulances/<int:aid>/cancel")
+@clinical_required
+def ambulance_cancel(aid):
+    _ambulance(aid)
+    return _amb(lambda: AM.cancel(get_db(), g.clinic, g.user, aid, request.form.get("reason") or ""), "The ambulance is taken off the list.")

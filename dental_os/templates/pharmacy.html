@@ -2,6 +2,7 @@
 {% block title %}{{ _("Pharmacy") }}{% endblock %}
 {% block body %}
 <h1>{{ _("Pharmacy") }}</h1>
+<p class="small"><a href="{{ url_for('repeats.due') }}">{{ _("Repeats due") }}</a></p>
 <p class="muted small">{{ _("Medicines prescribed in the last 30 days that have not been handed over. Dispensing takes the stock down and puts the price on the person's account. The quantity and price are copied, so a later price change does not alter it.") }}</p>
 <p class="muted small">{{ _("Each medicine is checked again against the person's allergies and medicines as they are now. A stop needs a dentist or a manager to write why it is right to go ahead.") }}</p>
 <section class="card"><h2>{{ _("Waiting to be dispensed") }}</h2>
@@ -14,11 +15,28 @@
     {% if w.linked %}<td class="nw">{{ w.unit_price_p|money }}</td><td>{{ w.in_stock }} {{ w.unit }}{% if w.in_date is not none and w.in_date < w.in_stock %}<br><span class="pill warn">{{ _("%(n)s in date", n=w.in_date) }}</span>{% endif %}</td>
     <td><form method="post" action="{{ url_for('pharmacy.dispense', item_id=w.item_id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
       <input name="qty" type="number" min="1" step="1" required aria-label="{{ _('How many were handed over') }}" style="width:5em">
+      <input name="owed" type="number" min="1" step="1" aria-label="{{ _('How many are owed (leave empty if none)') }}" placeholder="{{ _('Owed') }}" style="width:5em">
       {% if w.stop and user.role in ('manager', 'dentist') %}<input name="reason" maxlength="300" minlength="3" required placeholder="{{ _('Why is it right to hand this over?') }}" aria-label="{{ _('Reason for going ahead past the warning') }}">{% endif %}
       {% if w.stop and user.role not in ('manager', 'dentist') %}<span class="muted small">{{ _("Ask a dentist or a manager to check it before it is handed over.") }}</span>{% else %}<button class="primary" type="submit">{{ _("Dispense") }}</button>{% endif %}</form></td>
     {% else %}<td colspan="3"><span class="muted">{{ _("This medicine is not linked to a stock item yet.") }}</span></td>{% endif %}</tr>{% endfor %}
 </table></div>
 {% else %}<p class="muted">{{ _("Nothing is waiting to be dispensed.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Owed") }}</h2>
+<p class="muted small">{{ _("The rest of a medicine that was handed over in part. A controlled medicine can be handed over within 28 days of the prescription, others within six months.") }}</p>
+{% if owings %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Person") }}</th><th>{{ _("Medicine") }}</th><th>{{ _("Owed") }}</th><th>{{ _("Last day") }}</th><th>{{ _("In date") }}</th><th></th></tr>
+  {% for x in owings %}<tr><td><a href="{{ url_for('views.patient_view', pid=x.o.patient_id) }}">{{ x.o.first_name }} {{ x.o.last_name }}</a></td>
+    <td>{{ x.o.name }} {{ x.o.strength }} {{ x.o.form }}{% if x.o.controlled %} <span class="badge">{{ _("Controlled") }}</span>{% endif %}</td><td>{{ x.o.owed_qty }}</td>
+    <td class="nw">{{ x.last_day|date }}{% if x.expired %} <span class="pill bad">{{ _("Time has passed") }}</span>{% elif x.days_left <= 3 %} <span class="pill warn">{{ _("%(n)s days left", n=x.days_left) }}</span>{% endif %}</td>
+    <td>{{ x.in_date }}{% if not x.enough %} <span class="pill warn">{{ _("Not enough") }}</span>{% endif %}</td>
+    <td>{% if not x.expired and x.enough and not (x.stop and user.role not in ('manager', 'dentist')) %}<form method="post" action="{{ url_for('pharmacy.owing_supply', oid=x.o.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      {% if x.stop %}<input name="reason" maxlength="300" minlength="3" required placeholder="{{ _('Why is it right to hand this over?') }}" aria-label="{{ _('Reason for going ahead past the warning') }}">{% endif %}
+      <button class="primary" type="submit">{{ _("Hand over the rest") }}</button></form>{% endif %}
+      <form method="post" action="{{ url_for('pharmacy.owing_close', oid=x.o.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input name="reason" maxlength="200" required placeholder="{{ _('Why is the rest not needed?') }}" aria-label="{{ _('Why is the rest not needed?') }}"> <button type="submit">{{ _("Close") }}</button></form></td></tr>{% endfor %}
+</table></div>
+{% else %}<p class="muted">{{ _("Nothing is owed.") }}</p>{% endif %}
 </section>
 <section class="card"><h2>{{ _("Dispensed lately") }}</h2>
 {% if recent %}<div class="tbl-wrap"><table>

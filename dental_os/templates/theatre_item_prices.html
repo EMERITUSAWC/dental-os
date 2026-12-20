@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Theatre price list") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Theatre price list") }}</h1>
+<p class="muted small">{{ _("Stock items used in theatre, whether each is an implant or a consumable, and the price of one unit. Use 0 when it is part of the operation's price.") }}</p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Item") }}</th><th>{{ _("Kind") }}</th><th>{{ _("Price for one") }}</th><th>{{ _("State") }}</th></tr>
+  {% for r in rows %}<tr><td>{{ r.name }}</td><td>{{ _(kinds[r.kind]) }}</td><td class="nw">{{ r.unit_price_p|money }}</td><td>{{ _("In use") if r.active else _("Not in use") }}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No items yet.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Add or change an item") }}</h2>
+  <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">
+      <div><label for="item_id">{{ _("Stock item") }}</label><select id="item_id" name="item_id" required>{% for i in items %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</select></div>
+      <div><label for="kind">{{ _("Kind") }}</label><select id="kind" name="kind">{% for k, l in kinds.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select></div>
+      <div><label for="price">{{ _("Price for one") }}</label><input id="price" name="price" required></div>
+      <div><label><input type="checkbox" name="active" value="1" checked> {{ _("In use") }}</label></div>
+    </div>
+    <p class="row"><button class="primary" type="submit">{{ _("Save") }}</button></p>
+  </form>
+</section>
+{% endblock %}

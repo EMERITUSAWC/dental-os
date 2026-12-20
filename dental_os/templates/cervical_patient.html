@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Cervical screening") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("cervical screening") }}</h1>
+{{ tabs(p, 'cervical') }}
+<p class="muted small">{{ _("First screen at 30 (25 for a woman living with HIV). After a negative screen: HPV DNA again in 5 years (3 for a woman living with HIV), VIA or cytology in 3. A positive screen is treated, then retested at 12 months. After 50, screening stops after two negative screens in a row (WHO, 2021).") }}
+  <a href="{{ url_for('cervical.board') }}">{{ _("Cervical screening") }}</a></p>
+<section class="card"><h2>{% if c.next %}{{ _(cv_dues[c.next]) }}{% else %}{{ _("Nothing more is due") }}{% endif %}</h2>
+  {% if c.next and c.next_on %}<p><span class="pill {{ 'bad' if c.now and c.next in ('treat', 'refer') else 'warn' if c.now else 'ok' }}">{{ _("Due from %(d)s", d=c.next_on.isoformat()) }}</span>
+    {% if c.hiv %}<span class="small">{{ _("On the HIV register, so the shorter intervals apply.") }}</span>{% endif %}</p>
+  {% elif not c.screens and not p.dob %}<p class="muted">{{ _("Add the date of birth to see when the first screen is due.") }}</p>{% endif %}
+  <form method="post" action="{{ url_for('cervical.screen', pid=p.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="cs-d">{{ _("Date") }}</label><input id="cs-d" type="date" name="screened_on" value="{{ today }}" max="{{ today }}">
+    <label for="cs-m">{{ _("Test") }}</label><select id="cs-m" name="method">{% for k, l in cv_methods.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+    <label for="cs-r">{{ _("Result") }}</label><select id="cs-r" name="result">{% for k, l in cv_results.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+    <label for="cs-t">{{ _("Triage (positive HPV DNA only)") }}</label><select id="cs-t" name="triage"><option value=""></option>{% for k, l in cv_triage.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Record the screen") }}</button></form></section>
+{% if c.screens %}<section class="card"><h2>{{ _("Screens") }}</h2>
+<div class="tbl-wrap"><table><tr><th>{{ _("Date") }}</th><th>{{ _("Test") }}</th><th>{{ _("Result") }}</th><th>{{ _("Treatment") }}</th><th></th></tr>
+  {% for s in c.screens|reverse %}<tr class="{{ 'muted' if s.void_reason }}"><td class="nw">{{ s.screened_on }}</td><td>{{ _(cv_methods[s.method]) }}</td>
+    <td><span class="pill {{ 'ok' if s.result == 'negative' else 'bad' }}">{{ _(cv_results[s.result]) }}</span>{% if s.triage %} {{ _(cv_triage[s.triage]) }}{% endif %}</td>
+    <td>{% if s.treated_on %}{{ _(cv_treatments[s.treatment]) }}, {{ s.treated_on }}{% elif not s.void_reason and s.result != 'negative' and s.triage != 'negative' %}
+      <form method="post" action="{{ url_for('cervical.treat', sid=s.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <label for="ct-{{ s.id }}">{{ _("Treatment") }}</label><select id="ct-{{ s.id }}" name="treatment">{% for k, l in cv_treatments.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+        <input type="date" name="treated_on" value="{{ today }}" max="{{ today }}" aria-label="{{ _('Date') }}"><button type="submit">{{ _("Record the treatment") }}</button></form>{% endif %}</td>
+    <td>{% if s.void_reason %}{{ _("Struck out") }}{% else %}<form method="post" action="{{ url_for('cervical.strike', sid=s.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="reason" value="wrong_value"><button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}</table></div></section>{% endif %}
+{% endblock %}

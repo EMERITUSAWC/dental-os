@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
-from .services import patients as P, surgerylist as SL, theatre as T
+from .services import patients as P, permissions, surgerylist as SL, prefcards as PC, theatre as T, theatreitems as TI, theatresessions as TS, whochecklist as WC
 from .services.timeutil import now_local
 
 bp = Blueprint("theatre", __name__)
@@ -79,7 +79,10 @@ def day():
     except T.TheatreError as exc:
         flash(str(exc), "error")
         d = T.day(db, g.clinic, None)
-    return render_template("theatre_day.html", d=d, theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], **_words())
+    sessions = {}
+    for s in TS.for_day(db, g.clinic["id"], d["date"]):          # 0.178
+        sessions.setdefault(s["theatre_id"], []).append(s)
+    return render_template("theatre_day.html", d=d, theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], sessions=sessions, **_words())
 
 
 @bp.get("/theatre/report")
@@ -87,12 +90,17 @@ def day():
 def report():
     today = now_local(g.clinic["timezone"]).strftime("%Y-%m-%d")
     start, end = request.args.get("start") or today, request.args.get("end") or today
-    data = None
+    data = counted = checked = used = None
     try:
         data = T.report(get_db(), g.clinic, start, end)
+        from .services import surgicalcounts as SC
+        counted = SC.report(get_db(), g.clinic["id"], start, end)                  # 0.174
+        checked = WC.report(get_db(), g.clinic["id"], start, end)                  # 0.176
+        used = TS.report(get_db(), g.clinic, start, end)                          # 0.178
     except T.TheatreError as exc:
         flash(str(exc), "error")
-    return render_template("theatre_report.html", r=data, start=start, end=end, priorities=T.PRIORITIES, cancel_reasons=T.CANCEL_REASONS)
+    return render_template("theatre_report.html", r=data, start=start, end=end, priorities=T.PRIORITIES, cancel_reasons=T.CANCEL_REASONS, counted=counted,
+                           checked=checked, phases=WC.PHASES, used=used, session_reasons=TS.CANCEL_REASONS)
 
 
 @bp.get("/theatre/patient/<int:pid>")
@@ -101,7 +109,9 @@ def patient(pid):
     p = _patient(pid)
     db = get_db()
     return render_template("theatre_patient.html", p=p, rows=T.for_patient(db, g.clinic["id"], pid), providers=_providers(),
-                           theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], waiting=SL.for_patient(db, g.clinic, pid), **_words(), **_wwords())
+                           theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], waiting=SL.for_patient(db, g.clinic, pid),
+                           implants=TI.implants_for_patient(db, g.clinic["id"], pid),
+                           **_words(), **_wwords())
 
 
 @bp.post("/theatre/patient/<int:pid>/book")
@@ -167,6 +177,95 @@ def active(tid):
     _theatre(tid)
     on = request.form.get("active") == "1"
     return _do(lambda: T.set_active(get_db(), g.clinic, g.user, tid, on), "The theatre is back in use." if on else "The theatre is out of use.", url_for("theatre.setup"))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- anaesthetic record (0.156)
+def _awords():
+    from .services import anaesthesia as AN
+    return {"plans": AN.PLANS, "asa_words": AN.ASA, "missing_words": AN.MISSING}
+
+
+@bp.get("/theatre/case/<int:cid>/anaesthesia")
+@clinical_required
+def anaesthesia(cid):
+    from .services import anaesthesia as AN
+    case = _case(cid)
+    p = _patient(case["patient_id"])
+    db = get_db()
+    staff = [u for u in db.execute("SELECT id, display_name, role FROM users WHERE clinic_id = ? AND active = 1 ORDER BY display_name", (g.clinic["id"],))
+             if permissions.can_clinical(u) and u["id"] != g.user["id"]]
+    now = now_local(g.clinic["timezone"]).replace(second=0, microsecond=0).strftime("%Y-%m-%dT%H:%M")
+    return render_template("anaesthesia.html", c=case, p=p, a=AN.for_case(db, g.clinic, cid), staff=staff, now=now, **_awords(), **_words())
+
+
+def _an(cid, name, done, build):
+    from .services import anaesthesia as AN
+    _case(cid)
+    f = request.form
+    at = (f.get("at") or "").strip() or None
+    return _do(lambda: build(AN, f, at), done, url_for("theatre.anaesthesia", cid=cid))
+
+
+@bp.post("/theatre/case/<int:cid>/anaesthesia/assess")
+@clinical_required
+def an_assess(cid):
+    return _an(cid, "assess", "The assessment is recorded.",
+               lambda AN, f, at: AN.assess(get_db(), g.clinic, g.user, cid, _whole(f.get("asa"), -1), f.get("emergency") == "1", f.get("airway") == "1",
+                                           f.get("consent") == "1", f.get("plan") or "", f.get("note") or "", at))
+
+
+@bp.post("/theatre/case/<int:cid>/anaesthesia/check")
+@clinical_required
+def an_check(cid):
+    return _an(cid, "check", "The equipment check is recorded.", lambda AN, f, at: AN.check(get_db(), g.clinic, g.user, cid, at))
+
+
+@bp.post("/theatre/case/<int:cid>/anaesthesia/start")
+@clinical_required
+def an_start(cid):
+    return _an(cid, "start", "The anaesthetic has started.", lambda AN, f, at: AN.start(get_db(), g.clinic, g.user, cid, at))
+
+
+@bp.post("/theatre/case/<int:cid>/anaesthesia/reading")
+@clinical_required
+def an_reading(cid):
+    return _an(cid, "reading", "The reading is recorded.",
+               lambda AN, f, at: AN.add_reading(get_db(), g.clinic, g.user, cid, _whole(f.get("spo2"), -1), _whole(f.get("heart_rate"), -1),
+                                                _whole(f.get("systolic")), _whole(f.get("diastolic")), _whole(f.get("etco2")),
+                                                (f.get("temp") or "").strip() or None, at))
+
+
+@bp.post("/theatre/case/<int:cid>/anaesthesia/drug")
+@clinical_required
+def an_drug(cid):
+    return _an(cid, "drug", "The drug is recorded.", lambda AN, f, at: AN.add_drug(get_db(), g.clinic, g.user, cid, f.get("drug") or "", f.get("dose") or "", at))
+
+
+@bp.post("/theatre/case/<int:cid>/anaesthesia/end")
+@clinical_required
+def an_end(cid):
+    return _an(cid, "end", "The anaesthetic has ended.", lambda AN, f, at: AN.end(get_db(), g.clinic, g.user, cid, f.get("complications") or "", at))
+
+
+@bp.post("/theatre/case/<int:cid>/anaesthesia/handover")
+@clinical_required
+def an_handover(cid):
+    return _an(cid, "handover", "The handover is recorded.",
+               lambda AN, f, at: AN.handover(get_db(), g.clinic, g.user, cid, _whole(f.get("to_user"), -1), _whole(f.get("pain"), -1), at))
+
+
+@bp.get("/theatre/anaesthesia-report")
+@clinical_required
+def an_report():
+    from .services import anaesthesia as AN
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(month=1, day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = AN.report(get_db(), g.clinic, start, end)
+    except T.TheatreError as exc:
+        flash(str(exc), "error")
+    return render_template("anaesthesia_report.html", r=data, start=start, end=end)
 
 
 # ----------------------------------------------------------------------------------------------------------------------------- the waiting list (0.114)
@@ -237,3 +336,201 @@ def waiting_remove(eid):
     row = _entry(eid)
     return _wdo(lambda: SL.remove(get_db(), g.clinic, g.user, eid, request.form.get("reason")), "The person is taken off the waiting list.",
                 _back(url_for("theatre.patient", pid=row["patient_id"])))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- surgical counts (0.174)
+def _cwords():
+    from .services import surgicalcounts as SC
+    return {"kinds": SC.KINDS, "stages": SC.STAGES, "hows": SC.HOW, "items": SC.ITEMS, "item_words": SC.ITEM_WORDS, "state_words": SC.STATE_WORDS}
+
+
+@bp.get("/theatre/case/<int:cid>/counts")
+@clinical_required
+def counts(cid):
+    from .services import surgicalcounts as SC
+    case = _case(cid)
+    db = get_db()
+    staff = [u for u in db.execute("SELECT id, display_name, role FROM users WHERE clinic_id = ? AND active = 1 ORDER BY display_name", (g.clinic["id"],))
+             if permissions.can_clinical(u) and u["id"] != g.user["id"]]
+    return render_template("theatre_counts.html", c=case, p=_patient(case["patient_id"]), rows=SC.counts(db, g.clinic["id"], cid),
+                           want=SC.expected(db, g.clinic["id"], cid), state=SC.state(db, g.clinic["id"], cid),
+                           resolved=SC.resolutions(db, g.clinic["id"], cid), staff=staff, **_cwords())
+
+
+@bp.post("/theatre/case/<int:cid>/counts")
+@clinical_required
+def count_record(cid):
+    from .services import surgicalcounts as SC
+    _case(cid)
+    f = request.form
+    values = {name: _whole(f.get(name)) for name in SC.ITEMS}
+    return _do(lambda: SC.record(get_db(), g.clinic, g.user, cid, f.get("kind"), values, _whole(f.get("checked_by")), f.get("stage") or "",
+                                 (f.get("at") or "").strip() or None), "The count is recorded.", url_for("theatre.counts", cid=cid))
+
+
+@bp.post("/theatre/case/<int:cid>/counts/<int:count_id>/resolve")
+@clinical_required
+def count_resolve(cid, count_id):
+    from .services import surgicalcounts as SC
+    _case(cid)
+    return _do(lambda: SC.resolve(get_db(), g.clinic, g.user, count_id, request.form.get("how"), request.form.get("note")),
+               "The resolution is recorded.", url_for("theatre.counts", cid=cid))
+
+
+# ----------------------------------------------------------------------------------------------------------------- implants and consumables (0.175)
+@bp.get("/theatre/case/<int:cid>/items")
+@clinical_required
+def items(cid):
+    from .services import stock as ST
+    case = _case(cid)
+    db = get_db()
+    prices = TI.price_list(db, g.clinic["id"], active_only=True)
+    lots = {p["item_id"]: ST.usable(db, g.clinic, p["item_id"]) for p in prices if p["kind"] == "implant"}
+    card = PC.card_for_case(db, g.clinic["id"], case)
+    return render_template("theatre_items.html", c=case, p=_patient(case["patient_id"]), rows=TI.for_case(db, g.clinic["id"], cid), prices=prices,
+                           lots=lots, kinds=TI.KINDS, card=card, card_hows=PC.HOW, card_items=PC.items(db, g.clinic["id"], card["id"]) if card else [])
+
+
+@bp.post("/theatre/case/<int:cid>/items/card")
+@clinical_required
+def item_card(cid):
+    _case(cid)
+    f = request.form
+    picks = {}
+    for name in f:
+        if name.startswith("qty_") and name[4:].isascii() and name[4:].isdigit() and len(name) < 14:
+            n = _whole(f.get(name), 0)
+            picks[int(name[4:])] = n
+    return _do(lambda: PC.use_card(get_db(), g.clinic, g.user, cid, _whole(f.get("card_id")), picks), "The items from the card are recorded.",
+               url_for("theatre.items", cid=cid))
+
+
+@bp.post("/theatre/case/<int:cid>/items")
+@clinical_required
+def item_use(cid):
+    _case(cid)
+    f = request.form
+    return _do(lambda: TI.use(get_db(), g.clinic, g.user, cid, _whole(f.get("item_id")), _whole(f.get("qty"), 1), _whole(f.get("batch_id")),
+                              f.get("lot"), f.get("serial"), f.get("udi"), f.get("site")), "The item is recorded.", url_for("theatre.items", cid=cid))
+
+
+@bp.post("/theatre/case/<int:cid>/items/<int:use_id>/back")
+@manager_required
+def item_back(cid, use_id):
+    _case(cid)
+    return _do(lambda: TI.take_back(get_db(), g.clinic, g.user, use_id, request.form.get("reason")), "The item is taken back.",
+               url_for("theatre.items", cid=cid))
+
+
+@bp.route("/theatre/item-prices", methods=["GET", "POST"])
+@manager_required
+def item_prices():
+    from .services import stock as ST
+    db = get_db()
+    if request.method == "POST":
+        f = request.form
+        return _do(lambda: TI.set_price(db, g.clinic, g.user, _whole(f.get("item_id")), f.get("kind"), f.get("price"), f.get("active") == "1"),
+                   "Saved.", url_for("theatre.item_prices"))
+    return render_template("theatre_item_prices.html", rows=TI.price_list(db, g.clinic["id"]), items=ST.items(db, g.clinic), kinds=TI.KINDS)
+
+
+@bp.get("/theatre/implants")
+@clinical_required
+def implants():
+    lot = request.args.get("lot") or ""
+    rows = []
+    if lot:
+        try:
+            rows = TI.by_lot(get_db(), g.clinic["id"], lot)
+        except T.TheatreError as exc:
+            flash(str(exc), "error")
+    return render_template("theatre_implants.html", lot=lot, rows=rows)
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- WHO checklist (0.176)
+@bp.get("/theatre/case/<int:cid>/checklist")
+@clinical_required
+def checklist(cid):
+    case = _case(cid)
+    db = get_db()
+    return render_template("theatre_checklist.html", c=case, p=_patient(case["patient_id"]), done=WC.for_case(db, g.clinic["id"], cid),
+                           questions=WC.QUESTIONS, phases=WC.PHASES, answer_words=WC.ANSWERS, next_phase=T.next_step(case))
+
+
+@bp.post("/theatre/case/<int:cid>/checklist/<phase>")
+@clinical_required
+def checklist_answer(cid, phase):
+    if phase not in WC.QUESTIONS:
+        abort(404)
+    _case(cid)
+    f = request.form
+    answers = {key: f.get(key) for key, _w, _a in WC.QUESTIONS[phase]}
+    return _do(lambda: WC.answer(get_db(), g.clinic, g.user, cid, phase, answers, (f.get("antibiotic_at") or "").strip() or None,
+                                 (f.get("at") or "").strip() or None), "The checklist is answered and the step is done.", url_for("theatre.checklist", cid=cid))
+
+
+# --------------------------------------------------------------------------------------------------------------------- preference cards (0.177)
+@bp.route("/theatre/cards", methods=["GET", "POST"])
+@clinical_required
+def cards():
+    db = get_db()
+    if request.method == "POST":
+        f = request.form
+        return _do(lambda: PC.save_card(db, g.clinic, g.user, f.get("procedure_name"), _whole(f.get("surgeon_id"))), "The card is saved.",
+                   url_for("theatre.cards"))
+    return render_template("theatre_cards.html", rows=PC.cards(db, g.clinic["id"]), providers=_providers(), can_sign=permissions.can_sign(g.user))
+
+
+@bp.route("/theatre/cards/<int:card_id>", methods=["GET", "POST"])
+@clinical_required
+def card(card_id):
+    db = get_db()
+    row = PC.get(db, g.clinic["id"], card_id)
+    if not row:
+        abort(404)
+    if request.method == "POST":
+        f = request.form
+        return _do(lambda: PC.save_card(db, g.clinic, g.user, f.get("procedure_name"), _whole(f.get("surgeon_id")), card_id=card_id,
+                                        active=f.get("active") == "1"), "The card is saved.", url_for("theatre.card", card_id=card_id))
+    prices = [x for x in TI.price_list(db, g.clinic["id"], active_only=True) if x["kind"] == "consumable"]
+    return render_template("theatre_card.html", card=row, rows=PC.items(db, g.clinic["id"], card_id), usage=PC.usage(db, g.clinic["id"], row),
+                           prices=prices, providers=_providers(), hows=PC.HOW, can_sign=permissions.can_sign(g.user))
+
+
+@bp.post("/theatre/cards/<int:card_id>/items")
+@clinical_required
+def card_item(card_id):
+    f = request.form
+    return _do(lambda: PC.set_item(get_db(), g.clinic, g.user, card_id, _whole(f.get("item_id")), _whole(f.get("qty"), -1), f.get("open_how")),
+               "The card is saved.", url_for("theatre.card", card_id=card_id))
+
+
+# ------------------------------------------------------------------------------------------------------------------------- sessions (0.178)
+@bp.route("/theatre/sessions", methods=["GET", "POST"])
+@clinical_required
+def sessions():
+    db = get_db()
+    if request.method == "POST":
+        f = request.form
+        if g.user["role"] != "manager":
+            abort(403)
+        return _do(lambda: TS.add(db, g.clinic, g.user, _whole(f.get("theatre_id")), (f.get("day") or "").strip(), f.get("starts"), f.get("ends"),
+                                  _whole(f.get("surgeon_id")), _whole(f.get("weeks"), 1)), "The sessions are planned.",
+                   url_for("theatre.sessions", date=(f.get("day") or "").strip() or None))
+    try:
+        w = TS.week(db, g.clinic, request.args.get("date") or None)
+    except T.TheatreError as exc:
+        flash(str(exc), "error")
+        w = TS.week(db, g.clinic, None)
+    return render_template("theatre_sessions.html", w=w, theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], providers=_providers(),
+                           reasons=TS.CANCEL_REASONS)
+
+
+@bp.post("/theatre/sessions/<int:sid>/cancel")
+@manager_required
+def session_cancel(sid):
+    row = TS.get(get_db(), g.clinic["id"], sid)
+    if not row:
+        abort(404)
+    return _do(lambda: TS.cancel(get_db(), g.clinic, g.user, sid, request.form.get("reason")), "The session is cancelled.",
+               url_for("theatre.sessions", date=row["day"]))

@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required
 from .db import get_db
-from .services import deathreview as DR, deaths as D, maternity as M, patients as P
+from .services import civilreg as CR, deathreview as DR, deaths as D, maternity as M, patients as P
 
 bp = Blueprint("deaths", __name__)
 
@@ -193,3 +193,38 @@ def action_close(action_id):
     back = request.form.get("back") == "list"
     return _do(lambda: DR.close_action(get_db(), g.clinic, g.user, action_id, request.form.get("status") or ""), "The action is closed.",
                url_for("deaths.reviews") if back else url_for("deaths.patient", pid=row["patient_id"]))
+
+
+@bp.get("/registers/civil")
+@clinical_required
+def civil():
+    from .services.timeutil import now_local
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(month=1, day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = CR.report(get_db(), g.clinic, start, end)
+    except D.DeathError as exc:
+        flash(str(exc), "error")
+    return render_template("civil_register.html", w=CR.worklist(get_db(), g.clinic), r=data, start=start, end=end, kinds=CR.KINDS,
+                           due_days=CR.DUE_DAYS, today=today.isoformat(), strike_reasons=M.STRIKE_REASONS)
+
+
+@bp.post("/registers/civil/<any(birth, foetal_death, death):kind>/<int:case_id>")
+@clinical_required
+def civil_record(kind, case_id):
+    try:
+        CR.for_case(get_db(), g.clinic, kind, case_id)
+    except D.DeathError:
+        abort(404)
+    f = request.form
+    return _do(lambda: CR.record(get_db(), g.clinic, g.user, kind, case_id, f.get("office") or "", (f.get("notified_on") or "").strip() or None,
+                                 f.get("reference") or ""), "The notice is recorded.", url_for("deaths.civil"))
+
+
+@bp.post("/registers/civil/notice/<int:notice_id>/strike")
+@clinical_required
+def civil_strike(notice_id):
+    if not get_db().execute("SELECT 1 FROM civil_notices WHERE id = ? AND clinic_id = ?", (notice_id, g.clinic["id"])).fetchone():
+        abort(404)
+    return _do(lambda: CR.strike(get_db(), g.clinic, g.user, notice_id, request.form.get("reason")), "The notice is struck out.", url_for("deaths.civil"))

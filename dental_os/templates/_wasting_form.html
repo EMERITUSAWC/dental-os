@@ -1,0 +1,8 @@
+{% macro measures(prefix, today) %}
+  <label for="{{ prefix }}-d">{{ _("Date") }}</label><input id="{{ prefix }}-d" type="date" name="seen_on" value="{{ today }}">
+  <label for="{{ prefix }}-m">{{ _("Arm measurement (MUAC, mm)") }}</label><input id="{{ prefix }}-m" name="muac_mm" inputmode="numeric" size="4" required>
+  <label for="{{ prefix }}-z">{{ _("Weight-for-height z-score (if worked out)") }}</label><input id="{{ prefix }}-z" name="whz" inputmode="decimal" size="4">
+  <label for="{{ prefix }}-o">{{ _("Oedema") }}</label><select id="{{ prefix }}-o" name="oedema">{% for k, l in ws_oedema.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <label for="{{ prefix }}-w">{{ _("Weight (g)") }}</label><input id="{{ prefix }}-w" name="weight_g" inputmode="numeric" size="6" required>
+  <label for="{{ prefix }}-r">{{ _("Sachets of therapeutic food given") }}</label><input id="{{ prefix }}-r" name="rutf" inputmode="numeric" size="4" value="0">
+{% endmacro %}

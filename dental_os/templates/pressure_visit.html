@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Pressure ulcer care") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a>: {{ _("pressure ulcer care") }}</h1>
+<p class="small"><a href="{{ url_for('pressure.board') }}">{{ _("Pressure ulcer care") }}</a></p>
+{% set open = v.status == 'in' and v.visit_type in stay_types %}
+<section class="card"><h2>{{ _("Risk assessments") }}</h2>
+{% if data.assessments %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("Risk") }}</th><th>{{ _("Scale") }}</th><th>{{ _("Skin assessed") }}</th></tr>
+  {% for a in data.assessments %}<tr><td class="nw">{{ a.assessed_at }}</td><td>{{ _(risks[a.risk]) }}</td><td>{{ _(scales[a.scale]) }}{% if a.score is not none %} {{ a.score }}{% endif %}</td>
+    <td>{{ _("Yes") if a.skin_checked else _("No") }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No assessment yet.") }}</p>{% endif %}
+{% if open %}<form method="post" action="{{ url_for('pressure.assess', vid=v.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label for="pu-r">{{ _("Risk") }}</label><select id="pu-r" name="risk">{% for k, l in risks.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <label for="pu-c">{{ _("Scale") }}</label><select id="pu-c" name="scale">{% for k, l in scales.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <input name="score" inputmode="numeric" placeholder="{{ _('Score, if a scale was used') }}" aria-label="{{ _('Score, if a scale was used') }}">
+  <label><input type="checkbox" name="skin_checked" value="1"> {{ _("Skin assessed by a trained professional") }}</label>
+  <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the assessment') }}">
+  <button class="primary" type="submit">{{ _("Record the assessment") }}</button></form>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Changes of position") }}</h2>
+{% if data.due.since %}<p>{% if data.due.overdue %}<span class="pill bad">{{ _("Overdue") }}</span> {% endif %}{{ _("%(h)s hours since the last change", h=data.due.hours) }}
+  ({{ _("at least every %(h)s hours", h=limits[data.due.latest.risk]) }})</p>{% endif %}
+{% if data.turns %}<ul class="small">{% for t in data.turns %}<li>{{ t.turned_at }}</li>{% endfor %}</ul>{% endif %}
+{% if open and data.assessments %}<form method="post" action="{{ url_for('pressure.turn', vid=v.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the change of position') }}"><button type="submit">{{ _("Position changed") }}</button></form>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Ulcers") }}</h2>
+{% if data.ulcers %}<div class="tbl-wrap"><table><tr><th>{{ _("Where") }}</th><th>{{ _("Category") }}</th><th>{{ _("Found") }}</th><th></th></tr>
+  {% for u in data.ulcers %}<tr><td>{{ u.site }}{% if u.device_related %} <span class="muted small">{{ _("from a device") }}</span>{% endif %}</td><td>{{ _(categories[u.category]) }}</td>
+    <td class="nw">{{ u.found_at }} {{ _("on admission") if u.on_admission else _("during the stay") }}</td>
+    <td>{% if u.healed_at %}{{ _("Healed") }} {{ u.healed_at }}{% else %}<form method="post" action="{{ url_for('pressure.heal', uid=u.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Healed") }}</button></form>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No pressure ulcer is recorded on this stay.") }}</p>{% endif %}
+{% if open %}<form method="post" action="{{ url_for('pressure.ulcer', vid=v.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input name="site" maxlength="40" required placeholder="{{ _('Where, for example left heel') }}" aria-label="{{ _('Where the ulcer is') }}">
+  <select name="category" aria-label="{{ _('Category') }}">{% for k, l in categories.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <select name="on_admission" aria-label="{{ _('There on admission?') }}"><option value="">{{ _("There on admission?") }}</option><option value="yes">{{ _("Yes, on admission") }}</option><option value="no">{{ _("No, during the stay") }}</option></select>
+  <label><input type="checkbox" name="device" value="1"> {{ _("Caused by a medical device") }}</label>
+  <button type="submit">{{ _("Record the ulcer") }}</button></form>{% endif %}
+</section>
+{% endblock %}

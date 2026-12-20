@@ -4,7 +4,7 @@
 {% block body %}
 <h1>{{ _("Theatre") }}: {{ d.date }}</h1>
 <p class="muted small">{{ _("Each theatre and its cases for the day, in time order. A case is booked from the person's theatre page. A booked case is late when the planned start was more than 15 minutes ago.") }}
-  <a href="{{ url_for('theatre.report') }}">{{ _("Theatre report") }}</a> | <a href="{{ url_for('theatre.waiting_list') }}">{{ _("Waiting list for surgery") }}</a>{% if user.role == 'manager' %} | <a href="{{ url_for('theatre.setup') }}">{{ _("Set up theatres") }}</a>{% endif %}</p>
+  <a href="{{ url_for('theatre.report') }}">{{ _("Theatre report") }}</a> | <a href="{{ url_for('theatre.sessions', date=d.date) }}">{{ _("Theatre sessions") }}</a> | <a href="{{ url_for('theatre.an_report') }}">{{ _("Anaesthetic records report") }}</a> | <a href="{{ url_for('theatre.waiting_list') }}">{{ _("Waiting list for surgery") }}</a> | <a href="{{ url_for('theatre.implants') }}">{{ _("Find implants by lot") }}</a> | <a href="{{ url_for('theatre.cards') }}">{{ _("Preference cards") }}</a>{% if user.role == 'manager' %} | <a href="{{ url_for('theatre.setup') }}">{{ _("Set up theatres") }}</a> | <a href="{{ url_for('theatre.item_prices') }}">{{ _("Theatre price list") }}</a>{% endif %}</p>
 <form method="get" action="{{ url_for('theatre.day') }}" class="row inline-form">
   <a href="{{ url_for('theatre.day', date=d.previous) }}">{{ _("Day before") }}</a>
   <input type="date" name="date" value="{{ d.date }}" aria-label="{{ _('Day') }}"><button type="submit">{{ _("Show") }}</button>
@@ -14,10 +14,11 @@
 {% if not d.theatres %}<p class="muted">{{ _("No theatre is set up yet.") }}</p>{% endif %}
 {% for t in d.theatres %}
 <section class="card"><h2>{{ t.theatre.name }}{% if not t.theatre.active %} <span class="muted small">({{ _("out of use") }})</span>{% endif %}</h2>
+{% for s in sessions.get(t.theatre.id, []) %}<p class="small">{{ _("Session") }} {{ s.starts }} - {{ s.ends }}{% if s.surgeon %}, {{ s.surgeon }}{% else %}, {{ _("shared list") }}{% endif %}</p>{% endfor %}
 {% if t.cases %}<div class="tbl-wrap"><table><tr><th>{{ _("Planned") }}</th><th>{{ _("Patient") }}</th><th>{{ _("Procedure") }}</th><th>{{ _("Team") }}</th><th>{{ _("Status") }}</th><th>{{ _("Actions") }}</th></tr>
   {% for c in t.cases %}<tr><td class="nw">{{ c.planned_start[11:] }} - {{ c.planned_end[11:] }}<br><span class="muted small">{{ _("%(n)s min", n=c.planned_minutes) }}</span></td>
     <td><a href="{{ url_for('theatre.patient', pid=c.patient_id) }}">{{ c.first_name }} {{ c.last_name }}</a></td>
-    <td>{{ c.procedure_name }}<br><span class="pill {{ 'bad' if c.priority == 'emergency' else ('warn' if c.priority == 'urgent' else '') }}">{{ _(priorities[c.priority]) }}</span></td>
+    <td>{{ c.procedure_name }}<br><span class="pill {{ 'bad' if c.priority == 'emergency' else ('warn' if c.priority == 'urgent' else '') }}">{{ _(priorities[c.priority]) }}</span>{% if c.status != 'cancelled' %}<br><a class="small" href="{{ url_for('theatre.anaesthesia', cid=c.id) }}">{{ _("Anaesthetic record") }}</a> | <a class="small" href="{{ url_for('theatre.counts', cid=c.id) }}">{{ _("Surgical counts") }}</a> | <a class="small" href="{{ url_for('theatre.items', cid=c.id) }}">{{ _("Items used") }}</a> | <a class="small" href="{{ url_for('theatre.checklist', cid=c.id) }}">{{ _("Checklist") }}</a>{% endif %}</td>
     <td class="small">{{ c.surgeon }}{% if c.anaesthetist %}<br>{{ c.anaesthetist }}{% endif %}</td>
     <td>{{ _(status_words[c.status]) }}{% if c.late %} <span class="badge">{{ _("Late") }}</span>{% endif %}{% if c.status == 'cancelled' %}<br><span class="muted small">{{ _(cancel_reasons[c.cancel_reason]) }}</span>{% endif %}
       {% if c.started_at %}<br><span class="muted small">{{ _("Started") }} {{ c.started_at[11:] }}</span>{% endif %}</td>

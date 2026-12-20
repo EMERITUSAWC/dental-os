@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Perinatal death reviews") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Perinatal death reviews") }}</h1>
+<p class="muted small">{{ _("Stillbirths and deaths in the first 28 days of life that have not been reviewed yet, the actions agreed, and a summary of the reviews held. Cause groups and the mother's condition follow WHO's ICD-PM.") }}
+  <a href="{{ url_for('maternity.board') }}">{{ _("Antenatal care") }}</a> <a href="{{ url_for('deaths.reviews') }}">{{ _("Death reviews") }}</a></p>
+<section class="card"><h2>{{ _("Waiting for review") }}</h2>
+{% if w.waiting %}<div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Time") }}</th><th>{{ _("Review") }}</th></tr>
+  {% for x in w.waiting %}<tr><td>{{ x.name }}</td><td class="nw">{{ x.when }}</td>
+    <td><a href="{{ url_for('maternity.perinatal_case', kind='stillbirth' if x.kind == 'stillbirth' else 'newborn', case_id=x.id) }}">{{ _("Stillbirth") if x.kind == 'stillbirth' else _("Newborn death") }}</a></td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No death is waiting for review.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Open actions") }}</h2>
+{% if w.actions %}<p>{{ _("%(n)s open, %(o)s overdue.", n=w.actions|length, o=w.overdue) }}</p><div class="tbl-wrap"><table><tr><th>{{ _("Action") }}</th><th>{{ _("Owner") }}</th><th>{{ _("Due") }}</th><th>{{ _("Status") }}</th></tr>
+  {% for a in w.actions %}<tr><td>{{ a.action }}</td><td>{{ a.owner }}</td><td class="nw">{{ a.due_on }}{% if a.overdue %} <span class="pill bad">{{ _("Overdue") }}</span>{% endif %}</td>
+    <td><form method="post" action="{{ url_for('maternity.perinatal_close', action_id=a.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="list">
+      <button type="submit" name="status" value="done">{{ _("Done") }}</button> <button type="submit" name="status" value="dropped">{{ _("Drop") }}</button></form></td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No action is open.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Reviews held") }}</h2>
+<form method="get" class="row inline-form"><label for="ps-s">{{ _("From") }}</label><input id="ps-s" type="date" name="start" value="{{ start }}">
+  <label for="ps-e">{{ _("To") }}</label><input id="ps-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if s %}<p>{{ _("%(n)s reviews: %(a)s deaths judged avoidable.", n=s.reviews, a=s.avoidable.yes) }}</p>
+  <div class="tbl-wrap"><table>{% for k, label in timings.items() %}<tr><td>{{ _(label) }}</td><td>{{ s.timings[k] }}</td></tr>{% endfor %}</table></div>
+  <div class="tbl-wrap"><table>{% for k, label in delays.items() %}<tr><td>{{ _(label) }}</td><td>{{ s.delays[k] }}</td></tr>{% endfor %}</table></div>
+  <div class="tbl-wrap"><table>{% for k, label in icd_pm.items() %}{% if s.groups[k] %}<tr><td>{{ k }}. {{ _(label) }}</td><td>{{ s.groups[k] }}</td></tr>{% endif %}{% endfor %}</table></div>
+  <div class="tbl-wrap"><table>{% for k, label in maternal.items() %}<tr><td>{{ k }}. {{ _(label) }}</td><td>{{ s.maternal[k] }}</td></tr>{% endfor %}</table></div>{% endif %}</section>
+{% endblock %}
