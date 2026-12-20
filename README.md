@@ -1,4 +1,4 @@
-# Dental OS, version 0.142
+# Dental OS, version 0.143
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.142: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.143: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -237,6 +237,7 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.140: birth and death notices: each birth, stillbirth and death at the facility tracked until it is notified to the District Registrar (seven days in Ghana), with what is overdue and a report of notices on time and late.
 - 0.141: blood groups and the blood fridge: ABO and RhD groupings confirmed on two samples, units in stock with expiry, and the units that suit a person, best choice first.
 - 0.142: transfusions: issue a suitable unit, a two-person bedside check with the unit number typed from the bag, observations before, at 15 minutes and after, the four-hour limit, and reactions.
+- 0.143: bleeding after birth: blood loss measured after each birth, a haemorrhage record opened at 500 mL or 300 mL with an abnormal observation, the time of each part of the MOTIVE bundle, and a report.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

@@ -1,7 +1,8 @@
 {% macro delivery_view(dv) %}
 <p>{{ dv.delivered_at }}, {{ _("at %(w)s weeks", w=dv.gestation.text) }}: {{ _(modes[dv.mode]) }}.
   {{ _("Blood loss %(n)s ml.", n=dv.blood_loss_ml) }}{% if dv.perineum %} {{ _(perineum[dv.perineum]) }}.{% endif %}{% if dv.attendant %} {{ dv.attendant }}.{% endif %}
-  {% if 'pph' in dv.flags %}<span class="pill bad">{{ _("500 ml or more") }}</span>{% endif %}</p>
+  {% if 'pph' in dv.flags %}<span class="pill bad">{{ _("500 ml or more") }}</span>{% endif %}
+  <a class="small" href="{{ url_for('maternity.pph_delivery', delivery_id=dv.id) }}">{{ _("Blood loss after birth") }}</a></p>
 {% if dv.note %}<p class="small">{{ dv.note }}</p>{% endif %}
 <div class="tbl-wrap"><table><tr><th>{{ _("Baby") }}</th><th>{{ _("Sex") }}</th><th>{{ _("Outcome") }}</th><th>{{ _("Weight (g)") }}</th><th>{{ _("Apgar at 1 and 5 minutes") }}</th><th>{{ _("Baby's record") }}</th></tr>
   {% for b in dv.babies %}<tr><td>{{ b.baby_order }}</td><td>{{ _(sexes[b.sex]) }}</td>

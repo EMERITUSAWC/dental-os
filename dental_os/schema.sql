@@ -4356,3 +4356,49 @@ CREATE TABLE IF NOT EXISTS transfusion_observations (
   CHECK (diastolic < systolic)
 );
 CREATE INDEX IF NOT EXISTS idx_transfusion_observations ON transfusion_observations(clinic_id, transfusion_id);
+
+-- 0.143: postpartum haemorrhage, early detection and first response (WHO, FIGO and ICM, 2025; the E-MOTIVE trial, 2023). Blood loss after a birth
+-- is measured, ideally with a calibrated drape; 500 mL, or 300 mL with an abnormal observation, or the clinician's judgement, starts an episode,
+-- and the time each part of the MOTIVE bundle is given is kept.
+CREATE TABLE IF NOT EXISTS pph_losses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  delivery_id INTEGER NOT NULL REFERENCES deliveries(id),
+  taken_at TEXT NOT NULL,
+  loss_ml INTEGER NOT NULL CHECK (loss_ml BETWEEN 0 AND 10000),
+  method TEXT NOT NULL CHECK (method IN ('drape','weighed','visual')),
+  abnormal INTEGER NOT NULL DEFAULT 0 CHECK (abnormal IN (0,1)),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_pph_losses_delivery ON pph_losses(clinic_id, delivery_id);
+
+CREATE TABLE IF NOT EXISTS pph_episodes (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  delivery_id INTEGER NOT NULL REFERENCES deliveries(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  recognised_at TEXT NOT NULL,
+  trigger_kind TEXT NOT NULL CHECK (trigger_kind IN ('500','300_abnormal','judgement')),
+  massage_at TEXT,
+  oxytocic_at TEXT,
+  tranexamic_at TEXT,
+  fluids_at TEXT,
+  examination_at TEXT,
+  escalation_at TEXT,
+  closed_at TEXT,
+  outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','controlled','referred','surgery','died')),
+  final_loss_ml INTEGER CHECK (final_loss_ml IS NULL OR final_loss_ml BETWEEN 0 AND 10000),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((closed_at IS NULL) = (outcome = '')),
+  CHECK ((closed_at IS NULL) = (final_loss_ml IS NULL)),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_pph_episodes_delivery ON pph_episodes(clinic_id, delivery_id) WHERE void_reason = '';
+CREATE INDEX IF NOT EXISTS idx_pph_episodes_patient ON pph_episodes(clinic_id, patient_id);

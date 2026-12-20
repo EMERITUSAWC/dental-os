@@ -585,3 +585,101 @@ def perinatal_close(action_id):
         abort(404)
     back = url_for("maternity.perinatal_board") if request.form.get("back") == "list" else _pn_back(row["review_id"])
     return _pn_do(lambda: PNR.close_action(get_db(), g.clinic, g.user, action_id, request.form.get("status") or ""), "The action is closed.", back)
+
+
+# ------------------------------------------------------------------------------------------------------------------- 0.143 postpartum haemorrhage
+def _pph_words():
+    from .services import pph as PPH
+    return {"pph_methods": PPH.METHODS, "pph_triggers": PPH.TRIGGERS, "pph_elements": PPH.ELEMENTS, "pph_outcomes": PPH.OUTCOMES, "pph_core": PPH.CORE,
+            "strike_reasons": M.STRIKE_REASONS}
+
+
+def _pph_back(table, row_id):
+    col = "delivery_id"
+    row = get_db().execute(f"SELECT {col} FROM {table} WHERE id = ? AND clinic_id = ?", (row_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return url_for("maternity.pph_delivery", delivery_id=row[col])
+
+
+@bp.get("/antenatal/pph")
+@clinical_required
+def pph_board():
+    from .services import pph as PPH
+    from .services.timeutil import now_local
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(month=1, day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = PPH.report(get_db(), g.clinic, start, end)
+    except M.MaternityError as exc:
+        flash(str(exc), "error")
+    return render_template("pph_board.html", rows=PPH.board(get_db(), g.clinic), r=data, start=start, end=end, **_pph_words())
+
+
+@bp.get("/antenatal/pph/delivery/<int:delivery_id>")
+@clinical_required
+def pph_delivery(delivery_id):
+    from .services import pph as PPH
+    try:
+        c = PPH.for_delivery(get_db(), g.clinic, delivery_id)
+    except M.MaternityError:
+        abort(404)
+    p = _patient(c["delivery"]["patient_id"])
+    return render_template("pph_delivery.html", p=p, c=c, **_pph_words())
+
+
+@bp.post("/antenatal/pph/delivery/<int:delivery_id>/loss")
+@clinical_required
+def pph_loss(delivery_id):
+    from .services import pph as PPH
+    if not get_db().execute("SELECT 1 FROM deliveries WHERE id = ? AND clinic_id = ?", (delivery_id, g.clinic["id"])).fetchone():
+        abort(404)
+    f = request.form
+    return _do(lambda: PPH.record_loss(get_db(), g.clinic, g.user, delivery_id, _whole(f.get("loss_ml"), -1), f.get("method") or "", f.get("abnormal") == "1",
+                                       (f.get("taken_at") or "").strip() or None),
+               "The blood loss is recorded.", url_for("maternity.pph_delivery", delivery_id=delivery_id))
+
+
+@bp.post("/antenatal/pph/delivery/<int:delivery_id>/judgement")
+@clinical_required
+def pph_judgement(delivery_id):
+    from .services import pph as PPH
+    if not get_db().execute("SELECT 1 FROM deliveries WHERE id = ? AND clinic_id = ?", (delivery_id, g.clinic["id"])).fetchone():
+        abort(404)
+    return _do(lambda: PPH.open_on_judgement(get_db(), g.clinic, g.user, delivery_id, (request.form.get("at") or "").strip() or None),
+               "The haemorrhage is recorded. Start the bundle.", url_for("maternity.pph_delivery", delivery_id=delivery_id))
+
+
+@bp.post("/antenatal/pph/<int:eid>/give/<element>")
+@clinical_required
+def pph_give(eid, element):
+    from .services import pph as PPH
+    back = _pph_back("pph_episodes", eid)
+    return _do(lambda: PPH.give(get_db(), g.clinic, g.user, eid, element, (request.form.get("at") or "").strip() or None), "The time is recorded.", back)
+
+
+@bp.post("/antenatal/pph/<int:eid>/close")
+@clinical_required
+def pph_close(eid):
+    from .services import pph as PPH
+    back = _pph_back("pph_episodes", eid)
+    f = request.form
+    return _do(lambda: PPH.close(get_db(), g.clinic, g.user, eid, f.get("outcome") or "", _whole(f.get("final_loss_ml"), -1), (f.get("at") or "").strip() or None),
+               "The haemorrhage record is closed.", back)
+
+
+@bp.post("/antenatal/pph/<int:eid>/strike")
+@clinical_required
+def pph_strike(eid):
+    from .services import pph as PPH
+    back = _pph_back("pph_episodes", eid)
+    return _do(lambda: PPH.strike(get_db(), g.clinic, g.user, eid, request.form.get("reason")), "The haemorrhage record is struck out.", back)
+
+
+@bp.post("/antenatal/pph/loss/<int:reading_id>/strike")
+@clinical_required
+def pph_loss_strike(reading_id):
+    from .services import pph as PPH
+    back = _pph_back("pph_losses", reading_id)
+    return _do(lambda: PPH.strike_loss(get_db(), g.clinic, g.user, reading_id, request.form.get("reason")), "The reading is struck out.", back)
