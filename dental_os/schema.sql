@@ -4711,3 +4711,37 @@ CREATE TABLE IF NOT EXISTS ambulance_arrivals (          -- one ambulance, from 
 );
 CREATE INDEX IF NOT EXISTS idx_ambulance_arrivals_open ON ambulance_arrivals(clinic_id, status);
 CREATE INDEX IF NOT EXISTS idx_ambulance_arrivals_patient ON ambulance_arrivals(clinic_id, patient_id);
+
+-- 0.154: screens for suspected sepsis in people aged 16 or over (services/sepsis.py)
+CREATE TABLE IF NOT EXISTS sepsis_screens (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  news2 INTEGER NOT NULL CHECK (news2 BETWEEN 0 AND 20),
+  other_high INTEGER NOT NULL DEFAULT 0 CHECK (other_high IN (0,1)),
+  other_moderate INTEGER NOT NULL DEFAULT 0 CHECK (other_moderate IN (0,1)),
+  concern INTEGER NOT NULL DEFAULT 0 CHECK (concern IN (0,1)),
+  band TEXT NOT NULL CHECK (band IN ('high','moderate','low','very_low')),
+  screened_at TEXT NOT NULL,
+  screened_by INTEGER NOT NULL REFERENCES users(id),
+  review_at TEXT,
+  review_by INTEGER REFERENCES users(id),
+  lactate_at TEXT,
+  lactate_by INTEGER REFERENCES users(id),
+  antibiotics_at TEXT,
+  antibiotics_by INTEGER REFERENCES users(id),
+  outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','treated','not_sepsis')),
+  closed_at TEXT,
+  closed_by INTEGER REFERENCES users(id),
+  CHECK (band = CASE WHEN news2 >= 7 OR other_high = 1 THEN 'high' WHEN news2 >= 5 OR other_moderate = 1 THEN 'moderate'
+                     WHEN news2 >= 1 OR concern = 1 THEN 'low' ELSE 'very_low' END),
+  CHECK (review_at IS NULL OR review_at >= screened_at),
+  CHECK (lactate_at IS NULL OR lactate_at >= screened_at),
+  CHECK (antibiotics_at IS NULL OR antibiotics_at >= screened_at),
+  CHECK ((outcome = '') = (closed_at IS NULL)),
+  CHECK (closed_at IS NULL OR review_at IS NOT NULL),
+  CHECK (outcome != 'treated' OR antibiotics_at IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_sepsis_screen ON sepsis_screens(visit_id) WHERE closed_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_sepsis_screens_patient ON sepsis_screens(clinic_id, patient_id);
