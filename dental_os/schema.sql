@@ -5301,3 +5301,20 @@ CREATE TABLE IF NOT EXISTS theatre_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_theatre_sessions_day ON theatre_sessions(clinic_id, day);
 CREATE INDEX IF NOT EXISTS idx_theatre_sessions_theatre ON theatre_sessions(theatre_id, day);
+
+-- 0.179: the theatre team for a case. A member of staff in a role, from a time, and when they left. Staff, not patient data: the rows follow
+-- the case (privacy.CHILD). One row per person per case.
+CREATE TABLE IF NOT EXISTS theatre_team (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  role TEXT NOT NULL CHECK (role IN ('scrub','circulating','anaesthetic','assistant','recovery','observer')),
+  joined_at TEXT NOT NULL,
+  left_at TEXT,
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  left_recorded_by INTEGER REFERENCES users(id),
+  CHECK (left_at IS NULL OR left_at >= joined_at),
+  UNIQUE (case_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_theatre_team_user ON theatre_team(clinic_id, user_id);

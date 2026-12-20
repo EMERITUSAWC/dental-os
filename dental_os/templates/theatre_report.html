@@ -43,6 +43,10 @@
     <tr><td>{{ _("Sessions cancelled") }}</td><td>{{ used.cancelled }}</td></tr>
     {% for k, n in used.cancel_reasons.items() %}{% if n %}<tr><td class="small">{{ _(session_reasons[k]) }}</td><td>{{ n }}</td></tr>{% endif %}{% endfor %}
   </table></div></section>{% endif %}
+{% if team %}<section class="card"><h2>{{ _("Theatre team") }}</h2>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Member of staff") }}</th><th>{{ _("Cases") }}</th><th>{{ _("Minutes") }}</th><th>{{ _("Roles") }}</th></tr>
+    {% for t in team %}<tr><td>{{ t.name }}</td><td>{{ t.cases }}</td><td>{{ t.minutes }}</td>
+      <td class="small">{% for k, n in t.roles.items() %}{% if n %}{{ _(roles[k]) }}: {{ n }}<br>{% endif %}{% endfor %}</td></tr>{% endfor %}</table></div></section>{% endif %}
 {% if counted %}<section class="card"><h2>{{ _("Surgical counts") }}</h2>
   <div class="tbl-wrap"><table>
     <tr><td>{{ _("Signed out") }}</td><td>{{ counted.signed_out }}</td></tr>

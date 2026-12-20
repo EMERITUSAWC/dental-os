@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
-from .services import patients as P, permissions, surgerylist as SL, prefcards as PC, theatre as T, theatreitems as TI, theatresessions as TS, whochecklist as WC
+from .services import patients as P, permissions, surgerylist as SL, prefcards as PC, theatre as T, theatreitems as TI, theatresessions as TS, theatreteam as TT, whochecklist as WC
 from .services.timeutil import now_local
 
 bp = Blueprint("theatre", __name__)
@@ -90,17 +90,18 @@ def day():
 def report():
     today = now_local(g.clinic["timezone"]).strftime("%Y-%m-%d")
     start, end = request.args.get("start") or today, request.args.get("end") or today
-    data = counted = checked = used = None
+    data = counted = checked = used = team = None
     try:
         data = T.report(get_db(), g.clinic, start, end)
         from .services import surgicalcounts as SC
         counted = SC.report(get_db(), g.clinic["id"], start, end)                  # 0.174
         checked = WC.report(get_db(), g.clinic["id"], start, end)                  # 0.176
         used = TS.report(get_db(), g.clinic, start, end)                          # 0.178
+        team = TT.report(get_db(), g.clinic, start, end)                          # 0.179
     except T.TheatreError as exc:
         flash(str(exc), "error")
     return render_template("theatre_report.html", r=data, start=start, end=end, priorities=T.PRIORITIES, cancel_reasons=T.CANCEL_REASONS, counted=counted,
-                           checked=checked, phases=WC.PHASES, used=used, session_reasons=TS.CANCEL_REASONS)
+                           checked=checked, phases=WC.PHASES, used=used, session_reasons=TS.CANCEL_REASONS, team=team, roles=TT.ROLES)
 
 
 @bp.get("/theatre/patient/<int:pid>")
@@ -534,3 +535,29 @@ def session_cancel(sid):
         abort(404)
     return _do(lambda: TS.cancel(get_db(), g.clinic, g.user, sid, request.form.get("reason")), "The session is cancelled.",
                url_for("theatre.sessions", date=row["day"]))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- team (0.179)
+@bp.route("/theatre/case/<int:cid>/team", methods=["GET", "POST"])
+@clinical_required
+def team(cid):
+    case = _case(cid)
+    db = get_db()
+    if request.method == "POST":
+        f = request.form
+        return _do(lambda: TT.add(db, g.clinic, g.user, cid, _whole(f.get("user_id")), f.get("role"), (f.get("at") or "").strip() or None),
+                   "The team member is recorded.", url_for("theatre.team", cid=cid))
+    staff = [u for u in db.execute("SELECT id, display_name, role FROM users WHERE clinic_id = ? AND active = 1 ORDER BY display_name", (g.clinic["id"],))
+             if permissions.can_clinical(u)]
+    return render_template("theatre_team.html", c=case, p=_patient(case["patient_id"]), rows=TT.for_case(db, g.clinic["id"], cid), staff=staff,
+                           roles=TT.ROLES, in_room=case["status"] in T.IN_THEATRE)
+
+
+@bp.post("/theatre/case/<int:cid>/team/<int:mid>/leave")
+@clinical_required
+def team_leave(cid, mid):
+    _case(cid)
+    if not get_db().execute("SELECT 1 FROM theatre_team WHERE id = ? AND case_id = ? AND clinic_id = ?", (mid, cid, g.clinic["id"])).fetchone():
+        abort(404)
+    return _do(lambda: TT.leave(get_db(), g.clinic, g.user, mid, (request.form.get("at") or "").strip() or None), "The time they left is recorded.",
+               url_for("theatre.team", cid=cid))
