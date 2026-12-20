@@ -130,3 +130,11 @@ class Pages(Svc):
     def today(self):
         from dental_os.services.timeutil import now_local
         return now_local(self.clinic["timezone"]).date().isoformat()
+
+    def test_share_is_rounded(self):
+        self.mark("Amoxicillin", "access")
+        self.mark("Azithromycin", "watch")
+        self.rx(["Amoxicillin"])
+        self.rx(["Amoxicillin"])
+        self.rx(["Azithromycin"])
+        self.assertEqual(ST.report(self.conn, self.clinic, DAY, DAY)["access_share"], 67)

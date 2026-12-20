@@ -33,4 +33,6 @@ world leaders set at the UN General Assembly in September 2024: at least 70% of 
 
 ## Tests
 
-`tests.test_v151`.
+`tests.test_v151` (5).
+
+Tests near the change (217) passed on SQLite. 26 deliberate breaks of the new code: all caught, after one test was added for the one that first got through (rounding of the Access share).
