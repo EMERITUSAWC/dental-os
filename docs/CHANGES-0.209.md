@@ -1,6 +1,6 @@
 # Dental OS 0.209: more on the hospital at a glance, and a way to reach it
 
-The hospital at a glance (0.204) came before the bed occupancy report (0.203 was built next to it) and the turnaround targets (0.208), and it could only be reached from the ward board. This step adds both to it and puts a button on the home page.
+The hospital at a glance (0.204) did not show last night's bed occupancy (0.203) or the results past their turnaround target (0.208, built after it), and it could only be reached from the ward board. This step adds both to it and puts a button on the home page.
 
 ## What it does
 
