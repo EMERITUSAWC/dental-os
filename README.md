@@ -1,4 +1,4 @@
-# Dental OS, version 0.145
+# Dental OS, version 0.150
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.145: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.150: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -247,6 +247,9 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.143: WHO Labour Care Guide: a labour record from 5 cm, observations with the Guide's alert criteria, dilatation and second-stage time limits, when the next fetal heart rate is due, and a list of women in labour.
 - 0.144: maternal and perinatal death review: the review of a death (ICD-MM cause group, the three delays, avoidable or not), actions with owners and due dates, and a list of deaths waiting for review.
 - 0.145: after a death: no message to a person who has died on any channel, one step to cancel visits still to come, switch off recalls and skip waiting messages, and the death shown on the patient's page.
+- 0.150: a start day on each row of a tariff list: an imported file may have an optional starts on column; a row's own day beats the day given
+  for the file, a blank cell uses the file's day, and a group that is new takes its price at once. (Numbered 0.150 because another build had
+  already used 0.136 to 0.144 on its own branch.)
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 
