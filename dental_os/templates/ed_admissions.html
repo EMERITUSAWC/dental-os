@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Waiting for admission") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Waiting for admission") }}</h1>
+<p class="muted small">{{ _("People with a decision to admit who are still in the emergency department. NHS England counts waits of over 12 hours from the decision to admit to admission.") }}
+  <a href="{{ url_for('emergency.board') }}">{{ _("Emergency department") }}</a></p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Person") }}</th><th>{{ _("Decision to admit") }}</th><th>{{ _("Waiting") }}</th><th>{{ _("Bed requested") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('edflow.visit', vid=r.id) }}">{{ r.first_name }} {{ r.last_name }}</a></td><td class="nw">{{ r.decision_at }}</td>
+    <td class="nw">{% if r.over_12 %}<span class="pill bad">{{ _("Over 12 hours") }}</span> {% endif %}{{ _("%(n)s min", n=r.minutes) }}</td>
+    <td class="nw">{{ r.bed_request or "-" }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("Nobody is waiting for admission.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Admission and senior review report") }}</h2>
+<form method="get" class="row inline-form"><label for="ef-s">{{ _("From") }}</label><input id="ef-s" type="date" name="start" value="{{ start }}">
+  <label for="ef-e">{{ _("To") }}</label><input id="ef-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<div class="tbl-wrap"><table>
+  <tr><td>{{ _("Decisions to admit") }}</td><td>{{ r.admits }}</td></tr>
+  <tr><td>{{ _("With a bed request") }}</td><td>{{ r.bed_requested }}</td></tr>
+  <tr><td>{{ _("Median minutes from the decision to the bed request") }}</td><td>{{ r.median_to_bed if r.median_to_bed is not none else "-" }}</td></tr>
+  <tr><td>{{ _("Admitted") }}</td><td>{{ r.admitted }}</td></tr>
+  <tr><td>{{ _("Median minutes from the decision to admission") }}</td><td>{{ r.median_to_admission if r.median_to_admission is not none else "-" }}</td></tr>
+  <tr><td>{{ _("Waited over 12 hours") }}</td><td>{{ r.over_12 }}</td></tr>
+  <tr><td>{{ _("Arrivals") }}</td><td>{{ r.arrivals }}</td></tr>
+  <tr><td>{{ _("With a senior review") }}</td><td>{{ (r.senior_reviewed ~ "%") if r.senior_reviewed is not none else "-" }}</td></tr>
+  <tr><td>{{ _("Median minutes from arrival to the senior review") }}</td><td>{{ r.median_to_review if r.median_to_review is not none else "-" }}</td></tr>
+</table></div>{% endif %}
+</section>
+{% endblock %}

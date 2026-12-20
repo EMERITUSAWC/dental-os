@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Senior review and bed") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('emergency.patient', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a>: {{ _("senior review and bed") }}</h1>
+<p class="small"><a href="{{ url_for('edflow.admissions') }}">{{ _("Waiting for admission") }}</a></p>
+<section class="card"><div class="tbl-wrap"><table>
+  <tr><td>{{ _("Arrived") }}</td><td>{{ v.arrived_at }}</td></tr>
+  <tr><td>{{ _("First seen") }}</td><td>{{ episode.seen_at if episode and episode.seen_at else "-" }}</td></tr>
+  <tr><td>{{ _("Decision") }}</td><td>{% if episode and episode.decision %}{{ episode.decision_at }} ({{ _(decisions[episode.decision]) }}){% else %}-{% endif %}</td></tr>
+  {% for k, l in kinds.items() %}<tr><td>{{ _(l) }}</td><td>{{ marks[k] if marks[k] else "-" }}</td></tr>{% endfor %}
+  {% if v.status == 'finished' %}<tr><td>{{ _("Ended") }}</td><td>{{ v.ended_at }}</td></tr>{% endif %}
+</table></div>
+{% if v.status == 'in' %}
+  {% if not marks.senior_review and user.role in ('manager', 'dentist') and episode and episode.seen_at %}<form method="post" action="{{ url_for('edflow.senior_review', vid=v.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the senior review') }}"><button type="submit">{{ _("Record the senior review") }}</button></form>{% endif %}
+  {% if not marks.bed_request and episode and episode.decision == 'admit' %}<form method="post" action="{{ url_for('edflow.bed_request', vid=v.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the bed request') }}"><button type="submit">{{ _("Record the bed request") }}</button></form>{% endif %}
+{% endif %}
+</section>
+{% endblock %}

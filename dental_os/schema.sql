@@ -4987,3 +4987,14 @@ CREATE TABLE IF NOT EXISTS food_reviews (
   reviewed_by INTEGER NOT NULL REFERENCES users(id)
 );
 CREATE INDEX IF NOT EXISTS idx_food_reviews_patient ON food_reviews(clinic_id, patient_id);
+CREATE TABLE IF NOT EXISTS ed_milestones (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  kind TEXT NOT NULL CHECK (kind IN ('senior_review','bed_request')),
+  at TEXT NOT NULL,
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  UNIQUE (visit_id, kind)
+);
+CREATE INDEX IF NOT EXISTS idx_ed_milestones_patient ON ed_milestones(clinic_id, patient_id);

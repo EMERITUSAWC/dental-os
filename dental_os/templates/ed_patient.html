@@ -19,7 +19,7 @@
   {% for r in rows %}<tr><td class="nw">{{ r.arrived_at }}</td><td>{{ r.triage_level }}: {{ _(triage[r.triage_level]) }}{% if r.changes %}<br><span class="muted small">{{ _("Level changed %(n)s times", n=r.changes) }}</span>{% endif %}</td>
     <td>{{ _(mode_words[r.arrival_mode]) }}</td><td>{{ r.reason }}</td>
     <td class="nw">{% if r.seen_at %}{{ r.seen_at }}{% if r.seen_by %}<br><span class="muted small">{{ r.seen_by }}</span>{% endif %}{% else %}<span class="muted">-</span>{% endif %}</td>
-    <td>{% if r.decision %}{{ _(decisions[r.decision]) }}{% else %}<span class="muted">-</span>{% endif %}</td>
+    <td>{% if r.decision %}{{ _(decisions[r.decision]) }}{% else %}<span class="muted">-</span>{% endif %}<br><a class="small" href="{{ url_for('edflow.visit', vid=r.id) }}">{{ _("Senior review and bed") }}</a></td>
     <td class="nw">{% if r.status == 'finished' %}{{ r.ended_at }}<br><span class="muted small">{{ _(dispositions[r.disposition]) }}</span>{% else %}<span class="muted">{{ _("Here now") }}</span>{% endif %}
       {% if r.over_4h %}<br><span class="badge">{{ _("Over four hours") }}</span>{% if r.breach_reason %} <span class="small">{{ _(breach_reasons[r.breach_reason]) }}</span>{% endif %}
         <form method="post" action="{{ url_for('emergency.breach', vid=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ url_for('emergency.patient', pid=p.id) }}">

@@ -248,6 +248,7 @@ Stages are build order. A stage ships as its own version. Stage 1 (clinical reco
 | Charts of readings | Nursing | Lines for each reading and the NEWS2 total over 24 hours, 3 days or 7 days, with the score-0 band shaded and the 5 and 7 triggers marked | 0.161 |
 | Food and drink chart | Wards | Meals with how much was eaten, supplements and drinks per stay; review of intake after 3 days at medium nutrition risk; board | 0.162 |
 | Ward safety board | Wards | One row per person in a bed with every safety check, missing ones marked where due for age, counts per ward | 0.163 |
+| Emergency flow times | Emergency | Senior review and bed request times, people waiting for admission with the 12-hour mark, and a report | 0.165 |
 | Company back office: departments with their own workspaces | Not something clinics see in either; vendors use separate CRM, help desk and billing tools | Dental OS HQ: leadership dashboard, support inbox with answer-by times and a help library, finance and VAT, sales pipeline, onboarding checklists, engineering health of clinic servers, feature requests ranked by clinics, compliance registers | 0.71, 0.72 |
 | Roles for the vendor's own staff | Not something clinics see in either | Owner, customer service, finance, sales and engineering, each limited to its part; first sign-in sets password and two-step login | 0.69 |
 | Protection from double charges | No published feature found for either | Buttons wait while sending; a repeated desk payment or reused mobile money reference is refused | 0.68 |
