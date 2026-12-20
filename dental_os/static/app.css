@@ -300,6 +300,15 @@ button.dictate { margin: 6px 0; }
 .compare img { width: 100%; height: 280px; object-fit: contain; display: block; }
 .compare figcaption { background: var(--card); color: var(--ink); padding: 6px 8px; font-size: .85rem; }
 .compare .no { position: absolute; top: 6px; inset-inline-start: 6px; background: var(--brand); color: var(--brand-ink); border-radius: 50%; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+/* ---- v0.161 charts of nursing readings ---- */
+.obs-chart { margin: 0 0 14px; }
+.obs-chart figcaption { font-size: .9rem; margin-bottom: 4px; }
+.obs-chart svg { width: 100%; height: 120px; display: block; }
+.obs-chart .frame { fill: var(--card); stroke: var(--line); }
+.obs-chart .band { fill: var(--ok-bg); }
+.obs-chart .mark { stroke: var(--bad); stroke-dasharray: 4 4; }
+.obs-chart polyline { fill: none; stroke: var(--brand); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.obs-chart .dot { fill: var(--brand); } .obs-chart .outside { fill: var(--bad); }
 /* ---- v0.75 AI helper ---- */
 .aihelp { border-inline-start: 4px solid var(--brand); }
 .brief ul.facts-list { margin: 0; padding-inline-start: 18px; }

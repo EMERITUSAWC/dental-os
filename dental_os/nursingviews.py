@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required
 from .db import get_db
 from .safeurl import local_path
-from .services import nursing as N, patients as P, visits as V
+from .services import nursing as N, obschart as OC, patients as P, visits as V
 from .services.timeutil import now_local
 
 bp = Blueprint("nursing", __name__)
@@ -88,7 +88,11 @@ def report():
 @clinical_required
 def patient(pid):
     p = _patient(pid)
-    return render_template("nursing_patient.html", p=p, d=N.for_patient(get_db(), g.clinic, pid), **_words())
+    d = N.for_patient(get_db(), g.clinic, pid)
+    text = (request.args.get("hours") or "").strip()
+    hours = int(text) if text in ("24", "72", "168") else 72
+    chart = OC.chart(get_db(), g.clinic["id"], d["here"]["id"], now_local(g.clinic["timezone"]).replace(second=0, microsecond=0), hours) if d["here"] else None
+    return render_template("nursing_patient.html", p=p, d=d, chart=chart, chart_windows=OC.WINDOWS, **_words())
 
 
 @bp.post("/nursing/patient/<int:pid>/observe")

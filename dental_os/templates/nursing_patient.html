@@ -36,6 +36,7 @@
 </section>
 {% else %}<p class="muted">{{ _("This person is not here as an inpatient, a day case or an emergency, so nothing new can be recorded.") }}</p>{% endif %}
 
+{% if chart %}{% include "_obs_chart.html" %}{% endif %}
 <section class="card"><h2>{{ _("Readings") }}</h2>
 {% if d.observations %}<div class="tbl-wrap"><table><tr><th>{{ _("Time") }}</th><th>{{ _("Breathing") }}</th><th>{{ _("Oxygen") }}</th><th>{{ _("Blood pressure") }}</th><th>{{ _("Pulse") }}</th><th>{{ _("How awake") }}</th><th>{{ _("Temperature") }}</th><th>{{ _("Pain") }}</th><th>{{ _("Score") }}</th><th>{{ _("Response") }}</th><th>{{ _("Actions") }}</th></tr>
   {% for o in d.observations %}<tr {% if o.struck %}class="muted"{% endif %}><td class="nw">{{ o.taken_at }}<br><span class="muted small">{{ o.recorded_name }}</span></td>
