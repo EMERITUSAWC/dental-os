@@ -254,4 +254,24 @@ def turnaround():
     except TA.TurnaroundError as exc:
         flash(str(exc), "error")
         rep = None
-    return render_template("turnaround.html", rep=rep, start=start, end=end)
+    db = get_db()
+    return render_template("turnaround.html", rep=rep, start=start, end=end, goals=TA.targets(db, g.clinic["id"]),     # 0.208
+                           late=TA.overdue(db, g.clinic), kinds=TA.KINDS, priorities=LT.PRIORITIES)
+
+
+@bp.post("/labtests/turnaround/target")
+@clinical_required
+def turnaround_target():
+    from .services import turnaround as TA
+    db = get_db()
+    f = request.form
+    try:
+        for kind in TA.KINDS:
+            for priority in TA.PRIORITIES:
+                TA.set_target(db, g.clinic, g.user, kind, priority, f.get(f"{kind}_{priority}", ""))
+        db.commit()
+        flash("The targets are saved.", "ok")
+    except TA.TurnaroundError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("labtests.turnaround"))

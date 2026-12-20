@@ -4,11 +4,11 @@
 {% macro block(title, d, heads) %}
 <section class="card"><h2>{{ title }}</h2>
   {% if d.all.orders %}<div class="tbl-wrap"><table>
-    <tr><th>{{ _("Test or exam") }}</th><th>{{ _("Priority") }}</th><th>{{ _("Orders") }}</th><th>{{ _("Cancelled") }}</th><th>{{ _("Checked") }}</th>{% for h in heads %}<th>{{ h }}</th>{% endfor %}</tr>
+    <tr><th>{{ _("Test or exam") }}</th><th>{{ _("Priority") }}</th><th>{{ _("Orders") }}</th><th>{{ _("Cancelled") }}</th><th>{{ _("Checked") }}</th>{% for h in heads %}<th>{{ h }}</th>{% endfor %}<th>{{ _("Within target") }}</th></tr>
     {% for g in d.rows + [{"name": _("All"), "all": d.all, "routine": d.routine, "urgent": d.urgent}] %}
       {% for key, label in (("all", _("All")), ("routine", _("Routine")), ("urgent", _("Urgent"))) %}{% set s = g[key] %}{% if s.orders %}
       <tr><td>{% if key == 'all' %}{{ g.name }}{% endif %}</td><td>{{ label }}</td><td>{{ s.orders }}</td><td>{{ s.cancelled }}</td><td>{{ s.checked }}</td>
-        {% for st in s.steps %}<td class="nw">{{ mins(st) }}</td>{% endfor %}</tr>{% endif %}{% endfor %}
+        {% for st in s.steps %}<td class="nw">{{ mins(st) }}</td>{% endfor %}<td class="nw">{% if s.with_target %}{{ s.in_target }} / {{ s.with_target }} ({{ s.in_target_share }}%){% else %}-{% endif %}</td></tr>{% endif %}{% endfor %}
     {% endfor %}
   </table></div>{% else %}<p class="muted">{{ _("No orders were placed in this range.") }}</p>{% endif %}
 </section>
@@ -19,6 +19,21 @@
 <p class="muted small">{{ _("For the orders placed in the range: the median minutes for each step, then the time nine in ten were done within. Only orders that reached a step count for it. Dates and times are in UTC, as the database keeps them.") }}</p>
 <form method="get" class="row inline-form"><label for="start">{{ _("From") }}</label><input id="start" name="start" value="{{ start }}" style="width:120px">
   <label for="end">{{ _("To") }}</label><input id="end" name="end" value="{{ end }}" style="width:120px"><button type="submit">{{ _("Show") }}</button></form>
+<section class="card"><h2>{{ _("Open orders past their target") }}</h2>
+  {% if late %}<div class="tbl-wrap"><table>
+    <tr><th>{{ _("Patient") }}</th><th>{{ _("Test or exam") }}</th><th>{{ _("Priority") }}</th><th>{{ _("Ordered") }}</th><th>{{ _("Minutes open") }}</th><th>{{ _("Target") }}</th></tr>
+    {% for r in late %}<tr><td><a href="{{ url_for('labtests.patient', pid=r.patient_id) if r.kind == 'lab' else url_for('imagingorders.patient', pid=r.patient_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td>
+      <td>{{ r.name }}</td><td>{{ _(priorities[r.priority]) }}</td><td class="nw">{{ r.ordered_at[:16] }}</td><td>{{ r.minutes_open }}</td><td>{{ r.target }}</td></tr>{% endfor %}
+  </table></div>{% else %}<p class="muted">{{ _("No open order is past its target.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Targets from order to checked result") }}</h2>
+  <p class="muted small">{{ _("No target is built in. Set them from your hospital's policy, in minutes, for routine and urgent orders apart. Leave one blank to have none.") }}</p>
+  {% if user.role == 'manager' %}<form method="post" action="{{ url_for('labtests.turnaround_target') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    {% for k, kl in kinds.items() %}{% for p in ('routine', 'urgent') %}<label for="{{ k }}_{{ p }}">{{ _(kl) }}, {{ _(priorities[p]) }}</label>
+      <input id="{{ k }}_{{ p }}" name="{{ k }}_{{ p }}" inputmode="numeric" value="{{ goals.get((k, p), '') }}" style="width:80px">{% endfor %}{% endfor %}
+    <button type="submit">{{ _("Save") }}</button></form>
+  {% else %}<p>{% for k, kl in kinds.items() %}{% for p in ('routine', 'urgent') %}{{ _(kl) }}, {{ _(priorities[p]) }}: {{ goals.get((k, p)) or _("Not set") }}{% if not loop.last %}; {% endif %}{% endfor %}{% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
+</section>
 {% if rep %}
 {{ block(_("Lab tests"), rep.lab, [_("Order to specimen"), _("Specimen to result"), _("Result to check"), _("Order to checked result")]) }}
 {{ block(_("Imaging exams"), rep.imaging, [_("Order to exam"), _("Exam to report"), _("Report to check"), _("Order to checked report")]) }}

@@ -5774,3 +5774,14 @@ CREATE TABLE IF NOT EXISTS ward_closures (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_ward_closures_open ON ward_closures(ward_id) WHERE reopened_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_ward_closures_ward ON ward_closures(clinic_id, ward_id, closed_at);
+
+-- 0.208: the clinic's own targets for the time from order to checked result, for lab tests and imaging exams, routine and urgent apart
+-- (minutes, 1 to 7 days). No number is built in.
+CREATE TABLE IF NOT EXISTS turnaround_targets (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  kind TEXT NOT NULL CHECK (kind IN ('lab','imaging')),
+  priority TEXT NOT NULL CHECK (priority IN ('routine','urgent')),
+  minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 10080),
+  UNIQUE (clinic_id, kind, priority)
+);
