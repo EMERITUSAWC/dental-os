@@ -3,7 +3,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import permissions, cdregister as CD, pharm as P, pharmrecall as RC, prescriptions as RX, purchase as PO, stock as ST
+from .services import permissions, cdregister as CD, pharm as P, pharmrecall as RC, prescriptions as RX, pharmreport as PR, purchase as PO, stock as ST
 
 bp = Blueprint("pharm", __name__)
 
@@ -402,3 +402,33 @@ def order_receive(oid, lid):
     f = request.form
     return _order_action(oid, lambda db: PO.receive(db, g.clinic, g.user, oid, lid, f.get("qty", type=int), f.get("lot"), f.get("expires_on")),
                          "Delivery recorded.")
+
+
+# --------------------------------------------------------------------------------------------------------- month report
+@bp.get("/pharmacy/report")
+@manager_required
+def report():
+    try:
+        month = PR.month_of(g.clinic, request.args.get("month"))
+    except PR.ReportError as exc:
+        flash(str(exc), "error")
+        month = PR.month_of(g.clinic)
+    return render_template("pharm_report.html", rep=PR.report(get_db(), g.clinic, month), month=month)
+
+
+@bp.get("/pharmacy/report.csv")
+@manager_required
+def report_csv():
+    import csv
+    import io
+    from flask import Response
+    try:
+        month = PR.month_of(g.clinic, request.args.get("month"))
+    except PR.ReportError:
+        abort(400)
+    buf = io.StringIO()
+    csv.writer(buf).writerows(PR.csv_rows(get_db(), g.clinic, month))
+    r = Response(buf.getvalue(), mimetype="text/csv")
+    r.headers["Content-Disposition"] = 'attachment; filename="pharmacy-report-%s.csv"' % month
+    r.headers["Cache-Control"] = "no-store"
+    return r

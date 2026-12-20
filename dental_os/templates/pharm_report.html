@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_pharm_tabs.html" import tabs with context %}
+{% block title %}{{ _("Month report") }}{% endblock %}
+{% block body %}
+<div class="row spread no-print"><h1>{{ _("Pharmacy month report") }}</h1><button data-print>{{ _("Print") }}</button></div>
+<span class="no-print">{{ tabs('report') }}</span>
+<form method="get" class="no-print"><label>{{ _("Month") }} <input type="month" name="month" value="{{ month }}" required></label> <button type="submit">{{ _("Show") }}</button>
+  <a href="{{ url_for('pharm.report_csv', month=month) }}">{{ _("Download as a spreadsheet") }}</a></form>
+<p class="muted">{{ _("Built from the stock record only. For each medicine: what was there at the start, what came in, what was used, wasted or corrected, and what was left at the end. Waste and expired values use the cost recorded on each stock movement.") }}</p>
+<section class="card"><div class="tbl-wrap"><table><thead><tr><th>{{ _("Medicine") }}</th><th>{{ _("Opening") }}</th><th>{{ _("Received") }}</th><th>{{ _("Used") }}</th><th>{{ _("Wasted") }}</th><th>{{ _("Corrected") }}</th><th>{{ _("Closing") }}</th><th>{{ _("Waste value") }}</th><th>{{ _("Expired stock value") }}</th></tr></thead><tbody>
+{% for r in rep.rows %}<tr><td>{{ r.name }}</td><td>{{ r.opening }}</td><td>{{ r.received }}</td><td>{{ r.used }}</td><td>{{ r.wasted }}</td><td>{{ r.corrected }}</td><td><strong>{{ r.closing }}</strong></td><td class="nw">{{ r.waste_value_p|money }}</td><td class="nw">{{ r.expired_value_p|money }}</td></tr>
+{% else %}<tr><td colspan="9" class="muted">{{ _("No medicines are linked to stock yet.") }}</td></tr>{% endfor %}
+<tr><td colspan="7"><strong>{{ _("Total") }}</strong></td><td class="nw"><strong>{{ rep.totals.waste_value_p|money }}</strong></td><td class="nw"><strong>{{ rep.totals.expired_value_p|money }}</strong></td></tr>
+</tbody></table></div></section>
+{% endblock %}

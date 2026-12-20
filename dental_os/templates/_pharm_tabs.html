@@ -5,6 +5,7 @@
   <a href="{{ url_for('pharm.orders') }}" class="{{ 'on' if on == 'orders' }}">{{ _("Orders") }}</a>
   <a href="{{ url_for('pharm.controlled') }}" class="{{ 'on' if on == 'controlled' }}">{{ _("Controlled drugs") }}</a>
   <a href="{{ url_for('pharm.recalls') }}" class="{{ 'on' if on == 'recalls' }}">{{ _("Recalls") }}</a>
-  {% if user.role == 'manager' %}<a href="{{ url_for('pharm.links') }}" class="{{ 'on' if on == 'links' }}">{{ _("Stock links") }}</a>{% endif %}
+  {% if user.role == 'manager' %}<a href="{{ url_for('pharm.report') }}" class="{{ 'on' if on == 'report' }}">{{ _("Month report") }}</a>
+  <a href="{{ url_for('pharm.links') }}" class="{{ 'on' if on == 'links' }}">{{ _("Stock links") }}</a>{% endif %}
 </p>
 {% endmacro %}
