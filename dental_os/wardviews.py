@@ -3,7 +3,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import bedcharges as BC, dischargeplan as D, visits as V, wards as W, wardstaff as WS
+from .services import bedcharges as BC, dischargeplan as D, visits as V, wards as W, wardstaff as WS, infection as INF
 from .services.timeutil import now_local
 
 bp = Blueprint("wards", __name__)
@@ -48,7 +48,9 @@ def _do(work, done, back):
 def board():
     b = W.board(get_db(), g.clinic)
     ids = [bed["occupant"]["visit_id"] for w in b["wards"] for bed in w["beds"] if bed["occupant"]]
-    return render_template("ward_board.html", b=b, kinds=W.KINDS, types=V.TYPES, edd=D.days_for_visits(get_db(), g.clinic["id"], ids))   # 0.185
+    pids = [bed["occupant"]["patient_id"] for w in b["wards"] for bed in w["beds"] if bed["occupant"]]
+    return render_template("ward_board.html", b=b, kinds=W.KINDS, types=V.TYPES, edd=D.days_for_visits(get_db(), g.clinic["id"], ids),   # 0.185
+                           infection=INF.open_for(get_db(), g.clinic["id"], pids))   # 0.188
 
 
 @bp.post("/wards/assign")

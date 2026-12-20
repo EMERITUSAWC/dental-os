@@ -2,7 +2,7 @@
 {% block title %}{{ _("Wards") }}{% endblock %}
 {% block body %}
 <h1>{{ _("Wards and beds") }}</h1>
-<p class="small"><a href="{{ url_for('wards.discharges') }}">{{ _("Expected discharges") }}</a> | <a href="{{ url_for('wards.staffing') }}">{{ _("Ward staffing") }}</a></p>
+<p class="small"><a href="{{ url_for('wards.discharges') }}">{{ _("Expected discharges") }}</a> | <a href="{{ url_for('wards.staffing') }}">{{ _("Ward staffing") }}</a> | <a href="{{ url_for('infection.board') }}">{{ _("Isolation board") }}</a></p>
 <p class="muted small">{{ _("Each ward shows its beds and who is in them. Put people in a bed from the lists below. A bed is let go when the person leaves or their visit is finished.") }}
   {% if user.role == 'manager' %}<a href="{{ url_for('wards.setup') }}">{{ _("Set up wards and beds") }}</a>{% endif %} <a href="{{ url_for('vte.worklist') }}">{{ _("VTE assessments") }}</a> <a href="{{ url_for('pressure.board') }}">{{ _("Pressure ulcer care") }}</a> <a href="{{ url_for('handover.index') }}">{{ _("Shift handover") }}</a> <a href="{{ url_for('falls.board') }}">{{ _("Falls in hospital") }}</a> <a href="{{ url_for('nutrition.board') }}">{{ _("Nutrition screening") }}</a> <a href="{{ url_for('delirium.board') }}">{{ _("Delirium screening") }}</a> <a href="{{ url_for('safety.board') }}">{{ _("Ward safety board") }}</a></p>
 {% macro bed_picker(name, beds, label) %}
@@ -31,7 +31,7 @@
   {% if w.beds %}<div class="tbl-wrap"><table><tr><th>{{ _("Bed") }}</th><th>{{ _("Patient") }}</th><th>{{ _("In the bed since") }}</th><th>{{ _("Days here") }}</th><th>{{ _("Expected day of discharge") }}</th><th>{{ _("Actions") }}</th></tr>
   {% for bed in w.beds %}<tr><td>{{ bed.label }}{% if not bed.active %} <span class="pill">{{ _("out of use") }}</span>{% endif %}</td>
     {% if bed.occupant %}{% set o = bed.occupant %}
-    <td><a href="{{ url_for('visits.patient', pid=o.patient_id) }}">{{ o.name }}</a> <span class="muted small">{{ _(types[o.visit_type]) }}</span></td>
+    <td><a href="{{ url_for('visits.patient', pid=o.patient_id) }}">{{ o.name }}</a> <span class="muted small">{{ _(types[o.visit_type]) }}</span>{% if infection and infection.get(o.patient_id) %} <a class="pill bad" href="{{ url_for('infection.patient', pid=o.patient_id) }}">{{ _("Infection alert") }}</a>{% endif %}</td>
     <td class="nw small">{{ o.since[:10]|date }} {{ o.since|time }}</td><td>{{ o.days }}</td>
     <td class="nw small">{% if o.visit_type == 'inpatient' %}<a href="{{ url_for('wards.discharge_plan', vid=o.visit_id) }}">{{ edd.get(o.visit_id) or _("Set") }}</a>{% endif %}</td>
     <td>{% if b.free_beds %}<form method="post" action="{{ url_for('wards.move') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">

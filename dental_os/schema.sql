@@ -5506,3 +5506,44 @@ CREATE TABLE IF NOT EXISTS ward_staff_targets (
   min_registered INTEGER CHECK (min_registered IS NULL OR min_registered BETWEEN 1 AND 50),
   CHECK (max_patients_per_registered IS NOT NULL OR min_registered IS NOT NULL)
 );
+
+-- 0.188: infection alerts and isolation. The clinic's list of alert conditions, each with the precautions it needs (CDC: contact, droplet,
+-- airborne); an alert on a person; and the beds that are single rooms or airborne infection isolation rooms.
+CREATE TABLE IF NOT EXISTS infection_conditions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  precaution TEXT NOT NULL CHECK (precaution IN ('contact','droplet','airborne')),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  UNIQUE (clinic_id, name_key)
+);
+
+CREATE TABLE IF NOT EXISTS infection_alerts (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  condition_id INTEGER NOT NULL REFERENCES infection_conditions(id),
+  visit_id INTEGER REFERENCES visits(id),                 -- the inpatient stay going on when it was raised, if any
+  identified_on TEXT NOT NULL,                            -- YYYY-MM-DD
+  source TEXT NOT NULL CHECK (source IN ('lab','clinical','elsewhere')),
+  raised_at TEXT NOT NULL,
+  raised_by INTEGER NOT NULL REFERENCES users(id),
+  cleared_at TEXT,
+  cleared_by INTEGER REFERENCES users(id),
+  clear_reason TEXT NOT NULL DEFAULT '' CHECK (clear_reason IN ('','tests_negative','treatment_done','policy_time','other')),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','entered_in_error','duplicate')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  CHECK ((cleared_at IS NULL) = (clear_reason = ''))
+);
+CREATE INDEX IF NOT EXISTS idx_infection_alerts_patient ON infection_alerts(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_infection_alert ON infection_alerts(patient_id, condition_id) WHERE cleared_at IS NULL AND void_reason = '';
+
+CREATE TABLE IF NOT EXISTS isolation_rooms (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  bed_id INTEGER NOT NULL UNIQUE REFERENCES beds(id),
+  kind TEXT NOT NULL CHECK (kind IN ('single','airborne'))
+);

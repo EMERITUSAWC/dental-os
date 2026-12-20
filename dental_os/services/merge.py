@@ -164,6 +164,10 @@ def merge(db, clinic, user_id, keep_id, dup_id, confirm):
                      WHERE a.clinic_id = ? AND a.patient_id = ? AND b.patient_id = ? AND a.void_reason = '' AND b.void_reason = ''""",
                   (cid, keep_id, dup_id)).fetchone():
         raise MergeError("Both records have a cervical screen on the same day. Strike out the wrong one first, then merge.")     # 0.156
+    if db.execute("""SELECT 1 FROM infection_alerts a JOIN infection_alerts b ON b.condition_id = a.condition_id
+                     WHERE a.clinic_id = ? AND a.patient_id = ? AND b.patient_id = ? AND a.cleared_at IS NULL AND a.void_reason = ''
+                       AND b.cleared_at IS NULL AND b.void_reason = ''""", (cid, keep_id, dup_id)).fetchone():
+        raise MergeError("Both records have an open alert for the same infection condition. Clear or strike out one first, then merge.")     # 0.188
     moved, left = {}, []
     for t in TABLES:
         where = "patient_id = ? AND clinic_id = ?" if _has_clinic(t) else "patient_id = ?"

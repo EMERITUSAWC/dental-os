@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Infection alerts") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Infection alerts") }}: {{ p.first_name }} {{ p.last_name }}</h1>
+<p class="small"><a href="{{ url_for('visits.patient', pid=p.id) }}">{{ _("Visits") }}</a> | <a href="{{ url_for('infection.board') }}">{{ _("Isolation board") }}</a></p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Condition") }}</th><th>{{ _("Precautions") }}</th><th>{{ _("Identified") }}</th><th>{{ _("How it is known") }}</th><th>{{ _("Status") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for r in rows %}<tr><td>{{ r.name }}</td><td>{{ _(precautions[r.precaution]) }}</td><td class="nw">{{ r.identified_on|date }}</td><td>{{ _(sources[r.source]) }}</td>
+    <td>{% if r.status == 'open' %}<span class="pill bad">{{ _("Open") }}</span>{% elif r.status == 'cleared' %}{{ _("Cleared") }}: {{ _(clear_reasons[r.clear_reason]) }}{% else %}<s>{{ _("Struck out") }}</s>: {{ _(strike_reasons[r.void_reason]) }}{% endif %}</td>
+    <td>{% if r.status == 'open' and user.role in ('manager', 'dentist') %}
+      <form method="post" action="{{ url_for('infection.clear', aid=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <select name="reason" aria-label="{{ _('Reason for clearing') }}">{% for k, l in clear_reasons.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select><button type="submit">{{ _("Clear") }}</button></form>
+      <form method="post" action="{{ url_for('infection.strike', aid=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <select name="reason" aria-label="{{ _('Reason for striking out') }}">{% for k, l in strike_reasons.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select><button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No infection alerts for this person.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Raise an alert") }}</h2>
+{% if conds %}<form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <div class="grid two">
+    <div><label for="condition_id">{{ _("Condition") }}</label><select id="condition_id" name="condition_id">{% for c in conds %}<option value="{{ c.id }}">{{ c.name }} ({{ _(precautions[c.precaution]) }})</option>{% endfor %}</select></div>
+    <div><label for="identified_on">{{ _("Identified on") }}</label><input id="identified_on" name="identified_on" value="{{ today }}" style="width:120px"></div>
+    <div><label for="source">{{ _("How it is known") }}</label><select id="source" name="source">{% for k, l in sources.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select></div>
+  </div>
+  <p class="row"><button class="primary" type="submit">{{ _("Raise the alert") }}</button></p></form>
+{% else %}<p class="muted">{{ _("No alert conditions are set up yet. A manager adds them on the list of alert conditions.") }}</p>{% endif %}
+</section>
+{% endblock %}
