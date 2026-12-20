@@ -13,6 +13,7 @@
 {% if result %}<section class="card"><h2>{% if result.kept %}{{ _("Imported") }}{% else %}{{ _("Preview: nothing has been saved") }}{% endif %}</h2>
   <p>{{ _("Rows read") }}: {{ result.rows }}. {{ _("New") }}: {{ result.new }}. {{ _("Changed") }}: {{ result.changed }}. {{ _("Could not be read") }}: {{ result.problems|length }}.</p>
   {% if result.starts_on %}<p>{{ _("Prices start on") }} {{ result.starts_on }}. {{ _("Groups with a new dated price") }}: {{ result.dated }}.</p>{% endif %}
+  {% if result.row_days %}<p>{{ _("Rows with their own start day") }}: {{ result.row_days }}.</p>{% endif %}
   {% for pr in result.problems[:200] %}<p class="small">{{ pr.file }}, {{ _("line") }} {{ pr.line }}: {{ _(pr.text) }}</p>{% endfor %}
   {% if not result.kept %}<p class="muted small">{{ _("To import, choose the same file again and tick Import for real.") }}</p>{% endif %}</section>{% endif %}
 <section class="card"><h2>{{ _("The list") }} ({{ groups|length }})</h2>
@@ -58,5 +59,6 @@
   <div><label for="starts_on">{{ _("Prices start on (optional)") }}</label><input id="starts_on" name="starts_on" type="date"></div>
   <div><label><input type="checkbox" name="keep" value="1"> {{ _("Import for real") }}</label></div></div>
   <p class="muted small">{{ _("Leave the day empty to change the prices straight away. With a day, a group already here keeps its earlier price for earlier days and gets the new price from that day, so a visit from before the day is still charged the old price. A group that is new takes the price at once.") }}</p>
+  <p class="muted small">{{ _("A fifth column called starts on is allowed. A row with a day there takes that day as its own start day. A blank cell uses the day above, or changes the price at once if there is none.") }}</p>
   <button class="primary" type="submit">{{ _("Check the file") }}</button></form>
 {% endblock %}
