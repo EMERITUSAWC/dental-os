@@ -4820,3 +4820,38 @@ CREATE TABLE IF NOT EXISTS pressure_ulcers (
   CHECK ((healed_at IS NULL) = (healed_by IS NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_pressure_ulcers_patient ON pressure_ulcers(clinic_id, patient_id);
+
+-- 0.157: nursing shift handover for a ward in ISBAR order, signed by the person taking over (services/handover.py)
+CREATE TABLE IF NOT EXISTS shift_handovers (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  ward_id INTEGER NOT NULL REFERENCES wards(id),
+  status TEXT NOT NULL CHECK (status IN ('draft','given','accepted')),
+  started_by INTEGER NOT NULL REFERENCES users(id),
+  started_at TEXT NOT NULL,
+  given_at TEXT,
+  received_by INTEGER REFERENCES users(id),
+  received_at TEXT,
+  CHECK ((status = 'draft') = (given_at IS NULL)),
+  CHECK ((status = 'accepted') = (received_at IS NOT NULL)),
+  CHECK ((received_at IS NULL) = (received_by IS NULL)),
+  CHECK (received_by IS NULL OR received_by != started_by),
+  CHECK (given_at IS NULL OR given_at >= started_at),
+  CHECK (received_at IS NULL OR received_at >= given_at)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_draft_handover_per_ward ON shift_handovers(ward_id) WHERE status = 'draft';
+CREATE INDEX IF NOT EXISTS idx_shift_handovers_ward ON shift_handovers(clinic_id, ward_id);
+CREATE TABLE IF NOT EXISTS handover_entries (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  handover_id INTEGER NOT NULL REFERENCES shift_handovers(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  bed TEXT NOT NULL,                                       -- the bed's label when written
+  situation TEXT NOT NULL CHECK (situation != ''),        -- the words written stay here, never in the activity log
+  background TEXT NOT NULL DEFAULT '',
+  assessment TEXT NOT NULL CHECK (assessment != ''),
+  recommendation TEXT NOT NULL CHECK (recommendation != ''),
+  UNIQUE (handover_id, visit_id)
+);
+CREATE INDEX IF NOT EXISTS idx_handover_entries_patient ON handover_entries(clinic_id, patient_id);

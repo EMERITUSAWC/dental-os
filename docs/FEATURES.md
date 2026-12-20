@@ -241,6 +241,7 @@ Stages are build order. A stage ships as its own version. Stage 1 (clinical reco
 | Sepsis screens | Emergency | Band from NEWS2 and criteria; timed review, lactate and antibiotics; overdue marks; report (NICE NG253) | 0.154 |
 | VTE assessment | Wards | VTE and bleeding risk on admission and reassessment, plan, information, first dose within 14 hours; list and report (NICE NG89) | 0.155 |
 | Pressure ulcer care | Wards | Risk assessments, changes of position against 6 and 4 hour limits, ulcers by category, present on admission or acquired; board and report (NICE CG179) | 0.156 |
+| Shift handover | Wards | Handover for each ward in ISBAR order, an entry for everyone in a bed, accepted by someone else and locked; report | 0.157 |
 | Company back office: departments with their own workspaces | Not something clinics see in either; vendors use separate CRM, help desk and billing tools | Dental OS HQ: leadership dashboard, support inbox with answer-by times and a help library, finance and VAT, sales pipeline, onboarding checklists, engineering health of clinic servers, feature requests ranked by clinics, compliance registers | 0.71, 0.72 |
 | Roles for the vendor's own staff | Not something clinics see in either | Owner, customer service, finance, sales and engineering, each limited to its part; first sign-in sets password and two-step login | 0.69 |
 | Protection from double charges | No published feature found for either | Buttons wait while sending; a repeated desk payment or reused mobile money reference is refused | 0.68 |
