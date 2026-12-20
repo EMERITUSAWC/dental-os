@@ -109,3 +109,33 @@ class Pages(Svc):
         self.assertEqual(asst.get("/safety?ward=9999").status_code, 404)
         self.assertIn("Ward B", self.page(asst, "/safety?ward=abc"))
         self.assertNotEqual(self.login("desk").get("/safety").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_ages_and_tones(self):
+        a, d = self.user("asst"), self.user("dent")
+        turns = self.admit(self.person("1961-12-08"), self.beds[0])
+        not_yet = self.admit(self.person("1961-12-09"), self.beds[1])
+        fifty = self.admit(self.person("1971-01-01"), self.beds[2])
+        FA.record_fall(self.conn, self.clinic, a, fifty, True, False, None, False, now=mins(10))
+        self.conn.commit()
+        cells = {r["visit_id"]: r["cells"] for r in SB.board(self.conn, self.clinic, now=mins(60))[0]["rows"]}
+        self.assertEqual((cells[turns]["falls"]["missing"], cells[not_yet]["falls"]["missing"], cells[fifty]["falls"]["missing"]), (True, False, False))
+        self.assertEqual((cells[fifty]["falls"]["tone"], cells[fifty]["falls"]["text"]), ("bad", "1"))
+        pid = self.conn.execute("SELECT patient_id FROM visits WHERE id = ?", (turns,)).fetchone()[0]
+        N.record_observation(self.conn, self.clinic, a, pid, 8, 97, 120, 70, "alert", "37.0", at=stamp(mins(10)), now=mins(10))
+        wrong = N.record_observation(self.conn, self.clinic, a, pid, 30, 85, 80, 140, "pain", "40.0", at=stamp(mins(20)), now=mins(20))
+        N.strike_observation(self.conn, self.clinic, self.user("mgr"), wrong, "wrong_value", now=mins(25))
+        sid = SE.screen(self.conn, self.clinic, d, turns, 3, at=stamp(mins(11)), now=mins(11))
+        SE.step(self.conn, self.clinic, d, sid, "review", now=mins(29))
+        SE.close(self.conn, self.clinic, d, sid, "not_sepsis", now=mins(30))
+        DE.screen(self.conn, self.clinic, a, turns, "abnormal", "none", "seven_plus", "no", at=stamp(mins(12)), now=mins(12))
+        DE.assess(self.conn, self.clinic, d, self.conn.execute("SELECT MAX(id) FROM delirium_screens").fetchone()[0], "delirium", now=mins(13))
+        DE.screen(self.conn, self.clinic, a, not_yet, "abnormal", "none", "seven_plus", "no", at=stamp(mins(12)), now=mins(12))
+        DE.assess(self.conn, self.clinic, d, self.conn.execute("SELECT MAX(id) FROM delirium_screens").fetchone()[0], "no_delirium", now=mins(13))
+        self.conn.commit()
+        cells = {r["visit_id"]: r["cells"] for r in SB.board(self.conn, self.clinic, now=mins(60))[0]["rows"]}
+        self.assertEqual((cells[turns]["news"]["word"], cells[turns]["news"]["tone"]), ("Low to medium", "warn"))
+        self.assertEqual(cells[turns]["sepsis"]["word"], "No open screen")
+        self.assertEqual((cells[turns]["delirium"]["word"], cells[turns]["delirium"]["tone"]), ("Delirium", "bad"))
+        self.assertEqual((cells[not_yet]["delirium"]["word"], cells[not_yet]["delirium"]["tone"]), ("Not delirium", "ok"))
