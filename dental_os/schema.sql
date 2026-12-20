@@ -1069,7 +1069,8 @@ CREATE TABLE IF NOT EXISTS drugs (                       -- the clinic's own lis
   controlled INTEGER NOT NULL DEFAULT 0,                 -- 1: a controlled drug with extra legal rules
   warnings TEXT NOT NULL DEFAULT '',
   source TEXT,                                           -- where a starter regimen came from
-  active INTEGER NOT NULL DEFAULT 1
+  active INTEGER NOT NULL DEFAULT 1,
+  aware TEXT NOT NULL DEFAULT '' CHECK (aware IN ('','none','access','watch','reserve'))   -- 0.151: WHO AWaRe group, 'none' if not an antibiotic
 );
 
 CREATE TABLE IF NOT EXISTS prescriptions (

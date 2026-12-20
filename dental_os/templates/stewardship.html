@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Antibiotic stewardship") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Antibiotic stewardship") }}</h1>
+<p class="muted small">{{ _("Antibiotics prescribed, by WHO AWaRe group: Access (lower risk of resistance), Watch and Reserve (last resort). World leaders agreed in 2024 that at least 70% of antibiotic use should come from Access. Mark each antibiotic in the drug list below; the groups are not built in.") }}</p>
+<form method="get" class="row inline-form"><label for="sw-s">{{ _("From") }}</label><input id="sw-s" type="date" name="start" value="{{ start }}">
+  <label for="sw-e">{{ _("To") }}</label><input id="sw-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<section class="card"><h2>{{ _("Antibiotic lines prescribed") }}: {{ r.total }}</h2>
+  <div class="tbl-wrap"><table>{% for k, l in groups.items() %}<tr><td>{{ _(l) }}</td><td>{{ r.counts[k] }}</td></tr>{% endfor %}</table></div>
+  {% if r.access_share is not none %}<p><span class="pill {{ 'bad' if r.below_target else 'ok' }}">{{ _("Access: %(n)s%%", n=r.access_share) }}</span>
+    {% if r.below_target %}{{ _("Below the 70% Access line.") }}{% endif %}</p>{% endif %}
+  {% if r.unmarked %}<p><span class="pill warn">{{ _("%(n)s drugs on the list are not marked yet.", n=r.unmarked) }}</span></p>{% endif %}
+  {% if r.reserve %}<h3>{{ _("Reserve antibiotics, for review") }}</h3><div class="tbl-wrap"><table><tr><th>{{ _("Date") }}</th><th>{{ _("Patient") }}</th><th>{{ _("Medicine") }}</th><th>{{ _("Prescriber") }}</th></tr>
+    {% for x in r.reserve %}<tr><td class="nw">{{ x.issued_on }}</td><td><a href="{{ url_for('views.patient_view', pid=x.patient_id) }}">{{ x.first_name }} {{ x.last_name }}</a></td>
+      <td>{{ x.name }} {{ x.strength }}</td><td>{{ x.prescriber or "" }}</td></tr>{% endfor %}</table></div>{% endif %}</section>{% endif %}
+<section class="card"><h2>{{ _("Drug list") }}</h2>
+<div class="tbl-wrap"><table><tr><th>{{ _("Medicine") }}</th><th>{{ _("Group") }}</th></tr>
+  {% for d in drugs %}<tr class="{{ 'muted' if not d.active }}"><td>{{ d.name }} {{ d.strength }} {{ d.form }}</td>
+    <td>{% if user.role == 'manager' %}<form method="post" action="{{ url_for('stewardship.mark', drug_id=d.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <select name="group" aria-label="{{ _('Group for %(n)s', n=d.name) }}"><option value="" {{ 'selected' if not d.aware }}>{{ _("Not marked yet") }}</option><option value="none" {{ 'selected' if d.aware == 'none' }}>{{ _("Not an antibiotic") }}</option>
+        {% for k, l in groups.items() %}<option value="{{ k }}" {{ 'selected' if d.aware == k }}>{{ _(l) }}</option>{% endfor %}</select><button type="submit">{{ _("Save") }}</button></form>
+    {% else %}{% if d.aware in groups %}{{ _(groups[d.aware]) }}{% elif d.aware == 'none' %}{{ _("Not an antibiotic") }}{% else %}{{ _("Not marked yet") }}{% endif %}{% endif %}</td></tr>{% endfor %}</table></div></section>
+{% endblock %}
