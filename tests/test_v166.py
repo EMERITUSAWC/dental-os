@@ -316,6 +316,8 @@ class DatabaseRules(Svc):
     def test_the_database_refuses_bad_rows(self):
         import sqlite3
         sid, rx_id, _ = self.start()
+        other_rx, _ = self.rx("Amoxicillin")
+        self.conn.commit()
         bad = [
             ("UPDATE repeat_series SET issues = 1 WHERE id = ?", (sid,)),
             ("UPDATE repeat_series SET issues = 14 WHERE id = ?", (sid,)),
@@ -333,7 +335,9 @@ class DatabaseRules(Svc):
             ("""INSERT INTO repeat_series(clinic_id, patient_id, prescription_id, issues, interval_days, started_on, authorised_by)
                 VALUES (1, 1, ?, 2, 28, '2026-01-01', 1)""", (rx_id,)),
             ("""INSERT INTO repeat_issues(clinic_id, series_id, issue_no, due_on, prescription_id, still_taking, no_concerns, issued_by)
-                VALUES (1, ?, 1, '2026-01-01', ?, 1, 1, 1)""", (sid, rx_id)),
+                VALUES (1, ?, 1, '2026-01-01', ?, 1, 1, 1)""", (sid, other_rx)),
+            ("""INSERT INTO repeat_issues(clinic_id, series_id, issue_no, due_on, prescription_id, still_taking, no_concerns, issued_by)
+                VALUES (1, ?, 2, '2026-01-01', ?, 1, 1, 1)""", (sid, rx_id)),
         ]
         for sql, args in bad:
             with self.assertRaises(Exception, msg=sql):
@@ -365,7 +369,9 @@ class Pages(Svc):
         self.assertIn("Make issue 2", page)
         self.assertIn("Why it is needed early", page)
         self.assertNotIn("Cancel the rest of the repeat", page)
-        self.assertIn("Cancel the rest of the repeat", self.page(dent, f"/repeats/{sid}"))
+        page = self.page(dent, f"/repeats/{sid}")
+        self.assertIn("Cancel the rest of the repeat", page)
+        self.assertNotIn("Take off hold", page)
         self.assertIn("both questions", self.post(asst, f"/repeats/{sid}/issue", {"item": [str(i) for i in items], "still_taking": "1", "early_reason": "Travelling"},
                                                   follow_redirects=True).get_data(as_text=True))
         self.assertIn("both questions", self.post(asst, f"/repeats/{sid}/issue", {"item": [str(i) for i in items], "no_concerns": "1", "early_reason": "Travelling"},
