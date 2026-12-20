@@ -31,3 +31,7 @@ The baseline is 96. If a later scan shows more, read the new ones before accepti
 ## Not checked
 
 No test against a running server, no check of the web layer for cross-site or access holes beyond the existing tests, no check of the dependencies beyond the earlier pip-audit, no independent review.
+
+## Web-layer access tests (added 20 December 2026, `tests/test_v83.py`)
+
+For the lab, pharmacy and patient-link screens: signed-out visitors are sent to log in on every route; the front desk gets 403 on every route; assistants cannot sign, share, withdraw, correct, set up calibrations, QC targets, reagents or the catalogue; dentists cannot open the manager-only screens; a manager from another clinic gets 404 on every order and result by id and changes nothing; posts without the form token are refused; a patient link shows only its own patient's shared results, drops a withdrawn one, is not cached and is not indexed. I broke the share guard on purpose and the tests failed, then restored it. These are tests on the app as built, not a penetration test.
