@@ -3669,6 +3669,7 @@ CREATE TABLE IF NOT EXISTS pregnancies (
   booked_on TEXT NOT NULL,
   booked_by INTEGER REFERENCES users(id),
   ended_by INTEGER REFERENCES users(id),
+  on_cotrimoxazole INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   CHECK ((edd_source = 'lmp' AND lmp IS NOT NULL) OR edd_source = 'scan'),
   CHECK ((status = 'ongoing' AND outcome = '' AND ended_on IS NULL) OR (status = 'ended' AND outcome != '' AND ended_on IS NOT NULL))
@@ -3896,3 +3897,382 @@ CREATE TABLE IF NOT EXISTS payer_fee_changes (
   UNIQUE (payer_id, code_id, effective_from)
 );
 CREATE INDEX IF NOT EXISTS idx_payer_fee_changes_lookup ON payer_fee_changes(clinic_id, payer_id, code_id, effective_from);
+
+
+-- 0.124: supplies from stock. A family planning method can be linked to the stock item it is given from; a supply given at a visit is taken
+-- from stock (soonest expiry first, never expired or recalled), and each move is kept against the visit so a struck-out visit can put it back.
+CREATE TABLE IF NOT EXISTS fp_method_items (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  method TEXT NOT NULL,
+  stock_item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  UNIQUE (clinic_id, method)
+);
+CREATE TABLE IF NOT EXISTS fp_visit_moves (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  visit_id INTEGER NOT NULL REFERENCES fp_visits(id),
+  move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  UNIQUE (move_id)
+);
+CREATE INDEX IF NOT EXISTS idx_fp_visit_moves_visit ON fp_visit_moves(clinic_id, visit_id);
+
+-- 0.125: child welfare (under-five) visits: weight, length or height, arm circumference (MUAC) for 6 to 59 months, oedema, vitamin A, deworming.
+CREATE TABLE IF NOT EXISTS cwc_visits (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  seen_on TEXT NOT NULL,
+  age_days INTEGER NOT NULL CHECK (age_days BETWEEN 0 AND 1825),
+  weight_g INTEGER CHECK (weight_g IS NULL OR weight_g BETWEEN 300 AND 40000),
+  length_mm INTEGER CHECK (length_mm IS NULL OR length_mm BETWEEN 300 AND 1300),
+  muac_mm INTEGER CHECK (muac_mm IS NULL OR muac_mm BETWEEN 50 AND 250),
+  oedema INTEGER NOT NULL DEFAULT 0 CHECK (oedema IN (0,1)),
+  vitamin_a INTEGER NOT NULL DEFAULT 0 CHECK (vitamin_a IN (0,1)),
+  deworming INTEGER NOT NULL DEFAULT 0 CHECK (deworming IN (0,1)),
+  note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_cwc_visits_patient ON cwc_visits(clinic_id, patient_id, seen_on);
+
+-- 0.126: the TB treatment register. One case per course of treatment, with how it is classified (site, whether a test confirmed it, history of
+-- treatment before, HIV status), the bacteriological tests during it, and one outcome from the WHO list. One open case per person at a time.
+CREATE TABLE IF NOT EXISTS tb_cases (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  registered_on TEXT NOT NULL,
+  started_on TEXT NOT NULL,
+  site TEXT NOT NULL CHECK (site IN ('pulmonary','extrapulmonary')),
+  confirmed INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0,1)),
+  history TEXT NOT NULL CHECK (history IN ('new','relapse','after_failure','after_lost','other_previous')),
+  hiv TEXT NOT NULL DEFAULT 'unknown' CHECK (hiv IN ('positive','negative','unknown')),
+  note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+  outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','cured','completed','failed','died','lost','not_evaluated')),
+  outcome_on TEXT,
+  outcome_by INTEGER REFERENCES users(id),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((outcome = '' AND outcome_on IS NULL) OR (outcome != '' AND outcome_on IS NOT NULL)),
+  CHECK (outcome != 'cured' OR (confirmed = 1 AND site = 'pulmonary')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_tb_cases_patient ON tb_cases(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_tb_cases_registered ON tb_cases(clinic_id, registered_on);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_tb_cases_open ON tb_cases(clinic_id, patient_id) WHERE outcome = '' AND void_reason = '';
+
+CREATE TABLE IF NOT EXISTS tb_tests (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES tb_cases(id),
+  tested_on TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('microscopy','molecular','culture','lf_lam')),
+  result TEXT NOT NULL CHECK (result IN ('positive','negative')),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_tb_tests_case ON tb_tests(clinic_id, case_id, tested_on);
+
+-- 0.127: the TB treatment card. One row per day a dose was taken on a case, with how it was taken (seen by a health worker, by a treatment
+-- supporter, on video, or taken alone). One standing dose per case per day.
+CREATE TABLE IF NOT EXISTS tb_doses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES tb_cases(id),
+  given_on TEXT NOT NULL,
+  how TEXT NOT NULL CHECK (how IN ('staff','supporter','video','self')),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_tb_doses_case ON tb_doses(clinic_id, case_id, given_on);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_tb_doses_day ON tb_doses(clinic_id, case_id, given_on) WHERE void_reason = '';
+
+-- 0.128: TB contact tracing. The household contacts of a TB case: name, age in years, the screening result, and TB preventive treatment.
+-- A contact may also be linked to a patient record here.
+CREATE TABLE IF NOT EXISTS tb_contacts (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES tb_cases(id),
+  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
+  age_years INTEGER NOT NULL CHECK (age_years BETWEEN 0 AND 120),
+  contact_patient_id INTEGER REFERENCES patients(id),
+  screened_on TEXT,
+  screen TEXT NOT NULL DEFAULT '' CHECK (screen IN ('','no_signs','signs_referred','active_tb')),
+  preventive TEXT NOT NULL DEFAULT '' CHECK (preventive IN ('','started','completed','declined','contraindicated','not_given')),
+  preventive_on TEXT,
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((screen = '' AND screened_on IS NULL) OR (screen != '' AND screened_on IS NOT NULL)),
+  CHECK ((preventive = '' AND preventive_on IS NULL) OR (preventive != '' AND preventive_on IS NOT NULL)),
+  CHECK (preventive = '' OR screen != ''),
+  CHECK (preventive NOT IN ('started','completed') OR screen = 'no_signs'),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_tb_contacts_case ON tb_contacts(clinic_id, case_id);
+
+-- 0.129: the malaria test-and-treat register. One row per suspected case seen on a day: the test (RDT, microscopy or none), the result, how
+-- severe, the treatment and whether the person was referred. One standing case per person per day.
+CREATE TABLE IF NOT EXISTS malaria_cases (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  seen_on TEXT NOT NULL,
+  age_years INTEGER CHECK (age_years IS NULL OR age_years BETWEEN 0 AND 130),
+  pregnant INTEGER NOT NULL DEFAULT 0 CHECK (pregnant IN (0,1)),
+  test TEXT NOT NULL CHECK (test IN ('rdt','microscopy','none')),
+  result TEXT NOT NULL CHECK (result IN ('positive','negative','not_done')),
+  severity TEXT NOT NULL DEFAULT '' CHECK (severity IN ('','uncomplicated','severe')),
+  treatment TEXT NOT NULL CHECK (treatment IN ('act','artesunate_injection','artemether_injection','rectal_artesunate','other_antimalarial','none')),
+  referred INTEGER NOT NULL DEFAULT 0 CHECK (referred IN (0,1)),
+  note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((test = 'none') = (result = 'not_done')),
+  CHECK ((result = 'negative') = (severity = '')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_malaria_cases_seen ON malaria_cases(clinic_id, seen_on);
+CREATE INDEX IF NOT EXISTS idx_malaria_cases_patient ON malaria_cases(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_malaria_cases_day ON malaria_cases(clinic_id, patient_id, seen_on) WHERE void_reason = '';
+
+-- 0.139: intermittent preventive treatment of malaria in pregnancy with sulfadoxine-pyrimethamine (IPTp-SP). One row per dose given in a pregnancy.
+CREATE TABLE IF NOT EXISTS iptp_doses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  pregnancy_id INTEGER NOT NULL REFERENCES pregnancies(id),
+  given_on TEXT NOT NULL,
+  gestation_days INTEGER NOT NULL CHECK (gestation_days BETWEEN 91 AND 315),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_iptp_doses_pregnancy ON iptp_doses(clinic_id, pregnancy_id, given_on);
+CREATE INDEX IF NOT EXISTS idx_iptp_doses_patient ON iptp_doses(clinic_id, patient_id);
+
+-- 0.140: malaria supplies from stock. A manager links each kind of malaria supply (the RDT kit, each antimalarial, SP for IPTp) to a stock item
+-- and how many units one use takes. Recording a case or an SP dose then takes them from stock, soonest expiry first, and the moves are kept.
+CREATE TABLE IF NOT EXISTS malaria_stock_links (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  kind TEXT NOT NULL CHECK (kind IN ('rdt','act','artesunate_injection','artemether_injection','rectal_artesunate','sp')),
+  stock_item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 100),
+  UNIQUE (clinic_id, kind)
+);
+CREATE TABLE IF NOT EXISTS malaria_case_moves (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES malaria_cases(id),
+  move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  kind TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_malaria_case_moves_case ON malaria_case_moves(clinic_id, case_id);
+CREATE TABLE IF NOT EXISTS iptp_dose_moves (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  dose_id INTEGER NOT NULL REFERENCES iptp_doses(id),
+  move_id INTEGER NOT NULL REFERENCES stock_moves(id)
+);
+CREATE INDEX IF NOT EXISTS idx_iptp_dose_moves_dose ON iptp_dose_moves(clinic_id, dose_id);
+
+-- 0.141: the maternity early warning score (MEWS). One set of six readings for a woman who is pregnant or within 42 days of a birth here, with the
+-- score worked out from the national MEWS bands (antenatal, or postnatal with its own pulse bands) and whether a midwife or clinician was concerned.
+CREATE TABLE IF NOT EXISTS mews_readings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  period TEXT NOT NULL CHECK (period IN ('antenatal','postnatal')),
+  pregnancy_id INTEGER NOT NULL REFERENCES pregnancies(id),
+  taken_at TEXT NOT NULL,
+  resp_rate INTEGER NOT NULL CHECK (resp_rate BETWEEN 1 AND 80),
+  spo2 INTEGER NOT NULL CHECK (spo2 BETWEEN 50 AND 100),
+  temp_tenths INTEGER NOT NULL CHECK (temp_tenths BETWEEN 300 AND 450),
+  pulse INTEGER NOT NULL CHECK (pulse BETWEEN 20 AND 300),
+  systolic INTEGER NOT NULL CHECK (systolic BETWEEN 40 AND 300),
+  diastolic INTEGER NOT NULL CHECK (diastolic BETWEEN 20 AND 200 AND diastolic < systolic),
+  concern INTEGER NOT NULL DEFAULT 0 CHECK (concern IN (0,1)),
+  score INTEGER NOT NULL CHECK (score BETWEEN 0 AND 12),
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_mews_readings_patient ON mews_readings(clinic_id, patient_id, taken_at);
+
+-- 0.142: the death register. One standing record of a death per person, laid out as the WHO international form of medical certificate of cause of
+-- death (the fields of WHO's DORIS exchange format): Part 1, the chain of conditions from the immediate cause (line a) down to the underlying cause,
+-- each with the time from onset to death; Part 2, other conditions that contributed; the manner of death; external causes; surgery; autopsy;
+-- pregnancy for women of reproductive age; and details for a baby who died before age one.
+CREATE TABLE IF NOT EXISTS deaths (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  died_at TEXT NOT NULL,
+  place TEXT NOT NULL CHECK (place IN ('here','other_facility','home','other')),
+  cause_a TEXT NOT NULL CHECK (cause_a != ''),
+  interval_a TEXT NOT NULL DEFAULT '',
+  cause_b TEXT NOT NULL DEFAULT '',
+  interval_b TEXT NOT NULL DEFAULT '',
+  cause_c TEXT NOT NULL DEFAULT '',
+  interval_c TEXT NOT NULL DEFAULT '',
+  cause_d TEXT NOT NULL DEFAULT '',
+  interval_d TEXT NOT NULL DEFAULT '',
+  other_conditions TEXT NOT NULL DEFAULT '',
+  manner TEXT NOT NULL CHECK (manner IN ('disease','accident','self_harm','assault','legal_intervention','war','undetermined','pending','unknown')),
+  external_on TEXT,
+  external_how TEXT NOT NULL DEFAULT '',
+  external_place TEXT NOT NULL DEFAULT '' CHECK (external_place IN ('','home','residential','school','sports','street','trade','industrial','farm','other','unknown')),
+  surgery TEXT NOT NULL CHECK (surgery IN ('no','yes','unknown')),
+  surgery_on TEXT,
+  surgery_reason TEXT NOT NULL DEFAULT '',
+  autopsy TEXT NOT NULL CHECK (autopsy IN ('no','yes','unknown')),
+  autopsy_used TEXT NOT NULL DEFAULT '' CHECK (autopsy_used IN ('','no','yes','unknown')),
+  was_pregnant TEXT NOT NULL DEFAULT '' CHECK (was_pregnant IN ('','no','yes','unknown')),
+  pregnancy_timing TEXT NOT NULL DEFAULT '' CHECK (pregnancy_timing IN ('','at_death','within_42_days','43_days_to_1_year','over_1_year','unknown')),
+  pregnancy_contributed TEXT NOT NULL DEFAULT '' CHECK (pregnancy_contributed IN ('','no','yes','unknown')),
+  multiple_birth TEXT NOT NULL DEFAULT '' CHECK (multiple_birth IN ('','no','yes','unknown')),
+  birth_weight_g INTEGER CHECK (birth_weight_g IS NULL OR birth_weight_g BETWEEN 200 AND 7000),
+  birth_weeks INTEGER CHECK (birth_weeks IS NULL OR birth_weeks BETWEEN 20 AND 45),
+  mother_age INTEGER CHECK (mother_age IS NULL OR mother_age BETWEEN 10 AND 70),
+  age_days INTEGER CHECK (age_days IS NULL OR age_days >= 0),
+  certified_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL)),
+  CHECK ((was_pregnant = 'yes') = (pregnancy_timing != '')),
+  CHECK (pregnancy_contributed = '' OR was_pregnant = 'yes'),
+  CHECK (surgery = 'yes' OR (surgery_on IS NULL AND surgery_reason = '')),
+  CHECK (autopsy = 'yes' OR autopsy_used = ''),
+  CHECK (manner IN ('accident','self_harm','assault','legal_intervention','war') OR (external_on IS NULL AND external_how = '' AND external_place = ''))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_deaths_standing ON deaths(clinic_id, patient_id) WHERE void_reason = '';
+CREATE INDEX IF NOT EXISTS idx_deaths_died ON deaths(clinic_id, died_at);
+
+-- 0.143: the WHO Labour Care Guide. A labour record starts in the active first stage (from 5 cm) of a pregnancy going on here; observations are
+-- recorded against it, each row holding whichever readings were taken at that time. The birth itself is still recorded as a delivery (0.116).
+CREATE TABLE IF NOT EXISTS labour_records (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  pregnancy_id INTEGER NOT NULL REFERENCES pregnancies(id),
+  active_from TEXT NOT NULL,
+  membranes_at TEXT,
+  risk_factors TEXT NOT NULL DEFAULT '',
+  second_stage_from TEXT,
+  stopped_at TEXT,
+  stop_reason TEXT NOT NULL DEFAULT '' CHECK (stop_reason IN ('','transferred','not_in_labour','wrong_person','other')),
+  started_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((stopped_at IS NULL) = (stop_reason = ''))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_labour_records_open ON labour_records(clinic_id, pregnancy_id) WHERE stop_reason = '';
+CREATE INDEX IF NOT EXISTS idx_labour_records_patient ON labour_records(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS labour_observations (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  labour_id INTEGER NOT NULL REFERENCES labour_records(id),
+  taken_at TEXT NOT NULL,
+  companion TEXT NOT NULL DEFAULT '' CHECK (companion IN ('','Y','N','D')),
+  pain_relief TEXT NOT NULL DEFAULT '' CHECK (pain_relief IN ('','Y','N','D')),
+  oral_fluid TEXT NOT NULL DEFAULT '' CHECK (oral_fluid IN ('','Y','N','D')),
+  posture TEXT NOT NULL DEFAULT '' CHECK (posture IN ('','SP','MO')),
+  fhr INTEGER CHECK (fhr IS NULL OR fhr BETWEEN 50 AND 240),
+  deceleration TEXT NOT NULL DEFAULT '' CHECK (deceleration IN ('','N','E','L','V')),
+  fluid TEXT NOT NULL DEFAULT '' CHECK (fluid IN ('','I','C','M+','M++','M+++','B')),
+  position TEXT NOT NULL DEFAULT '' CHECK (position IN ('','A','P','T')),
+  caput INTEGER CHECK (caput IS NULL OR caput BETWEEN 0 AND 3),
+  moulding INTEGER CHECK (moulding IS NULL OR moulding BETWEEN 0 AND 3),
+  pulse INTEGER CHECK (pulse IS NULL OR pulse BETWEEN 20 AND 300),
+  systolic INTEGER CHECK (systolic IS NULL OR systolic BETWEEN 40 AND 300),
+  diastolic INTEGER CHECK (diastolic IS NULL OR (diastolic BETWEEN 20 AND 200 AND systolic IS NOT NULL AND diastolic < systolic)),
+  temp_tenths INTEGER CHECK (temp_tenths IS NULL OR temp_tenths BETWEEN 300 AND 450),
+  urine_protein TEXT NOT NULL DEFAULT '' CHECK (urine_protein IN ('','0','T','+','++','+++')),
+  urine_acetone TEXT NOT NULL DEFAULT '' CHECK (urine_acetone IN ('','0','T','+','++','+++')),
+  contractions INTEGER CHECK (contractions IS NULL OR contractions BETWEEN 0 AND 10),
+  contraction_secs INTEGER CHECK (contraction_secs IS NULL OR contraction_secs BETWEEN 0 AND 300),
+  cervix_cm INTEGER CHECK (cervix_cm IS NULL OR cervix_cm BETWEEN 0 AND 10),
+  descent INTEGER CHECK (descent IS NULL OR descent BETWEEN 0 AND 5),
+  oxytocin TEXT NOT NULL DEFAULT '',
+  medicine TEXT NOT NULL DEFAULT '',
+  iv_fluids TEXT NOT NULL DEFAULT '',
+  assessment TEXT NOT NULL DEFAULT '',
+  plan TEXT NOT NULL DEFAULT '',
+  recorded_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_labour_observations_labour ON labour_observations(clinic_id, labour_id, taken_at);
+
+-- 0.144: maternal and perinatal death review. A review of a death in the register (0.142): when the review meeting sat, a short summary, the cause
+-- group of a death in pregnancy (WHO ICD-MM groups 1 to 9), the three delays (seeking care, reaching care, receiving care), whether the death was
+-- avoidable and the factors that contributed; and the actions agreed, each with who owns it, when it is due and whether it is done.
+CREATE TABLE IF NOT EXISTS death_reviews (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  death_id INTEGER NOT NULL REFERENCES deaths(id),
+  reviewed_on TEXT NOT NULL,
+  summary TEXT NOT NULL CHECK (summary != ''),
+  icd_mm_group INTEGER CHECK (icd_mm_group IS NULL OR icd_mm_group BETWEEN 1 AND 9),
+  delay_seeking TEXT NOT NULL CHECK (delay_seeking IN ('no','yes','unknown')),
+  delay_reaching TEXT NOT NULL CHECK (delay_reaching IN ('no','yes','unknown')),
+  delay_receiving TEXT NOT NULL CHECK (delay_receiving IN ('no','yes','unknown')),
+  avoidable TEXT NOT NULL CHECK (avoidable IN ('no','yes','unknown')),
+  factors TEXT NOT NULL DEFAULT '',
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_death_reviews_standing ON death_reviews(clinic_id, death_id) WHERE void_reason = '';
+
+CREATE TABLE IF NOT EXISTS death_review_actions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  review_id INTEGER NOT NULL REFERENCES death_reviews(id),
+  action TEXT NOT NULL CHECK (action != ''),
+  owner TEXT NOT NULL CHECK (owner != ''),
+  due_on TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done','dropped')),
+  closed_on TEXT,
+  closed_by INTEGER REFERENCES users(id),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((status = 'open') = (closed_on IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_death_review_actions_review ON death_review_actions(clinic_id, review_id);

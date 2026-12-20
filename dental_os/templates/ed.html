@@ -7,14 +7,21 @@
   <a href="{{ url_for('emergency.report') }}">{{ _("Waiting time report") }}</a>{% if user.role == 'manager' %} · <a href="{{ url_for('emergency.targets') }}">{{ _("Waiting targets") }}</a>{% endif %}</p>
 {% set back = url_for('emergency.board') %}
 {% if b.total == 0 %}<p class="muted">{{ _("Nobody is in the emergency department.") }}</p>{% endif %}
-{% if b.total %}<p>{{ _("%(n)s waiting, %(m)s seen, %(o)s over target.", n=b.waiting_count, m=b.seen_count, o=b.over_count) }}{% if b.over_4h_count %} {{ _("%(n)s here for more than four hours.", n=b.over_4h_count) }}{% endif %}</p>{% endif %}
+{% if b.total %}<p>{{ _("%(n)s waiting, %(m)s seen, %(o)s over target.", n=b.waiting_count, m=b.seen_count, o=b.over_count) }}{% if b.over_4h_count %} {{ _("%(n)s here for more than four hours.", n=b.over_4h_count) }}{% endif %}
+  {% if b.no_readings_count %}<span class="pill warn">{{ _("No readings yet") }}: {{ b.no_readings_count }}</span>{% endif %}
+  {% if b.check_count %}<span class="pill bad">{{ _("High score, check the triage level") }}: {{ b.check_count }}</span>{% endif %}</p>
+<p class="muted small">{{ _("The early warning score is NEWS2 from the latest readings on the nursing page, for adults only. A high score (7 or more) with triage level 3, 4 or 5 is marked as a prompt to look at the level again.") }}</p>{% endif %}
 {% for key, title, rows in (('waiting', _('Waiting to be seen'), b.waiting), ('seen', _('Seen by a clinician'), b.seen)) %}
 {% if rows %}<section class="card"><h2>{{ title }} ({{ rows|length }})</h2>
-  <div class="tbl-wrap"><table><tr><th>{{ _("Triage") }}</th><th>{{ _("Patient") }}</th><th>{{ _("Waiting") }}</th><th>{{ _("Details") }}</th><th>{{ _("Actions") }}</th></tr>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Triage") }}</th><th>{{ _("Patient") }}</th><th>{{ _("Waiting") }}</th><th>{{ _("Early warning score") }}</th><th>{{ _("Details") }}</th><th>{{ _("Actions") }}</th></tr>
   {% for v in rows %}<tr><td><span class="pill {{ 'bad' if v.triage_level <= 2 else ('warn' if v.triage_level == 3 else '') }}">{{ v.triage_level }}: {{ _(triage[v.triage_level]) }}</span></td>
     <td><a href="{{ url_for('emergency.patient', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a></td>
     <td class="nw">{{ _("%(n)s min", n=v.waiting_min) }}{% if v.over_target %} <span class="badge">{{ _("Over target") }}</span>{% endif %}{% if v.over_4h %} <span class="badge">{{ _("Over four hours") }}</span>{% endif %}
       {% if not v.seen_at %}<br><span class="muted small">{{ _("Target %(n)s min", n=v.target_min) }}</span>{% else %}<br><span class="muted small">{{ _("Seen after %(n)s min", n=v.seen_min) }}</span>{% endif %}</td>
+    <td class="nw">{% if v.news %}<span class="pill {{ 'bad' if v.news.news_level == 'high' else ('warn' if v.news.news_level in ('medium', 'low_medium') else '') }}">{{ v.news.news_score }}: {{ _(news_levels[v.news.news_level]) }}</span><br><span class="muted small">{{ v.news.taken_at[11:16] }}</span>
+        {% if v.news_check %}<br><span class="badge">{{ _("Check the triage level") }}</span>{% endif %}
+      {% elif v.no_readings %}<span class="pill warn">{{ _("No readings yet") }}</span>{% else %}<span class="muted">-</span>{% endif %}
+      {% if v.adult %}<br><a class="small" href="{{ url_for('nursing.patient', pid=v.patient_id) }}">{{ _("Record readings") }}</a>{% endif %}</td>
     <td class="small">{{ _(mode_words[v.arrival_mode]) }}{% if v.reason %}<br>{{ v.reason }}{% endif %}{% if v.bed %}<br>{{ v.ward }}: {{ v.bed }}{% endif %}
       {% if v.seen_by %}<br>{{ _("Seen by") }}: {{ v.seen_by }}{% endif %}{% if v.decision %}<br>{{ _("Decision") }}: {{ _(decisions[v.decision]) }}{% endif %}
       {% if v.senior_review_at %}<br>{{ _("Senior review") }}: {{ v.senior_review_at }}{% endif %}{% if v.bed_requested_at %}<br>{{ _("Bed requested") }}: {{ v.bed_requested_at }}{% endif %}</td>

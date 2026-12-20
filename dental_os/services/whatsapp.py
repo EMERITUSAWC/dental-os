@@ -254,6 +254,9 @@ def plan(db, clinic, secret_key, patient, kind, purpose, ctx, text):
     """Decide how a message would go. Returns ('template', mapping, values) or ('text', None, None). Raises WhatsAppError if it cannot go by the API."""
     if not credentials(db, clinic["id"], secret_key):
         raise WhatsAppError("The WhatsApp API is not switched on.")
+    from .deaths import DIED_MESSAGE, died
+    if died(db, clinic["id"], patient["id"]):
+        raise WhatsAppError(DIED_MESSAGE)
     if patient["status"] != "active":
         raise WhatsAppError("This patient is archived.")
     if not (patient["reminders_ok"] if purpose == "care" else patient["offers_ok"]):

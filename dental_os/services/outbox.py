@@ -70,6 +70,9 @@ def save_rule(db, clinic, user_id, days_before, skip_confirmed, active):
 
 # ----------------------------------------------------------------------------- filling the list
 def _enqueue(db, clinic_id, patient_id, kind, purpose, due_on, key, appointment_id=None, recall_id=None, plan_id=None, campaign_id=None):
+    from .deaths import died
+    if died(db, clinic_id, patient_id):                  # 0.145: never queue a message to a person who has died
+        return False
     cur = db.execute(
         """INSERT OR IGNORE INTO outbox(clinic_id, patient_id, kind, purpose, appointment_id, recall_id, plan_id, campaign_id, dedupe_key, due_on)
            VALUES (?,?,?,?,?,?,?,?,?,?)""",
@@ -165,7 +168,10 @@ def refresh(db, clinic, today=None):
             """SELECT o.*, p.reminders_ok, p.offers_ok, p.status AS pstatus FROM outbox o JOIN patients p ON p.id = o.patient_id
                WHERE o.clinic_id = ? AND o.status = 'queued'""", (cid,)).fetchall():
         why = None
-        if o["pstatus"] != "active":
+        from .deaths import died
+        if died(db, cid, o["patient_id"]):
+            why = "The person has died"
+        elif o["pstatus"] != "active":
             why = "Patient archived"
         elif not (o["reminders_ok"] if o["purpose"] == "care" else o["offers_ok"]):
             why = "The patient no longer agrees to these messages"
@@ -269,6 +275,9 @@ def send(db, clinic, user_id, outbox_id):
     if o["status"] != "queued":
         raise MessageError("That message has already been dealt with.")
     p, text = text_for(db, clinic, o)
+    from .deaths import DIED_MESSAGE, died
+    if died(db, cid, p["id"]):
+        raise MessageError(DIED_MESSAGE)
     if p["status"] != "active":
         raise MessageError("This patient is archived.")
     if not (p["reminders_ok"] if o["purpose"] == "care" else p["offers_ok"]):

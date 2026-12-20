@@ -218,6 +218,12 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.121: immunisation reminders on the send list for records that agree to messages, never naming a vaccine.
 - 0.122: the mother and child summary, one page of antenatal, birth, postnatal, newborn and immunisation figures for any dates.
 - 0.123: family planning visits (method, supply, return date, stops with a reason), a list of who is late and the method mix.
+- 0.124: vaccine doses and family planning supplies taken from stock by batch, put back when not given, and traced on the batch page.
+- 0.125: child welfare visits (weight, length, arm measurement, vitamin A, deworming) with the WHO severe acute malnutrition marks.
+- 0.126: the TB treatment register: cases, bacteriological tests, WHO outcomes, the open-case register and the cohort report.
+- 0.127: the TB treatment card: doses by day and how they were taken, today's doses for many people at once, and a mark after 2 months with no dose.
+- 0.128: TB contact tracing: household contacts, screening, preventive treatment, and children under 5 marked when it is due.
+- 0.129: the malaria test-and-treat register: test, result, severity, treatment and referral, WHO-based checks, and a monthly report.
 - 0.130: emergency department depth, step two: a clinic's own waiting targets by triage level, the time of a senior review and of a
   bed request, a coded reason for a stay of more than four hours, and the board and report show them.
 - 0.131: dated tariff prices: a hospital tariff group can have a price that starts on a day, and a visit or an operation is charged
@@ -232,6 +238,15 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
   rules point to exactly one tariff group, and every bed stay whose ward has a rate. The rest is listed with the reason. Check first, then charge.
 - 0.136: the tariff list download for a day: the CSV on the tariff page now carries the price in force on a chosen day (today if none), with a
   payer's dated price when a payer is chosen, so a list taken out and brought back in no longer undoes a price change.
+- 0.137: the emergency board shows each adult's latest NEWS2 score, marks people with no readings, and prompts a triage check for a high score at level 3 to 5.
+- 0.138: emergency stays over four hours are marked on the board. At the merge the reason and its count were folded into 0.130.
+- 0.139: malaria prevention in pregnancy (IPTp-SP): doses from 13 weeks at least a month apart, none on co-trimoxazole, a due mark, and summary figures.
+- 0.140: malaria supplies from stock: RDT kits, antimalarials and SP taken on recording, put back when struck out, listed on the batch page.
+- 0.141: maternity early warning score: six readings scored on England's national MEWS bands (pregnancy and after birth), with the contact and repeat prompts, and a list of women whose score asks for action.
+- 0.142: death register: the WHO medical certificate of cause of death (Part 1 and 2, manner, external cause, surgery, autopsy, pregnancy, infant details), a printable certificate, and a register with maternal and newborn deaths marked for review.
+- 0.143: WHO Labour Care Guide: a labour record from 5 cm, observations with the Guide's alert criteria, dilatation and second-stage time limits, when the next fetal heart rate is due, and a list of women in labour.
+- 0.144: maternal and perinatal death review: the review of a death (ICD-MM cause group, the three delays, avoidable or not), actions with owners and due dates, and a list of deaths waiting for review.
+- 0.145: after a death: no message to a person who has died on any channel, one step to cancel visits still to come, switch off recalls and skip waiting messages, and the death shown on the patient's page.
 - 0.150: a start day on each row of a tariff list: an imported file may have an optional starts on column; a row's own day beats the day given
   for the file, a blank cell uses the file's day, and a group that is new takes its price at once. (Numbered 0.150 because another build had
   already used 0.136 to 0.144 on its own branch.)

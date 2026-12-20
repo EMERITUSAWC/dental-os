@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Women in labour") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Women in labour") }}</h1>
+<p class="muted small">{{ _("Every open labour record, those with an alert first: alerts in the latest observations, no progress within the Guide's time limit, a long second stage, or a fetal heart rate that is due.") }}
+  <a href="{{ url_for('maternity.board') }}">{{ _("Antenatal care") }}</a></p>
+{% if rows %}<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Labour") }}</th><th>{{ _("Cervix (cm)") }}</th><th>{{ _("Alerts") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('maternity.labour_patient', pid=r.patient_id) }}">{{ r.name }}</a></td>
+    <td class="nw small">{{ _("Active first stage from %(t)s.", t=r.active_from) }}{% if r.second.from %}<br>{{ _("Second stage from %(t)s.", t=r.second.from) }}{% endif %}</td>
+    <td>{{ r.progress.cervix if r.progress.cervix is not none else '-' }}</td>
+    <td>{% for a in r.latest_alerts %}<span class="pill bad">{{ _(alert_words[a]) }}</span> {% endfor %}
+      {% if r.progress.alert %}<span class="pill bad">{{ _("No progress within the Guide's time limit") }}</span>{% endif %}
+      {% if r.second.alert %}<span class="pill bad">{{ _("Second stage past the Guide's time limit") }}</span>{% endif %}
+      {% if r.due.fhr_overdue %}<span class="pill warn">{{ _("Fetal heart rate due since %(t)s", t=r.due.fhr_due) }}</span>{% endif %}
+      {% if not r.attention %}-{% endif %}</td></tr>{% endfor %}
+</table></div></section>
+{% else %}<p class="muted">{{ _("No woman is in labour.") }}</p>{% endif %}
+{% endblock %}

@@ -52,11 +52,20 @@ def record(db, clinic, user, pid, client_type, method, seen_on=None, quantity=No
                         recorded_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                      (cid, pid, day.isoformat(), client_type, method, 1 if stopped else 0, stop_reason or "", quantity,
                       back.isoformat() if back else None, text, user["id"])).lastrowid
+    link = db.execute("SELECT stock_item_id FROM fp_method_items WHERE clinic_id = ? AND method = ?", (cid, method)).fetchone()
+    if link and quantity and not stopped:                     # 0.124: the supply is taken from stock
+        from . import stock
+        try:
+            taken = stock.take(db, clinic, user["id"], link["stock_item_id"], quantity, note="Family planning")
+        except stock.StockError as exc:
+            raise MaternityError(str(exc))
+        for move_id, _batch, _n in taken:
+            db.execute("INSERT INTO fp_visit_moves(clinic_id, visit_id, move_id) VALUES (?,?,?)", (cid, vid, move_id))
     audit.log(db, cid, user["id"], "fp.stop" if stopped else "fp.visit", "fp_visit", vid, method)
     return vid
 
 
-def strike(db, clinic, user, visit_id, reason, now=None):
+def strike(db, clinic, user, visit_id, reason, now=None, put_back=False):
     cid, today = clinic["id"], _today(clinic, now)
     row = db.execute("SELECT * FROM fp_visits WHERE id = ? AND clinic_id = ?", (visit_id, cid)).fetchone() if _is_id(visit_id) else None
     if not row:
@@ -71,7 +80,21 @@ def strike(db, clinic, user, visit_id, reason, now=None):
                    (reason, today.isoformat(), user["id"], visit_id, cid)).rowcount
     if n != 1:
         raise MaternityError("That visit has just changed. Look at it again.")
-    audit.log(db, cid, user["id"], "fp.strike", "fp_visit", visit_id, reason)
+    if not isinstance(put_back, bool):
+        raise MaternityError("Say whether the supply goes back into stock.")
+    if put_back:
+        moves = db.execute("""SELECT m.* FROM fp_visit_moves v JOIN stock_moves m ON m.id = v.move_id AND m.clinic_id = v.clinic_id
+                              WHERE v.clinic_id = ? AND v.visit_id = ? ORDER BY m.id""", (cid, visit_id)).fetchall()
+        if not moves:
+            raise MaternityError("This supply was not taken from stock, so nothing goes back.")
+        from . import stock
+        for m in moves:
+            try:
+                stock.move(db, clinic, user["id"], m["item_id"], "adjust", -m["qty"], note="Family planning visit struck out, not given",
+                           from_move_id=m["from_move_id"])
+            except stock.StockError as exc:
+                raise MaternityError(str(exc))
+    audit.log(db, cid, user["id"], "fp.strike", "fp_visit", visit_id, reason + (":back" if put_back else ""))
 
 
 # ----------------------------------------------------------------------------------------------------------------------------- what to show
@@ -119,3 +142,31 @@ def method_mix(db, cid, start, end):
                            AND seen_on BETWEEN ? AND ? GROUP BY method""", (cid, a, b)).fetchall():
         out[r["method"]]["clients"] = r["n"]
     return {k: v for k, v in out.items() if v["new"] or v["clients"] or v["stops"]}
+
+
+def method_items(db, cid):
+    """Each method's linked stock item, by method."""
+    return {r["method"]: dict(r) for r in db.execute("""SELECT f.method, f.stock_item_id, s.name FROM fp_method_items f
+                                                        JOIN stock_items s ON s.id = f.stock_item_id AND s.clinic_id = f.clinic_id
+                                                        WHERE f.clinic_id = ?""", (cid,)).fetchall()}
+
+
+def link_stock(db, clinic, user, method, item_id):
+    """A manager links a method to the stock item it is given from, or unlinks it (item_id None)."""
+    from . import stock
+    cid = clinic["id"]
+    if user["role"] != "manager":
+        raise MaternityError("Only a manager can link a method to stock.")
+    if method not in METHODS:
+        raise MaternityError("Pick the method, from the list.")
+    if item_id is None:
+        db.execute("DELETE FROM fp_method_items WHERE clinic_id = ? AND method = ?", (cid, method))
+    else:
+        item = stock.get_item(db, cid, item_id) if _is_id(item_id) else None
+        if not item or not item["active"]:
+            raise MaternityError("Pick a stock item that is in use.")
+        if db.execute("SELECT 1 FROM fp_method_items WHERE clinic_id = ? AND method = ?", (cid, method)).fetchone():
+            db.execute("UPDATE fp_method_items SET stock_item_id = ? WHERE clinic_id = ? AND method = ?", (item_id, cid, method))
+        else:
+            db.execute("INSERT INTO fp_method_items(clinic_id, method, stock_item_id) VALUES (?,?,?)", (cid, method, item_id))
+    audit.log(db, cid, user["id"], "fp.stock_link", "clinic", cid, method + (":linked" if item_id else ":unlinked"))

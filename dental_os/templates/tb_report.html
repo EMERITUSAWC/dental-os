@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ _("TB cohort report") }}{% endblock %}
+{% block body %}
+<h1>{{ _("TB cohort report") }}</h1>
+<p class="muted small">{{ _("The cases registered in the dates (a cohort), with the outcome of each. Treatment success is cured plus treatment completed, as a share of every case in the cohort. Struck-out cases are left out.") }}</p>
+<form method="get" class="row"><label for="tb-a">{{ _("From") }}</label><input id="tb-a" type="date" name="start" value="{{ start }}">
+  <label for="tb-b">{{ _("To") }}</label><input id="tb-b" type="date" name="end" value="{{ end }}"> <button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<section class="card"><h2>{{ _("Outcomes") }}</h2><div class="tbl-wrap"><table>
+  <tr><th>{{ _("Cases registered") }}</th><td>{{ r.cases }}</td></tr>
+  {% for k, label in outcomes.items() %}<tr><th>{{ _(label) }}</th><td>{{ r.outcomes[k] }}</td></tr>{% endfor %}
+  <tr><th>{{ _("No outcome yet") }}</th><td>{{ r.no_outcome }}</td></tr>
+  <tr><th>{{ _("Treatment success") }}</th><td>{{ r.success }}{% if r.success_pct is not none %} ({{ r.success_pct }}%){% endif %}</td></tr>
+</table></div></section>
+<section class="card"><h2>{{ _("Who was registered") }}</h2><div class="tbl-wrap"><table>
+  {% for k, label in history.items() %}<tr><th>{{ _(label) }}</th><td>{{ r.by_history[k] }}</td></tr>{% endfor %}
+  <tr><th>{{ _("Pulmonary, confirmed by a test") }}</th><td>{{ r.pulmonary_confirmed }}</td></tr>
+  <tr><th>{{ _("Pulmonary, not confirmed by a test") }}</th><td>{{ r.pulmonary_unconfirmed }}</td></tr>
+  <tr><th>{{ _("Extrapulmonary") }}</th><td>{{ r.extrapulmonary }}</td></tr>
+  <tr><th>{{ _("Living with HIV") }}</th><td>{{ r.hiv_positive }}</td></tr>
+  <tr><th>{{ _("HIV status not known") }}</th><td>{{ r.hiv_unknown }}</td></tr>
+</table></div></section>{% endif %}
+{% endblock %}

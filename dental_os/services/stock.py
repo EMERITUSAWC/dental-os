@@ -307,6 +307,31 @@ def received_by(db, cid, batch_id):
            WHERE b.clinic_id = ? AND b.batch_move_id = ? ORDER BY d.dispensed_at, d.id""", (cid, batch_id)).fetchall()
 
 
+def supplied_from(db, cid, batch_id):
+    """0.124: who was given a vaccine dose or a family planning supply from one batch, with the day, how many and whether it was struck out."""
+    rows = [dict(r, kind="immunisation") for r in db.execute(
+        """SELECT -m.qty AS qty, i.patient_id, i.given_on AS day, i.void_reason, p.first_name, p.last_name, v.vaccine AS what
+           FROM immunisations i JOIN stock_moves m ON m.id = i.stock_move_id AND m.clinic_id = i.clinic_id
+           JOIN patients p ON p.id = i.patient_id AND p.clinic_id = i.clinic_id JOIN vaccine_doses v ON v.id = i.dose_id AND v.clinic_id = i.clinic_id
+           WHERE i.clinic_id = ? AND m.from_move_id = ?""", (cid, batch_id)).fetchall()]
+    rows += [dict(r, kind="family_planning") for r in db.execute(
+        """SELECT -m.qty AS qty, f.patient_id, f.seen_on AS day, f.void_reason, p.first_name, p.last_name, f.method AS what
+           FROM fp_visit_moves x JOIN stock_moves m ON m.id = x.move_id AND m.clinic_id = x.clinic_id
+           JOIN fp_visits f ON f.id = x.visit_id AND f.clinic_id = x.clinic_id JOIN patients p ON p.id = f.patient_id AND p.clinic_id = f.clinic_id
+           WHERE x.clinic_id = ? AND m.from_move_id = ?""", (cid, batch_id)).fetchall()]
+    rows += [dict(r, kind="malaria") for r in db.execute(          # 0.140
+        """SELECT -m.qty AS qty, c.patient_id, c.seen_on AS day, c.void_reason, p.first_name, p.last_name, x.kind AS what
+           FROM malaria_case_moves x JOIN stock_moves m ON m.id = x.move_id AND m.clinic_id = x.clinic_id
+           JOIN malaria_cases c ON c.id = x.case_id AND c.clinic_id = x.clinic_id JOIN patients p ON p.id = c.patient_id AND p.clinic_id = c.clinic_id
+           WHERE x.clinic_id = ? AND m.from_move_id = ?""", (cid, batch_id)).fetchall()]
+    rows += [dict(r, kind="iptp") for r in db.execute(
+        """SELECT -m.qty AS qty, d.patient_id, d.given_on AS day, d.void_reason, p.first_name, p.last_name, 'sp' AS what
+           FROM iptp_dose_moves x JOIN stock_moves m ON m.id = x.move_id AND m.clinic_id = x.clinic_id
+           JOIN iptp_doses d ON d.id = x.dose_id AND d.clinic_id = x.clinic_id JOIN patients p ON p.id = d.patient_id AND p.clinic_id = d.clinic_id
+           WHERE x.clinic_id = ? AND m.from_move_id = ?""", (cid, batch_id)).fetchall()]
+    return sorted(rows, key=lambda r: (r["day"], r["patient_id"]))
+
+
 def items(db, clinic, q=None, include_off=False, category=None):
     cid, today = clinic["id"], _today(clinic).isoformat()
     soon = (parse_date(today) + timedelta(days=60)).isoformat()

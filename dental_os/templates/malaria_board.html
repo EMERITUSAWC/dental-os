@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Malaria") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Malaria test and treat") }}</h1>
+<p class="muted small">{{ _("Suspected malaria cases of the last 7 days, newest first. Record a case from the person's Malaria tab.") }}
+  <a href="{{ url_for('malaria.report') }}">{{ _("Malaria report") }}</a> <a href="{{ url_for('malaria.stock_page') }}">{{ _("Malaria supplies from stock") }}</a></p>
+{% if d.rows %}<section class="card"><div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Date") }}</th><th>{{ _("Test") }}</th><th>{{ _("Result") }}</th><th>{{ _("Treatment") }}</th><th>{{ _("Check") }}</th></tr>
+  {% for r in d.rows %}<tr><td><a href="{{ url_for('malaria.patient', pid=r.patient_id) }}">{{ r.name }}</a></td><td class="nw">{{ r.seen_on }}</td>
+    <td>{{ _(tests[r.test]) }}</td><td>{{ _(results[r.result]) }}{% if r.severity %}, {{ _(severity[r.severity]) }}{% endif %}</td>
+    <td>{{ _(treatments[r.treatment]) }}{% if r.referred %}; {{ _("referred") }}{% endif %}</td>
+    <td>{% for m in r.marks %}<span class="pill warn">{{ _(marks[m]) }}</span> {% else %}-{% endfor %}</td></tr>{% endfor %}
+</table></div></section>
+{% else %}<p class="muted">{{ _("No malaria cases in the last 7 days.") }}</p>{% endif %}
+{% endblock %}

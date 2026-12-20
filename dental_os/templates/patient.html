@@ -4,7 +4,7 @@
 {% block title %}{{ p.first_name }} {{ p.last_name }}{% endblock %}
 {% block body %}
 <div class="row spread">
-  <h1>{{ p.first_name }} {{ p.last_name }} {% if p.status == 'archived' %}<span class="pill">{{ _("Archived") }}</span>{% endif %}{% if p.merged_into %} <a class="pill warn" href="{{ url_for('views.patient_view', pid=p.merged_into) }}">{{ _("Merged into another record") }}</a>{% endif %}</h1>
+  <h1>{{ p.first_name }} {{ p.last_name }} {% if p.status == 'archived' %}<span class="pill">{{ _("Archived") }}</span>{% endif %}{% if died %} <a class="pill bad" href="{{ url_for('deaths.patient', pid=p.id) }}">{{ _("Died %(t)s", t=died.died_at[:10]) }}</a>{% endif %}{% if p.merged_into %} <a class="pill warn" href="{{ url_for('views.patient_view', pid=p.merged_into) }}">{{ _("Merged into another record") }}</a>{% endif %}</h1>
   <div class="row">
     {% if p.status == 'active' %}<a class="btn primary" href="{{ url_for('views.appointment_new', patient_id=p.id) }}">{{ _("Book appointment") }}</a>{% endif %}
     <a class="btn" href="{{ url_for('clinical.account', pid=p.id) }}">{{ _("Account") }}{% if bal.balance != 0 %}: {{ bal.balance|money }}{% endif %}</a>

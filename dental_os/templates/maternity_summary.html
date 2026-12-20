@@ -32,6 +32,17 @@
   {% for d in r.doses %}<tr><td>{{ d.vaccine }}</td><td>{{ d.dose_label }}</td><td>{{ d.given }}</td></tr>{% endfor %}
   <tr><th colspan="2">{{ _("Total") }}</th><td>{{ r.doses_total }}</td></tr></table></div>
 {% else %}<p class="muted">{{ _("No doses were recorded in these dates.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Malaria prevention in pregnancy (IPTp-SP)") }}</h2><div class="tbl-wrap"><table>
+  <tr><th>{{ _("SP doses given") }}</th><td>{{ r.iptp.given }}</td></tr>
+  <tr><th colspan="2">{{ _("Women who delivered in the dates, by SP doses received in that pregnancy") }}</th></tr>
+  {% for k in ('0', '1', '2', '3+') %}<tr><td>{{ k }}</td><td>{{ r.iptp.by_doses[k] }}</td></tr>{% endfor %}
+</table></div></section>
+<section class="card"><h2>{{ _("Child welfare") }}</h2><div class="tbl-wrap"><table>
+  <tr><th>{{ _("Child welfare visits") }}</th><td>{{ r.cwc.visits }} ({{ _("%(n)s children", n=r.cwc.children) }})</td></tr>
+  <tr><th>{{ _("Visits marked for severe acute malnutrition") }}<div class="small muted">{{ _("Arm measurement below 115 mm, or oedema in both feet") }}</div></th><td>{{ r.cwc.marked }}</td></tr>
+  <tr><th>{{ _("Vitamin A given") }}</th><td>{{ r.cwc.vitamin_a }}</td></tr>
+  <tr><th>{{ _("Deworming given") }}</th><td>{{ r.cwc.deworming }}</td></tr>
+</table></div></section>
 <section class="card"><h2>{{ _("Family planning") }}</h2>
 {% if r.fp %}<div class="tbl-wrap"><table><tr><th>{{ _("Method") }}</th><th>{{ _("New clients") }}</th><th>{{ _("Clients seen") }}</th><th>{{ _("Stopped") }}</th></tr>
   {% for k, v in r.fp.items() %}<tr><td>{{ _(methods[k]) }}</td><td>{{ v.new }}</td><td>{{ v.clients }}</td><td>{{ v.stops }}</td></tr>{% endfor %}</table></div>

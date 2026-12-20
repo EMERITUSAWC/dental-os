@@ -21,7 +21,7 @@
     <label for="ig-dose">{{ _("Dose") }}</label>
     <select id="ig-dose" name="dose_id" required>{% for r in c.rows if r.state != 'given' %}<option value="{{ r.id }}">{{ r.vaccine }}, {{ r.dose_label }}</option>{% endfor %}</select>
     <label for="ig-on">{{ _("Date given (leave empty for today)") }}</label><input id="ig-on" type="date" name="given_on">
-    <label for="ig-batch">{{ _("Batch number") }}</label><input id="ig-batch" name="batch_no" maxlength="40">
+    <label for="ig-batch">{{ _("Batch number (for a dose taken from stock, leave empty to use the batch that expires first)") }}</label><input id="ig-batch" name="batch_no" maxlength="40">
     <label for="ig-site">{{ _("Where it was given") }}</label>
     <select id="ig-site" name="site"><option value="">{{ _("Not recorded") }}</option>{% for k, label in sites.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
     <p><button class="primary" type="submit">{{ _("Record the dose") }}</button></p></form></section>
@@ -33,6 +33,7 @@
     <td class="small">{% if r.void_reason %}{{ _("Struck out") }}: {{ _(strike_reasons[r.void_reason]) }}
       {% else %}<form method="post" action="{{ url_for('immunise.strike', iid=r.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
         <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for k, label in strike_reasons.items() %}<option value="{{ k }}">{{ _(label) }}</option>{% endfor %}</select>
+        {% if r.stock_move_id %}<label><input type="checkbox" name="put_back" value="1"> {{ _("Not given: put it back in stock") }}</label>{% endif %}
         <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}
 </table></div>
 {% else %}<p class="muted">{{ _("No doses have been recorded for this person.") }}</p>{% endif %}
