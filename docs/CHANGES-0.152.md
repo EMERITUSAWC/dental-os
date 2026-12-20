@@ -36,4 +36,4 @@ standards for communicating reports and alert notification (2016), as quoted by 
 - No text message, email or page to the referrer; no escalation to a second person when the 24 hours pass; no read receipts (the HSSIB found
   opening a report is not a reliable acknowledgement); no alert raised by the reporting screen itself; no link to the lab alerts list.
 
-Tests: `tests/test_v152.py` (9). 53 deliberate breaks of the new code: 52 caught after 2 tests were added for 6 that first got through. The one left (dropping the guard for an empty list of exams) changes nothing on SQLite, which accepts an empty `IN ()`; PostgreSQL refuses it, and the test of an empty list covers that there.
+Tests: `tests/test_v152.py` (9). Tests near the change (1,490) passed on SQLite. 53 deliberate breaks of the new code: 52 caught after 2 tests were added for 6 that first got through. The one left (dropping the guard for an empty list of exams) changes nothing on SQLite, which accepts an empty `IN ()`; PostgreSQL refuses it, and the test of an empty list covers that there.
