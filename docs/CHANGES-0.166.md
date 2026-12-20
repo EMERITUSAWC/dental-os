@@ -42,4 +42,6 @@ Pharmacy had no repeats. A person on a long-term medicine needed a new prescript
 
 ## Tests
 
-`tests.test_v166` (17 tests).
+`tests.test_v166` (17 tests). Run on SQLite with the nearby modules (`test_v09`, `test_v17`, `test_v83`, `test_v88`, `test_v106`, `test_v138`): 314 tests OK. The same modules on PostgreSQL 16: 314 tests OK.
+
+76 deliberate breaks of the new code were tried. The first round caught 66; tests were added for the rest (who made issue 1, the ended message, a held repeat that is not ready, the due day, the first question on the page, the hold button, each unique rule on issues, a held repeat ended by cancelling its prescription), and on the second round 75 of 76 are caught. The one left copies the item's controlled mark as 0, which changes nothing: a repeat cannot hold a controlled item, and an issue is refused if its medicine has become controlled.
