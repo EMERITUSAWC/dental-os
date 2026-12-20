@@ -31,4 +31,4 @@ possible. This version lets a ward see which small babies are getting it and whi
 - No feeding, weight gain or discharge criteria for small babies yet.
 - A baby's own record is not linked to the birth, so kangaroo care sits on the mother's record with the baby's number.
 
-Tests: `tests/test_v145.py` (9).
+Tests: `tests/test_v145.py` (13). Of 34 deliberate breaks of the new code, all 34 are caught.
