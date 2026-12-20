@@ -50,6 +50,8 @@ The same way a charge or a claim picks it, so the file never disagrees with what
   tests: 6 were real gaps (a cleared day box, the file type, the payer and the default day in the form, the form's action) and now have tests
   that catch them; 1 changes nothing (a group code cannot start with a character a spreadsheet reads as a formula, so making the code safe
   does nothing).
-- The whole suite on SQLite and PostgreSQL: see the pull request for the result.
+- The whole suite, run once on the final code (main at 0.135 plus this version). SQLite: 122 modules, 3,077 tests, all passed. PostgreSQL 16:
+  122 modules, 3,077 tests, all passed except `tests.test_v14`, which fails by design on a server built without ICU (28 tests, 1 failure).
+  Only this change note was edited after the run.
 - Not checked: the new box on the tariff page has not been looked at in a real browser. GitHub Actions has never started a job (billing lock),
   so CI has not run on this.
