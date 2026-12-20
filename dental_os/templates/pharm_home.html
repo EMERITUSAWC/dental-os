@@ -1,6 +1,11 @@
 {% extends "base.html" %}
 {% from "_pharm_tabs.html" import tabs with context %}
-{% block title %}{{ _("Pharmacy") }}{% endblock %}
+{% block title %}{{ _("Pharmacy") }}{% if low %}<section class="card"><h2>{{ _("Running low") }}</h2>
+  <table><thead><tr><th>{{ _("Stock item") }}</th><th>{{ _("On hand") }}</th><th>{{ _("Reorder level") }}</th><th>{{ _("Supplier") }}</th></tr></thead><tbody>
+  {% for r in low %}<tr><td>{{ r.item.name }}</td><td>{{ r.level }} {{ r.item.unit }}</td><td>{{ r.item.reorder_level }}</td><td>{{ r.item.supplier_name or "" }}</td></tr>{% endfor %}
+  </tbody></table>
+</section>{% endif %}
+{% endblock %}
 {% block body %}
 <h1>{{ _("Pharmacy") }}</h1>
 {{ tabs('home') }}
@@ -9,6 +14,8 @@
     <li>{{ _("Prescriptions waiting") }}: {{ att.waiting }}</li>
     <li>{{ _("Linked stock expiring in 30 days") }}: {{ att.expiring }}</li>
     <li>{{ _("Linked stock already expired") }}: <strong>{{ att.expired }}</strong></li>
+    <li>{{ _("Medicines at or below the reorder level") }}: {{ att.low }}</li>
+    <li>{{ _("Recalls open") }}: <strong>{{ att.recalls }}</strong></li>
   </ul>
 </section>
 <section class="card"><h2>{{ _("Waiting to dispense") }}</h2>
@@ -16,4 +23,9 @@
   {% for r in rows %}<tr><td>{{ r.first_name }} {{ r.last_name }}</td><td>{{ r.issued_on }}</td><td>{{ r.todo }}</td><td><a href="{{ url_for('pharm.rx', rid=r.prescription_id) }}">{{ _("Open") }}</a></td></tr>{% endfor %}
   </tbody></table>{% else %}<p class="muted">{{ _("Nothing is waiting.") }}</p>{% endif %}
 </section>
+{% if low %}<section class="card"><h2>{{ _("Running low") }}</h2>
+  <table><thead><tr><th>{{ _("Stock item") }}</th><th>{{ _("On hand") }}</th><th>{{ _("Reorder level") }}</th><th>{{ _("Supplier") }}</th></tr></thead><tbody>
+  {% for r in low %}<tr><td>{{ r.item.name }}</td><td>{{ r.level }} {{ r.item.unit }}</td><td>{{ r.item.reorder_level }}</td><td>{{ r.item.supplier_name or "" }}</td></tr>{% endfor %}
+  </tbody></table>
+</section>{% endif %}
 {% endblock %}

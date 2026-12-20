@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_pharm_tabs.html" import tabs with context %}
+{% block title %}{{ _("Receive stock") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Receive stock") }}</h1>
+{{ tabs('receive') }}
+<section class="card"><h2>{{ _("A delivery of a medicine") }}</h2>
+{% if items %}<form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label>{{ _("Stock item") }} <select name="item_id">{% for i in items %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</select></label>
+  <label>{{ _("How many came in") }} <input name="qty" type="number" min="1" required></label>
+  <label>{{ _("Lot number from the box") }} <input name="lot" maxlength="60" required></label>
+  <label>{{ _("Expires on") }} <input name="expires_on" type="date"></label>
+  <label>{{ _("Note") }} <input name="note" maxlength="200"></label>
+  <button type="submit">{{ _("Save") }}</button>
+</form>{% else %}<p class="muted">{{ _("Link a medicine to a stock item first.") }}</p>{% endif %}</section>
+{% for i in items %}<section class="card"><h2>{{ i.name }}</h2>
+  {% if lots[i.id] %}<table><thead><tr><th>{{ _("Lot") }}</th><th>{{ _("Left") }}</th><th>{{ _("Expires on") }}</th><th></th></tr></thead><tbody>
+  {% for l in lots[i.id] %}<tr><td>{{ l.lot or _("No lot written down") }}</td><td>{{ l.qty }}</td><td>{{ l.expires_on or "" }}</td><td>{% if l.recalled %}<strong>{{ _("Under recall") }}</strong>{% endif %}</td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">{{ _("Nothing on the shelf.") }}</p>{% endif %}
+</section>{% endfor %}
+{% endblock %}

@@ -193,6 +193,7 @@ REAGENT_LOCKED_MESSAGE = "Reagent, calibration and lot records are never changed
 IMPORT_LOCKED_MESSAGE = "An import record is never changed or deleted."
 SHARE_LOCKED_MESSAGE = "A result share is never changed or deleted. Withdraw it with a reason instead."
 QC_LOCKED_MESSAGE = "A quality control run cannot be changed or deleted. Run the control again."
+RECALL_LOCKED_MESSAGE = "Lot numbers, draws, recall lines and closed recalls are never changed or deleted."
 PHARM_LOCKED_MESSAGE = "A dispensing record cannot be changed or deleted. Record a return with a reason."
 PHARM_CORE = ("qty", "clinic_id", "prescription_id", "prescription_item_id", "stock_item_id", "dispensed_by", "dispensed_at", "witness_id", "move_id", "note", "override_reason")
 PHARM_RETURN = ("status", "returned_by", "returned_at", "return_reason", "restocked", "return_move_id")
@@ -249,6 +250,15 @@ def lock_logs(conn):
                      f"BEGIN SELECT RAISE(ABORT, '{REAGENT_LOCKED_MESSAGE}'); END")
         for tbl, ev in (("lis_reagents", "DELETE"), ("lis_calibrations", "UPDATE"), ("lis_calibrations", "DELETE"), ("lis_result_lots", "UPDATE"), ("lis_result_lots", "DELETE")):
             conn.execute(f"CREATE TRIGGER IF NOT EXISTS {tbl}_{ev.lower()}_locked BEFORE {ev} ON {tbl} BEGIN SELECT RAISE(ABORT, '{REAGENT_LOCKED_MESSAGE}'); END")
+        # 0.85: lots, draws and recall lines are never changed. A recall changes once, from open to closed.
+        for tbl in ("pharm_lots", "pharm_draws", "pharm_recall_actions"):
+            for ev in ("UPDATE", "DELETE"):
+                conn.execute(f"CREATE TRIGGER IF NOT EXISTS {tbl}_{ev.lower()}_locked BEFORE {ev} ON {tbl} BEGIN SELECT RAISE(ABORT, '{RECALL_LOCKED_MESSAGE}'); END")
+        conn.execute("CREATE TRIGGER IF NOT EXISTS pharm_recall_keep BEFORE UPDATE ON pharm_recalls WHEN OLD.status <> 'open' OR NEW.status <> 'closed' "
+                     "OR NEW.clinic_id IS NOT OLD.clinic_id OR NEW.item_id IS NOT OLD.item_id OR NEW.lot IS NOT OLD.lot OR NEW.reason IS NOT OLD.reason "
+                     "OR NEW.opened_at IS NOT OLD.opened_at OR NEW.opened_by IS NOT OLD.opened_by "
+                     f"BEGIN SELECT RAISE(ABORT, '{RECALL_LOCKED_MESSAGE}'); END")
+        conn.execute(f"CREATE TRIGGER IF NOT EXISTS pharm_recall_no_delete BEFORE DELETE ON pharm_recalls BEGIN SELECT RAISE(ABORT, '{RECALL_LOCKED_MESSAGE}'); END")
         conn.commit()
         return
     conn._exec("CREATE OR REPLACE FUNCTION dos_keep_reagent() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
@@ -261,6 +271,16 @@ def lock_logs(conn):
                f"RAISE EXCEPTION '{REAGENT_LOCKED_MESSAGE}'; END $$")
     for tbl in ("lis_calibrations", "lis_result_lots"):
         conn._exec(f"CREATE OR REPLACE TRIGGER {tbl}_locked BEFORE UPDATE OR DELETE ON {tbl} FOR EACH ROW EXECUTE FUNCTION dos_lock_reagent_logs()")
+    conn._exec("CREATE OR REPLACE FUNCTION dos_lock_recall_logs() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+               f"RAISE EXCEPTION '{RECALL_LOCKED_MESSAGE}'; END $$")
+    for tbl in ("pharm_lots", "pharm_draws", "pharm_recall_actions"):
+        conn._exec(f"CREATE OR REPLACE TRIGGER {tbl}_locked BEFORE UPDATE OR DELETE ON {tbl} FOR EACH ROW EXECUTE FUNCTION dos_lock_recall_logs()")
+    conn._exec("CREATE OR REPLACE FUNCTION dos_keep_recall() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+               "IF TG_OP = 'DELETE' OR OLD.status <> 'open' OR NEW.status <> 'closed' OR NEW.clinic_id IS DISTINCT FROM OLD.clinic_id "
+               "OR NEW.item_id IS DISTINCT FROM OLD.item_id OR NEW.lot IS DISTINCT FROM OLD.lot OR NEW.reason IS DISTINCT FROM OLD.reason "
+               "OR NEW.opened_at IS DISTINCT FROM OLD.opened_at OR NEW.opened_by IS DISTINCT FROM OLD.opened_by "
+               f"THEN RAISE EXCEPTION '{RECALL_LOCKED_MESSAGE}'; END IF; RETURN NEW; END $$")
+    conn._exec("CREATE OR REPLACE TRIGGER pharm_recall_keep BEFORE UPDATE OR DELETE ON pharm_recalls FOR EACH ROW EXECUTE FUNCTION dos_keep_recall()")
     conn._exec("CREATE OR REPLACE FUNCTION dos_keep_import() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
                f"RAISE EXCEPTION '{IMPORT_LOCKED_MESSAGE}'; END $$")
     conn._exec("CREATE OR REPLACE TRIGGER lis_import_keep BEFORE UPDATE OR DELETE ON lis_imports FOR EACH ROW EXECUTE FUNCTION dos_keep_import()")

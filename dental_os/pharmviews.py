@@ -3,7 +3,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import permissions, pharm as P, prescriptions as RX, stock as ST
+from .services import permissions, pharm as P, pharmrecall as RC, prescriptions as RX, stock as ST
 
 bp = Blueprint("pharm", __name__)
 
@@ -29,7 +29,7 @@ def _checkers(db, cid):
 @clinical_required
 def home():
     db, cid = get_db(), g.clinic["id"]
-    return render_template("pharm_home.html", att=P.attention(db, g.clinic), rows=P.queue(db, cid))
+    return render_template("pharm_home.html", att=P.attention(db, g.clinic), rows=P.queue(db, cid), low=P.low_stock(db, g.clinic))
 
 
 @bp.get("/pharmacy/rx/<int:rid>")
@@ -119,3 +119,93 @@ def links():
             _fail(exc)
         return redirect(url_for("pharm.links"))
     return render_template("pharm_links.html", rows=P.links(db, cid), drugs=RX.list_drugs(db, cid, active_only=True), items=[r["item"] for r in ST.items(db, g.clinic)])
+
+
+@bp.route("/pharmacy/receive", methods=["GET", "POST"])
+@clinical_required
+def receive():
+    db, cid = get_db(), g.clinic["id"]
+    linked = {l["stock_item_id"] for l in P.links(db, cid)}
+    if request.method == "POST":
+        f = request.form
+        try:
+            item_id = f.get("item_id", type=int)
+            if item_id not in linked:
+                raise RC.RecallError("Pick a stock item that is linked to a medicine.")
+            qty = f.get("qty", type=int)
+            if not qty:
+                raise RC.RecallError("Enter how many came in, as a whole number.")
+            RC.receive(db, g.clinic, g.user["id"], item_id, qty, f.get("lot"), expires_on=(f.get("expires_on") or "").strip() or None,
+                       note=(f.get("note") or "").strip() or None)
+            db.commit()
+            flash("Delivery recorded.", "ok")
+            return redirect(url_for("pharm.receive"))
+        except RC.RecallError as exc:
+            _fail(exc)
+    items = [r["item"] for r in ST.items(db, g.clinic) if r["item"]["id"] in linked]
+    return render_template("pharm_receive.html", items=items, lots={i["id"]: RC.lots(db, cid, i["id"]) for i in items})
+
+
+@bp.route("/pharmacy/recalls", methods=["GET", "POST"])
+@clinical_required
+def recalls():
+    db, cid = get_db(), g.clinic["id"]
+    if request.method == "POST":
+        if g.user["role"] != "manager":
+            abort(403)
+        f = request.form
+        try:
+            rid = RC.open_recall(db, g.clinic, g.user, f.get("item_id", type=int), f.get("lot"), f.get("reason"))
+            db.commit()
+            flash("Recall opened. Everyone who was given that lot is listed below.", "ok")
+            return redirect(url_for("pharm.recall", rid=rid))
+        except RC.RecallError as exc:
+            _fail(exc)
+    linked = {l["stock_item_id"] for l in P.links(db, cid)}
+    items = [r["item"] for r in ST.items(db, g.clinic) if r["item"]["id"] in linked]
+    return render_template("pharm_recalls.html", rows=RC.recalls(db, cid), items=items, lots={i["id"]: RC.lots(db, cid, i["id"]) for i in items},
+                           can_open=g.user["role"] == "manager")
+
+
+@bp.get("/pharmacy/recalls/<int:rid>")
+@clinical_required
+def recall(rid):
+    db, cid = get_db(), g.clinic["id"]
+    r = RC.get(db, cid, rid)
+    if not r:
+        abort(404)
+    rows = RC.affected(db, cid, rid)
+    return render_template("pharm_recall.html", r=r, rows=rows, outcomes=RC.OUTCOMES, reached=RC.REACHED,
+                           left=len([a for a in rows if a["outcome"] not in RC.REACHED]), can_close=g.user["role"] == "manager",
+                           on_hand=[x for x in RC.lots(db, cid, r["item_id"]) if x["lot"] == r["lot"]])
+
+
+@bp.post("/pharmacy/recalls/<int:rid>/action")
+@clinical_required
+def recall_action(rid):
+    db, cid = get_db(), g.clinic["id"]
+    if not RC.get(db, cid, rid):
+        abort(404)
+    f = request.form
+    try:
+        RC.record_action(db, g.clinic, g.user, rid, f.get("dispense_id", type=int), f.get("outcome"), f.get("note"))
+        db.commit()
+        flash("Saved.", "ok")
+    except RC.RecallError as exc:
+        _fail(exc)
+    return redirect(url_for("pharm.recall", rid=rid))
+
+
+@bp.post("/pharmacy/recalls/<int:rid>/close")
+@manager_required
+def recall_close(rid):
+    db, cid = get_db(), g.clinic["id"]
+    if not RC.get(db, cid, rid):
+        abort(404)
+    try:
+        RC.close(db, g.clinic, g.user, rid, request.form.get("note"))
+        db.commit()
+        flash("Recall closed.", "ok")
+    except RC.RecallError as exc:
+        _fail(exc)
+    return redirect(url_for("pharm.recall", rid=rid))

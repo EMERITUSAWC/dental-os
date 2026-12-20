@@ -79,7 +79,7 @@ Set-up (about 2 hours, with the lab lead):
 1. Laboratory, Tests: enter the clinic's real test list with units and normal ranges. Have the lab lead check every range.
 2. Laboratory, Reagents: enter the lots now in use with their expiry dates. Laboratory, Calibrations: record the last calibration.
 3. Laboratory, Quality control: enter each control's target and spread. Results are held until a control has passed that day.
-4. Pharmacy: enter the stock with batch and expiry. Mark controlled drugs.
+4. Pharmacy: receive each delivery under Pharmacy > Receive stock with the lot number from the box and the expiry date. Mark controlled drugs. Set a reorder level on each stock item; the pharmacy home lists what is running low. If a supplier recalls a lot, a manager opens it under Recalls: the system lists everyone who was given that lot, staff record who was told or brought it back, and the recall closes only when everyone is reached. Dispenses made before lots were recorded show as "lot unknown" and must be checked by hand. A recalled lot blocks dispensing only when it is the next stock to be used; the stock ledger uses the earliest expiry first, so after writing off a recalled lot that is not the earliest, do a stock count.
 5. Print specimen labels and scan one with the clinic's own barcode reader before the first real tube.
 
 Run it side by side with the paper process for ten working days. Judge it on these, besides section 5:
@@ -95,7 +95,7 @@ Run it side by side with the paper process for ten working days. Judge it on the
 To get a demo ready in one command, on a separate training clinic (never the live one): `python -m flask seed-demo --clinic-id 2`. It
 adds made-up patients, five lab orders in every stage (one critical result waiting for release, one result already shared), control runs
 and reagent lots that are in order, two medicines in stock (one to reorder, one expiring soon) and two prescriptions (one dispensed, one
-waiting). If the clinic already has the demo patients, `python -m flask seed-demo-lab --clinic-id 2` adds only the lab and pharmacy part. A clinic
+waiting) and one made-up recall left open so the follow-up screen has something on it. If the clinic already has the demo patients, `python -m flask seed-demo-lab --clinic-id 2` adds only the lab and pharmacy part. A clinic
 with no address under Settings gets the lab part but no prescriptions, because the address is printed on them.
 
 The demo to show an owner (5 minutes): take a sample with a scanned label, load the analyser file and read the preview, fail a

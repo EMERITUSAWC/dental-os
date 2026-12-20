@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "_pharm_tabs.html" import tabs with context %}
+{% block title %}{{ _("Recall") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Recall") }}: {{ r.item_name }}, {{ _("Lot") }} {{ r.lot }}</h1>
+{{ tabs('recalls') }}
+<section class="card"><p>{{ r.reason }}</p>
+  <p>{{ _("Opened") }}: {{ r.opened_at }} · {{ _("Open") if r.status == 'open' else _("Closed") }}{% if r.close_note %} · {{ r.close_note }}{% endif %}</p>
+  {% for l in on_hand %}<p><strong>{{ _("Still on the shelf in this lot, by the stock ledger") }}: {{ l.qty }}</strong>. {{ _("Take it off the shelf and write it off under Stock. If the lot is not the one expiring first, do a stock count afterwards.") }}</p>{% endfor %}
+</section>
+<section class="card"><h2>{{ _("People to reach") }} ({{ left }} {{ _("not yet reached") }})</h2>
+  {% if rows %}<table><thead><tr><th>{{ _("Patient") }}</th><th>{{ _("Phone") }}</th><th>{{ _("Given on") }}</th><th>{{ _("How many") }}</th><th>{{ _("Lot") }}</th><th>{{ _("Status") }}</th><th></th></tr></thead><tbody>
+  {% for a in rows %}<tr><td><a href="{{ url_for('views.patient_view', pid=a.patient_id) }}">{{ a.first_name }} {{ a.last_name }}</a></td><td>{{ a.phone or "" }}</td><td>{{ a.dispensed_at[:10] }}</td><td>{{ a.qty }}</td>
+    <td>{{ _("Known") if a.lot_known else _("Lot unknown, check by hand") }}</td><td>{{ _(outcomes[a.outcome]) if a.outcome else _("Not yet") }}</td>
+    <td>{% if r.status == 'open' %}<form method="post" action="{{ url_for('pharm.recall_action', rid=r.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="dispense_id" value="{{ a.dispense_id }}">
+      <select name="outcome" aria-label="{{ _('What happened') }}">{% for k, v in outcomes.items() %}<option value="{{ k }}">{{ _(v) }}</option>{% endfor %}</select>
+      <input name="note" maxlength="200" aria-label="{{ _('Note') }}" placeholder="{{ _('Note') }}"><button type="submit">{{ _("Save") }}</button></form>{% endif %}</td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">{{ _("Nobody was given this lot.") }}</p>{% endif %}
+</section>
+{% if r.status == 'open' and can_close %}<section class="card"><h2>{{ _("Close this recall") }}</h2>
+  <form method="post" action="{{ url_for('pharm.recall_close', rid=r.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label>{{ _("How it was dealt with") }} <input name="note" maxlength="300" required></label><button type="submit">{{ _("Close recall") }}</button></form></section>{% endif %}
+{% endblock %}

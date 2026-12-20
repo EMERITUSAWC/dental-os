@@ -6,7 +6,7 @@ medicines in stock with one to reorder and one expiring, and prescriptions with 
 person, a real result or a real price. It goes through the same service functions the screens use, so every rule still applies."""
 from datetime import timedelta
 
-from .services import lis as L, lisqc as QC, lisreagent as LR, pharm as PH, portalres as PR, prescriptions as RX, stock as ST
+from .services import lis as L, lisqc as QC, lisreagent as LR, pharm as PH, pharmrecall as RC, portalres as PR, prescriptions as RX, stock as ST
 from .services import timeutil as T
 
 NOTE = "Demo order"          # marks the orders this file made, so a second run can see them
@@ -80,8 +80,8 @@ def seed_lab(conn, clinic_id):
                         supplier, 90, 200, 0, "Dispensary shelf 1")
     ibu = ST.save_item(conn, clinic, boss["id"], None, "Ibuprofen 400 mg tablets", "DEMO-IBU", "tablets", "Medicines",
                        supplier, 20, 200, 0, "Dispensary shelf 2")
-    ST.move(conn, clinic, boss["id"], amox, "receive", 100, expires_on=(today + timedelta(days=400)).isoformat(), note="Demo delivery")
-    ST.move(conn, clinic, boss["id"], ibu, "receive", 60, expires_on=(today + timedelta(days=25)).isoformat(), note="Demo delivery")
+    RC.receive(conn, clinic, boss["id"], amox, 100, "DEMO-AMX-01", expires_on=(today + timedelta(days=400)).isoformat(), note="Demo delivery")
+    RC.receive(conn, clinic, boss["id"], ibu, 60, "DEMO-IBU-01", expires_on=(today + timedelta(days=25)).isoformat(), note="Demo delivery")
     RX.add_starter_drugs(conn, clinic, boss["id"])
     drugs = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM drugs WHERE clinic_id = ?", (cid,))}
     PH.link(conn, clinic, boss["id"], drugs["Amoxicillin"], amox)
@@ -93,8 +93,9 @@ def seed_lab(conn, clinic_id):
         provider = conn.execute("SELECT id FROM providers WHERE clinic_id = ? ORDER BY id LIMIT 1", (cid,)).fetchone()["id"]
         first = RX.create(conn, clinic, dentist, alex, provider, [{"drug_id": drugs["Amoxicillin"]}], notes="Demo")
         PH.dispense(conn, clinic, assistant, RX.items(conn, first)[0]["id"], 15, note="Demo")
+        RC.open_recall(conn, clinic, boss, amox, "DEMO-AMX-01", "Made-up supplier notice, for the demo only")
         RX.create(conn, clinic, dentist, sam, provider,
                   [{"drug_id": drugs["Ibuprofen"], "dose": "1 tablet three times daily after food", "days": 3, "quantity": "9 tablets"}], notes="Demo")
-        pharmacy = "2 medicines in stock (one to reorder, one expiring soon) and 2 prescriptions, one dispensed and one waiting"
+        pharmacy = "2 medicines in stock (one to reorder, one expiring soon) and 2 prescriptions, one dispensed and one waiting, and one made-up recall open so you can see how it is followed up"
     conn.commit()
     return f"Added lab demo data: 5 lab orders in every stage, quality control, reagent lots, one result shared to a phone, and {pharmacy}."

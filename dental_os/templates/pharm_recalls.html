@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_pharm_tabs.html" import tabs with context %}
+{% block title %}{{ _("Recalls") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Recalls") }}</h1>
+{{ tabs('recalls') }}
+{% if can_open %}<section class="card"><h2>{{ _("Open a recall") }}</h2>
+{% if items %}<form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label>{{ _("Stock item") }} <select name="item_id">{% for i in items %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</select></label>
+  <label>{{ _("Lot number") }} <input name="lot" maxlength="60" required list="known-lots"></label>
+  <datalist id="known-lots">{% for i in items %}{% for l in lots[i.id] %}{% if l.lot %}<option value="{{ l.lot }}">{{ i.name }}</option>{% endif %}{% endfor %}{% endfor %}</datalist>
+  <label>{{ _("Why") }} <input name="reason" maxlength="300" required></label>
+  <button type="submit">{{ _("Open recall") }}</button>
+</form>{% else %}<p class="muted">{{ _("Link a medicine to a stock item first.") }}</p>{% endif %}</section>{% endif %}
+<section class="card"><h2>{{ _("All recalls") }}</h2>
+  {% if rows %}<table><thead><tr><th>{{ _("Medicine") }}</th><th>{{ _("Lot") }}</th><th>{{ _("Why") }}</th><th>{{ _("Opened") }}</th><th>{{ _("Status") }}</th><th></th></tr></thead><tbody>
+  {% for r in rows %}<tr><td>{{ r.item_name }}</td><td>{{ r.lot }}</td><td>{{ r.reason }}</td><td>{{ r.opened_at }}</td><td>{{ _("Open") if r.status == 'open' else _("Closed") }}</td><td><a href="{{ url_for('pharm.recall', rid=r.id) }}">{{ _("Open") }}</a></td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">{{ _("No recalls.") }}</p>{% endif %}
+</section>
+{% endblock %}

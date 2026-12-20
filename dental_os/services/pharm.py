@@ -13,7 +13,7 @@ The rules:
 No web framework here."""
 import re
 
-from . import audit, permissions, prescriptions as RX, stock as ST
+from . import audit, permissions, pharmrecall as RC, prescriptions as RX, stock as ST
 from .timeutil import now_local
 
 STATUS = {"dispensed": "Dispensed", "returned": "Returned"}
@@ -129,6 +129,11 @@ def dispense(db, clinic, user, rx_item_id, qty, witness_id=None, note=None, over
         raise PharmError("A safety warning applies to this patient and medicine. Write why it is right to go ahead, or do not dispense.")
     witness = _witness(db, clinic, user, witness_id) if item["controlled"] else None
     _check_dates(db, clinic, lk["stock_item_id"], qty)
+    drawn = RC.plan(db, cid, lk["stock_item_id"], qty)
+    try:
+        RC.check_plan(db, cid, lk["stock_item_id"], drawn)
+    except RC.RecallError as exc:
+        raise PharmError(str(exc))
     try:
         move_id = ST.move(db, clinic, user["id"], lk["stock_item_id"], "use", qty,
                           note=f"Dispensed to patient {item['patient_id']}, prescription {item['rx_id']}")
@@ -139,6 +144,7 @@ def dispense(db, clinic, user, rx_item_id, qty, witness_id=None, note=None, over
                         VALUES (?,?,?,?,?,?,'dispensed',?,?,?,?,?,?)""",
                      (cid, item["patient_id"], item["rx_id"], rx_item_id, lk["stock_item_id"], qty, user["id"], _stamp(clinic), witness,
                       move_id, note, override)).lastrowid
+    RC.record_draws(db, cid, did, drawn)
     audit.log(db, cid, user["id"], "pharm.dispense", "pharm_dispense", did, f"{qty} x {item['name']}" + (", warning overridden" if override else ""))
     return did
 
@@ -210,4 +216,11 @@ def queue(db, cid, limit=200):
 def attention(db, clinic):
     linked = {r["stock_item_id"] for r in db.execute("SELECT stock_item_id FROM pharm_links WHERE clinic_id = ?", (clinic["id"],))}
     soon = [e for e in ST.expiring(db, clinic, days=30) if e["item"]["id"] in linked]
-    return {"waiting": len(queue(db, clinic["id"])), "expiring": len(soon), "expired": sum(1 for e in soon if e["expired"])}
+    return {"waiting": len(queue(db, clinic["id"])), "expiring": len(soon), "expired": sum(1 for e in soon if e["expired"]),
+            "low": len(low_stock(db, clinic)), "recalls": len(RC.recalls(db, clinic["id"], "open"))}
+
+
+def low_stock(db, clinic):
+    """Stock items linked to a medicine that are at or below their reorder level."""
+    linked = {r["stock_item_id"] for r in db.execute("SELECT stock_item_id FROM pharm_links WHERE clinic_id = ?", (clinic["id"],))}
+    return [r for r in ST.items(db, clinic) if r["low"] and r["item"]["id"] in linked]

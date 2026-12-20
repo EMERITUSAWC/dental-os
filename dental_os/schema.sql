@@ -3007,3 +3007,52 @@ CREATE TABLE IF NOT EXISTS lis_result_lots (
   reagent_id INTEGER NOT NULL REFERENCES lis_reagents(id)
 );
 CREATE INDEX IF NOT EXISTS idx_lis_result_lots ON lis_result_lots(clinic_id, item_id);
+
+-- Version 0.85: pharmacy lots and recalls. A lot number is written once against a delivery. A dispense records which deliveries it drew
+-- from (earliest expiry first, the same order the stock ledger uses). A recall is opened against one lot of one item; nothing is deleted.
+CREATE TABLE IF NOT EXISTS pharm_lots (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  move_id INTEGER NOT NULL UNIQUE REFERENCES stock_moves(id),
+  lot TEXT NOT NULL,
+  added_at TEXT NOT NULL,
+  added_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_pharm_lots ON pharm_lots(clinic_id, item_id, lot);
+
+CREATE TABLE IF NOT EXISTS pharm_draws (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  dispense_id INTEGER NOT NULL REFERENCES pharm_dispenses(id),
+  move_id INTEGER NOT NULL REFERENCES stock_moves(id),     -- the delivery the medicine came from
+  qty INTEGER NOT NULL CHECK (qty > 0)
+);
+CREATE INDEX IF NOT EXISTS idx_pharm_draws ON pharm_draws(clinic_id, dispense_id);
+
+CREATE TABLE IF NOT EXISTS pharm_recalls (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  lot TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
+  opened_at TEXT NOT NULL,
+  opened_by INTEGER REFERENCES users(id),
+  closed_at TEXT,
+  closed_by INTEGER REFERENCES users(id),
+  close_note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_pharm_recalls ON pharm_recalls(clinic_id, status, id);
+
+CREATE TABLE IF NOT EXISTS pharm_recall_actions (        -- who was told what about a recall. Never edited; a newer line replaces an older one.
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  recall_id INTEGER NOT NULL REFERENCES pharm_recalls(id),
+  dispense_id INTEGER NOT NULL REFERENCES pharm_dispenses(id),
+  outcome TEXT NOT NULL CHECK (outcome IN ('informed','no_answer','returned')),
+  note TEXT,
+  done_at TEXT NOT NULL,
+  done_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_pharm_actions ON pharm_recall_actions(clinic_id, recall_id, dispense_id, id);
