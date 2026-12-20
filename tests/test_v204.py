@@ -62,6 +62,10 @@ class Summary(Base):
         self.conn.commit()
         self.assertEqual(HN.summary(self.conn, self.clinic, now=at(8, 10))["medrec"], {"inpatients": 2, "due": 1, "not_done": 1})
         self.assertEqual(HN.summary(self.conn, self.other, now=at(8, 10))["beds"]["occupied"], 0)
+        MR.set_hours(self.conn, self.clinic, self.user("mgr"), "168", now=at(8, 9))      # due a week after admission: not yet on the 8th
+        self.conn.commit()
+        self.assertEqual(HN.summary(self.conn, self.clinic, now=at(8, 10))["medrec"]["due"], 0)
+        self.assertEqual(HN.summary(self.conn, self.clinic, now=at(15, 9))["medrec"]["due"], 1)
 
 
 class Pages(Base):
