@@ -294,3 +294,11 @@ def occupancy():
     except BS.StatsError as exc:
         flash(str(exc), "error")
     return render_template("ward_occupancy.html", r=r, start=start, end=end, kinds=W.KINDS)
+
+
+# 0.204: the hospital at a glance
+@bp.get("/hospital/now")
+@clinical_required
+def hospital_now():
+    from .services import hospitalnow as HN
+    return render_template("hospital_now.html", s=HN.summary(get_db(), g.clinic))

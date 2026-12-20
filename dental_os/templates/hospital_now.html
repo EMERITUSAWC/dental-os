@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Hospital at a glance") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Hospital at a glance") }}</h1>
+<p class="muted small">{{ _("The numbers from each board, as they stand now. Open a board to act.") }}</p>
+<div class="grid three">
+<section class="card"><h2><a href="{{ url_for('wards.board') }}">{{ _("Beds") }}</a></h2>
+  <p>{{ _("%(o)s of %(t)s beds taken, %(f)s free.", o=s.beds.occupied, t=s.beds.total, f=s.beds.free) }}</p>
+  {% if s.beds.waiting %}<p><span class="pill warn">{{ _("%(n)s inpatients waiting for a bed", n=s.beds.waiting) }}</span></p>{% endif %}
+  <p class="small"><a href="{{ url_for('wards.occupancy') }}">{{ _("Bed occupancy") }}</a></p></section>
+<section class="card"><h2><a href="{{ url_for('emergency.board') }}">{{ _("Emergency department") }}</a></h2>
+  <p>{{ _("%(h)s here, %(w)s waiting to be seen.", h=s.ed.here, w=s.ed.waiting) }}</p>
+  {% if s.ed.over_target %}<p><span class="pill bad">{{ _("%(n)s past the target for their triage level", n=s.ed.over_target) }}</span></p>{% endif %}
+  {% if s.ed.over_4h %}<p><span class="pill warn">{{ _("%(n)s here more than four hours", n=s.ed.over_4h) }}</span></p>{% endif %}</section>
+<section class="card"><h2><a href="{{ url_for('theatre.day') }}">{{ _("Theatre today") }}</a></h2>
+  <p>{{ _("%(t)s cases: %(b)s booked, %(i)s in theatre, %(d)s done, %(c)s cancelled.", t=s.theatre.total, b=s.theatre.booked, i=s.theatre.in_progress, d=s.theatre.done, c=s.theatre.cancelled) }}</p>
+  {% if s.theatre.late %}<p><span class="pill warn">{{ _("%(n)s not started on time", n=s.theatre.late) }}</span></p>{% endif %}</section>
+<section class="card"><h2><a href="{{ url_for('wards.discharges') }}">{{ _("Going home") }}</a></h2>
+  <p>{{ _("%(t)s expected today, %(r)s ready to leave.", t=s.going.today, r=s.going.ready) }}</p>
+  {% if s.going.passed %}<p><span class="pill warn">{{ _("%(n)s past their expected day", n=s.going.passed) }}</span></p>{% endif %}</section>
+<section class="card"><h2><a href="{{ url_for('labtests.critical') }}">{{ _("Critical lab results") }}</a></h2>
+  <p>{{ _("%(n)s open.", n=s.lab.open) }}</p>
+  {% if s.lab.late %}<p><span class="pill bad">{{ _("%(n)s past the clinic's time", n=s.lab.late) }}</span></p>{% endif %}</section>
+<section class="card"><h2><a href="{{ url_for('wardmed.rec_board') }}">{{ _("Medicines reconciliation") }}</a></h2>
+  <p>{{ _("%(n)s of %(t)s inpatients without a finished list.", n=s.medrec.not_done, t=s.medrec.inpatients) }}</p>
+  {% if s.medrec.due %}<p><span class="pill warn">{{ _("%(n)s lists due", n=s.medrec.due) }}</span></p>{% endif %}</section>
+<section class="card"><h2><a href="{{ url_for('stewardship.ward') }}">{{ _("Antibiotics on the ward") }}</a></h2>
+  <p>{{ _("%(n)s antibiotics on the round.", n=s.abx.on_round) }}</p>
+  {% if s.abx.due %}<p><span class="pill warn">{{ _("%(n)s reviews due", n=s.abx.due) }}</span></p>{% endif %}</section>
+<section class="card"><h2><a href="{{ url_for('infection.board') }}">{{ _("Isolation board") }}</a></h2>
+  <p>{{ _("%(n)s people in a bed with an infection alert.", n=s.isolation.people) }}</p>
+  {% if s.isolation.unsuited %}<p><span class="pill bad">{{ _("%(n)s in a room that does not suit", n=s.isolation.unsuited) }}</span></p>{% endif %}</section>
+</div>
+{% endblock %}
