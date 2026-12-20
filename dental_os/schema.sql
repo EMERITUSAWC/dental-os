@@ -5222,3 +5222,25 @@ CREATE TABLE IF NOT EXISTS theatre_pref_items (
   open_how TEXT NOT NULL CHECK (open_how IN ('open','hold')),
   UNIQUE (card_id, item_id)
 );
+
+-- 0.172: theatre sessions. A theatre open and staffed on a day from a start to an end, with the surgeon whose list it is (empty for a shared
+-- list). Planned or cancelled with a reason. No patient data.
+CREATE TABLE IF NOT EXISTS theatre_sessions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  theatre_id INTEGER NOT NULL REFERENCES theatres(id),
+  day TEXT NOT NULL CHECK (length(day) = 10),
+  starts TEXT NOT NULL CHECK (length(starts) = 5),
+  ends TEXT NOT NULL CHECK (length(ends) = 5),
+  surgeon_provider_id INTEGER REFERENCES providers(id),
+  status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','cancelled')),
+  cancel_reason TEXT CHECK (cancel_reason IS NULL OR cancel_reason IN ('no_surgeon','no_anaesthetist','no_staff','not_ready','closed','no_cases','other')),
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  cancelled_by INTEGER REFERENCES users(id),
+  cancelled_at TEXT,
+  CHECK (ends > starts),
+  CHECK ((status = 'planned' AND cancel_reason IS NULL AND cancelled_at IS NULL) OR (status = 'cancelled' AND cancel_reason IS NOT NULL AND cancelled_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_theatre_sessions_day ON theatre_sessions(clinic_id, day);
+CREATE INDEX IF NOT EXISTS idx_theatre_sessions_theatre ON theatre_sessions(theatre_id, day);

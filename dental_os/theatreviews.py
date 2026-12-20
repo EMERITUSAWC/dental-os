@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
-from .services import patients as P, permissions, surgerylist as SL, prefcards as PC, theatre as T, theatreitems as TI, whochecklist as WC
+from .services import patients as P, permissions, surgerylist as SL, prefcards as PC, theatre as T, theatreitems as TI, theatresessions as TS, whochecklist as WC
 from .services.timeutil import now_local
 
 bp = Blueprint("theatre", __name__)
@@ -79,7 +79,10 @@ def day():
     except T.TheatreError as exc:
         flash(str(exc), "error")
         d = T.day(db, g.clinic, None)
-    return render_template("theatre_day.html", d=d, theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], **_words())
+    sessions = {}
+    for s in TS.for_day(db, g.clinic["id"], d["date"]):          # 0.172
+        sessions.setdefault(s["theatre_id"], []).append(s)
+    return render_template("theatre_day.html", d=d, theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], sessions=sessions, **_words())
 
 
 @bp.get("/theatre/report")
@@ -87,16 +90,17 @@ def day():
 def report():
     today = now_local(g.clinic["timezone"]).strftime("%Y-%m-%d")
     start, end = request.args.get("start") or today, request.args.get("end") or today
-    data = counted = checked = None
+    data = counted = checked = used = None
     try:
         data = T.report(get_db(), g.clinic, start, end)
         from .services import surgicalcounts as SC
         counted = SC.report(get_db(), g.clinic["id"], start, end)                  # 0.168
         checked = WC.report(get_db(), g.clinic["id"], start, end)                  # 0.170
+        used = TS.report(get_db(), g.clinic, start, end)                          # 0.172
     except T.TheatreError as exc:
         flash(str(exc), "error")
     return render_template("theatre_report.html", r=data, start=start, end=end, priorities=T.PRIORITIES, cancel_reasons=T.CANCEL_REASONS, counted=counted,
-                           checked=checked, phases=WC.PHASES)
+                           checked=checked, phases=WC.PHASES, used=used, session_reasons=TS.CANCEL_REASONS)
 
 
 @bp.get("/theatre/patient/<int:pid>")
@@ -499,3 +503,34 @@ def card_item(card_id):
     f = request.form
     return _do(lambda: PC.set_item(get_db(), g.clinic, g.user, card_id, _whole(f.get("item_id")), _whole(f.get("qty"), -1), f.get("open_how")),
                "The card is saved.", url_for("theatre.card", card_id=card_id))
+
+
+# ------------------------------------------------------------------------------------------------------------------------- sessions (0.172)
+@bp.route("/theatre/sessions", methods=["GET", "POST"])
+@clinical_required
+def sessions():
+    db = get_db()
+    if request.method == "POST":
+        f = request.form
+        if g.user["role"] != "manager":
+            abort(403)
+        return _do(lambda: TS.add(db, g.clinic, g.user, _whole(f.get("theatre_id")), (f.get("day") or "").strip(), f.get("starts"), f.get("ends"),
+                                  _whole(f.get("surgeon_id")), _whole(f.get("weeks"), 1)), "The sessions are planned.",
+                   url_for("theatre.sessions", date=(f.get("day") or "").strip() or None))
+    try:
+        w = TS.week(db, g.clinic, request.args.get("date") or None)
+    except T.TheatreError as exc:
+        flash(str(exc), "error")
+        w = TS.week(db, g.clinic, None)
+    return render_template("theatre_sessions.html", w=w, theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], providers=_providers(),
+                           reasons=TS.CANCEL_REASONS)
+
+
+@bp.post("/theatre/sessions/<int:sid>/cancel")
+@manager_required
+def session_cancel(sid):
+    row = TS.get(get_db(), g.clinic["id"], sid)
+    if not row:
+        abort(404)
+    return _do(lambda: TS.cancel(get_db(), g.clinic, g.user, sid, request.form.get("reason")), "The session is cancelled.",
+               url_for("theatre.sessions", date=row["day"]))
