@@ -19,7 +19,7 @@ No web framework here."""
 import re
 from decimal import Decimal, InvalidOperation
 
-from . import audit
+from . import audit, lisqc
 from .timeutil import now_local
 
 STATUS = {"ordered": "Waiting for the specimen", "collected": "Waiting for results", "resulted": "Ready to release",
@@ -135,8 +135,18 @@ def _need(db, clinic, oid, statuses, message):
     return order
 
 
-def collect(db, clinic, user_id, oid, specimen):
-    _need(db, clinic, oid, ("ordered",), "The specimen for this order has already been collected, or the order is closed.")
+def find_by_barcode(db, cid, text):
+    """The order whose label was scanned or typed, or None. The barcode holds only the order number, never anything about the patient."""
+    code = (text or "").strip().upper()
+    if not code:
+        return None
+    return db.execute("SELECT * FROM lis_orders WHERE clinic_id = ? AND order_no = ?", (cid, code)).fetchone()
+
+
+def collect(db, clinic, user_id, oid, specimen, scanned=None):
+    order = _need(db, clinic, oid, ("ordered",), "The specimen for this order has already been collected, or the order is closed.")
+    if (scanned or "").strip() and scanned.strip().upper() != order["order_no"]:
+        raise LisError("The label that was scanned belongs to a different order. Check that you have the right tube before collecting.")
     specimen = (specimen or "").strip()[:100]
     if not specimen:
         raise LisError("Write what the specimen is, for example blood in an EDTA tube.")
@@ -180,6 +190,9 @@ def _item(db, clinic, item_id):
 def record_result(db, clinic, user_id, item_id, value):
     item = _item(db, clinic, item_id)
     _need(db, clinic, item["order_id"], ("collected", "resulted"), "Results can be entered only after the specimen is collected and before release.")
+    held = lisqc.hold_reason(db, clinic, item["test_id"])
+    if held:
+        raise LisError(held)
     clean = _clean_value(value, item)
     flag = flag_for(clean, item)
     db.execute("UPDATE lis_order_items SET result_value = ?, flag = ?, resulted_at = ?, resulted_by = ? WHERE id = ? AND clinic_id = ?",
@@ -248,7 +261,8 @@ def orders(db, cid, status=None, patient_id=None, limit=100):
 def attention(db, cid):
     def n(sql, *a):
         return db.execute(sql, (cid,) + a).fetchone()[0]
-    return {"to_collect": n("SELECT COUNT(*) FROM lis_orders WHERE clinic_id = ? AND status = 'ordered'"),
+    qc = lisqc.attention(db, {"id": cid, "timezone": db.execute("SELECT timezone FROM clinics WHERE id = ?", (cid,)).fetchone()["timezone"]})
+    return {"qc_failed": qc["failed"], "qc_due": qc["due"], "to_collect": n("SELECT COUNT(*) FROM lis_orders WHERE clinic_id = ? AND status = 'ordered'"),
             "to_result": n("SELECT COUNT(*) FROM lis_orders WHERE clinic_id = ? AND status = 'collected'"),
             "to_release": n("SELECT COUNT(*) FROM lis_orders WHERE clinic_id = ? AND status = 'resulted'"),
             "critical": n("SELECT COUNT(*) FROM lis_order_items i JOIN lis_orders o ON o.id = i.order_id WHERE i.clinic_id = ? "

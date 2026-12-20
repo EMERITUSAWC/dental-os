@@ -2912,3 +2912,36 @@ CREATE TABLE IF NOT EXISTS pharm_dispenses (
 );
 CREATE INDEX IF NOT EXISTS idx_pharm_patient ON pharm_dispenses(clinic_id, patient_id, id);
 CREATE INDEX IF NOT EXISTS idx_pharm_item ON pharm_dispenses(clinic_id, prescription_item_id);
+
+-- Version 0.78: laboratory quality control. A run is never edited or deleted; see the triggers in db.py.
+CREATE TABLE IF NOT EXISTS lis_qc_targets (              -- the control material's target for one test at one level, for one lot
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  test_id INTEGER NOT NULL REFERENCES lis_tests(id),
+  level TEXT NOT NULL CHECK (level IN ('low','normal','high')),
+  lot TEXT NOT NULL,
+  mean REAL NOT NULL,
+  sd REAL NOT NULL CHECK (sd > 0),
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  created_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_lis_qc_targets ON lis_qc_targets(clinic_id, test_id, active);
+
+CREATE TABLE IF NOT EXISTS lis_qc_runs (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  target_id INTEGER NOT NULL REFERENCES lis_qc_targets(id),
+  test_id INTEGER NOT NULL REFERENCES lis_tests(id),
+  level TEXT NOT NULL,
+  mean REAL NOT NULL,                                    -- the target the value was judged against, kept even if the target later changes
+  sd REAL NOT NULL,
+  value REAL NOT NULL,
+  z REAL NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pass','warn','fail')),
+  rule TEXT,
+  note TEXT,
+  run_at TEXT NOT NULL,
+  run_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_lis_qc_runs ON lis_qc_runs(clinic_id, target_id, id);

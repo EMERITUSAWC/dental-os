@@ -8,9 +8,11 @@
 {% if o.status == 'cancelled' %}<p class="muted">{{ _("Cancelled") }}: {{ o.cancel_reason }}</p>{% endif %}
 {% if o.status == 'ordered' %}<form method="post" action="{{ url_for('lis.collect', oid=o.id) }}" class="card">
   <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label for="scanned">{{ _("Scan the tube label") }}</label><input id="scanned" name="scanned" maxlength="40" autocomplete="off">
   <label for="specimen">{{ _("Specimen collected") }}</label><input id="specimen" name="specimen" maxlength="100" placeholder="{{ _('For example blood, EDTA tube') }}" required>
   <button class="primary" type="submit">{{ _("Record specimen") }}</button>
 </form>{% endif %}
+<p><a href="{{ url_for('lis.label', oid=o.id) }}">{{ _("Print specimen label") }}</a></p>
 <section class="card"><h2>{{ _("Results") }}</h2>
 <table><thead><tr><th>{{ _("Test") }}</th><th>{{ _("Normal range") }}</th><th>{{ _("Result") }}</th><th>{{ _("Flag") }}</th><th></th></tr></thead><tbody>
 {% for it in items %}{% set e = eff[loop.index0] %}<tr>

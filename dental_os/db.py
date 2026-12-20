@@ -189,6 +189,7 @@ LOCKED = ("audit_log", "audit_seals")        # 0.67: rows go in and are never ch
 LOCKED_MESSAGE = "The activity log cannot be changed or deleted."
 
 
+QC_LOCKED_MESSAGE = "A quality control run cannot be changed or deleted. Run the control again."
 PHARM_LOCKED_MESSAGE = "A dispensing record cannot be changed or deleted. Record a return with a reason."
 PHARM_CORE = ("qty", "clinic_id", "prescription_id", "prescription_item_id", "stock_item_id", "dispensed_by", "dispensed_at", "witness_id", "move_id", "note", "override_reason")
 PHARM_RETURN = ("status", "returned_by", "returned_at", "return_reason", "restocked", "return_move_id")
@@ -231,8 +232,13 @@ def lock_logs(conn):
         conn.execute(f"CREATE TRIGGER IF NOT EXISTS pharm_dispense_keep BEFORE UPDATE ON pharm_dispenses WHEN ({core}) OR (OLD.status = 'returned' AND ({back})) "
                      f"BEGIN SELECT RAISE(ABORT, '{PHARM_LOCKED_MESSAGE}'); END")
         conn.execute(f"CREATE TRIGGER IF NOT EXISTS pharm_dispense_no_delete BEFORE DELETE ON pharm_dispenses BEGIN SELECT RAISE(ABORT, '{PHARM_LOCKED_MESSAGE}'); END")
+        conn.execute(f"CREATE TRIGGER IF NOT EXISTS lis_qc_run_keep BEFORE UPDATE ON lis_qc_runs BEGIN SELECT RAISE(ABORT, '{QC_LOCKED_MESSAGE}'); END")
+        conn.execute(f"CREATE TRIGGER IF NOT EXISTS lis_qc_run_no_delete BEFORE DELETE ON lis_qc_runs BEGIN SELECT RAISE(ABORT, '{QC_LOCKED_MESSAGE}'); END")
         conn.commit()
         return
+    conn._exec("CREATE OR REPLACE FUNCTION dos_keep_qc() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+               f"RAISE EXCEPTION '{QC_LOCKED_MESSAGE}'; END $$")
+    conn._exec("CREATE OR REPLACE TRIGGER lis_qc_run_keep BEFORE UPDATE OR DELETE ON lis_qc_runs FOR EACH ROW EXECUTE FUNCTION dos_keep_qc()")
     pcore = " OR ".join(f"NEW.{f} IS DISTINCT FROM OLD.{f}" for f in PHARM_CORE)
     pback = " OR ".join(f"NEW.{f} IS DISTINCT FROM OLD.{f}" for f in PHARM_RETURN)
     conn._exec("CREATE OR REPLACE FUNCTION dos_keep_pharm() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "

@@ -3,7 +3,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import lis as L, permissions
+from .services import barcode as BC, lis as L, lisqc as Q, permissions
 from .views import _patient_or_404
 
 bp = Blueprint("lis", __name__)
@@ -93,7 +93,7 @@ def collect(oid):
     _order_or_404(oid)
     db = get_db()
     try:
-        L.collect(db, g.clinic, g.user["id"], oid, request.form.get("specimen"))
+        L.collect(db, g.clinic, g.user["id"], oid, request.form.get("specimen"), scanned=request.form.get("scanned"))
         db.commit()
         flash("Specimen recorded.", "ok")
     except L.LisError as exc:
@@ -169,3 +169,70 @@ def correct(item_id):
 def patient(pid):
     p = _patient_or_404(pid)
     return render_template("lis_patient.html", p=p, rows=L.orders(get_db(), g.clinic["id"], patient_id=pid), labels=L.STATUS)
+
+
+@bp.get("/lis/scan")
+@clinical_required
+def scan():
+    o = L.find_by_barcode(get_db(), g.clinic["id"], request.args.get("code"))
+    if not o:
+        flash("No order has that barcode.", "error")
+        return redirect(url_for("lis.home"))
+    return redirect(url_for("lis.order", oid=o["id"]))
+
+
+@bp.get("/lis/orders/<int:oid>/label")
+@clinical_required
+def label(oid):
+    o = _order_or_404(oid)
+    db = get_db()
+    p = db.execute("SELECT first_name, last_name FROM patients WHERE id = ? AND clinic_id = ?", (o["patient_id"], g.clinic["id"])).fetchone()
+    return render_template("lis_label.html", o=o, p=p, bar=BC.bars(o["order_no"]), items=L.items(db, g.clinic["id"], oid))
+
+
+@bp.get("/lis/qc")
+@clinical_required
+def qc():
+    db, cid = get_db(), g.clinic["id"]
+    return render_template("lis_qc.html", rows=Q.targets(db, cid), tests=L.tests(db, cid, active_only=True), levels=Q.LEVELS, status=Q.STATUS,
+                           is_manager=g.user["role"] == "manager")
+
+
+@bp.post("/lis/qc/targets")
+@manager_required
+def qc_target():
+    db, f = get_db(), request.form
+    try:
+        Q.save_target(db, g.clinic, g.user["id"], f.get("test_id", type=int), f.get("level"), f.get("lot"), f.get("mean"), f.get("sd"))
+        db.commit()
+        flash("Control target saved.", "ok")
+    except Q.QcError as exc:
+        _fail(exc)
+    return redirect(url_for("lis.qc"))
+
+
+@bp.post("/lis/qc/run")
+@clinical_required
+def qc_run():
+    db, f = get_db(), request.form
+    t = Q.get_target(db, g.clinic["id"], f.get("target_id", type=int))
+    if not t:
+        abort(404)
+    try:
+        Q.record_run(db, g.clinic, g.user["id"], t["id"], f.get("value"), f.get("note"))
+        db.commit()
+        flash("Control run recorded.", "ok")
+    except Q.QcError as exc:
+        _fail(exc)
+    return redirect(url_for("lis.qc_chart", tid=t["id"]))
+
+
+@bp.get("/lis/qc/targets/<int:tid>")
+@clinical_required
+def qc_chart(tid):
+    db, cid = get_db(), g.clinic["id"]
+    t = Q.get_target(db, cid, tid)
+    if not t:
+        abort(404)
+    test = L.get_test(db, cid, t["test_id"])
+    return render_template("lis_qc_chart.html", t=t, test=test, points=Q.chart(db, cid, tid), runs=Q.runs(db, cid, tid), levels=Q.LEVELS, status=Q.STATUS)

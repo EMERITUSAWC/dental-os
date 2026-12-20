@@ -10,7 +10,10 @@
     <li>{{ _("Waiting for results") }}: {{ att.to_result }}</li>
     <li>{{ _("Ready to release") }}: {{ att.to_release }}</li>
     <li>{{ _("Critical results not yet released") }}: <strong>{{ att.critical }}</strong></li>
+    <li>{{ _("Quality control runs rejected") }}: <strong>{{ att.qc_failed }}</strong></li>
+    <li>{{ _("Quality control runs due today") }}: {{ att.qc_due }}</li>
   </ul>
+  <form method="get" action="{{ url_for('lis.scan') }}"><label for="code">{{ _("Scan a specimen label") }}</label> <input id="code" name="code" maxlength="40" autocomplete="off" autofocus> <button type="submit">{{ _("Find order") }}</button></form>
   <p class="muted small">{{ _("To order a test, open the patient and choose their Lab results tab.") }}</p>
 </section>
 <section class="card"><h2>{{ _("Orders") }}</h2>

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Specimen label") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Specimen label") }}</h1>
+<div class="card" style="max-width:420px">
+  <svg viewBox="0 0 {{ bar[0] }} {{ bar[1] }}" width="{{ bar[0] }}" height="{{ bar[1] }}" role="img" aria-label="{{ _('Barcode') }}"><rect width="{{ bar[0] }}" height="{{ bar[1] }}" fill="#fff"/><g fill="#000">{% for x, w in bar[2] %}<rect x="{{ x }}" y="0" width="{{ w }}" height="{{ bar[1] }}"/>{% endfor %}</g></svg>
+  <p><strong>{{ o.order_no }}</strong><br>{{ p.first_name }} {{ p.last_name }}<br>{% for it in items %}{{ it.name }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+  <p class="muted small">{{ _("The barcode holds only the order number.") }}</p>
+</div>
+<p><button type="button" onclick="window.print()">{{ _("Print") }}</button> <a href="{{ url_for('lis.order', oid=o.id) }}">{{ _("Back") }}</a></p>
+{% endblock %}

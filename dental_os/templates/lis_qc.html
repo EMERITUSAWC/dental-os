@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_lis_tabs.html" import tabs with context %}
+{% block title %}{{ _("Quality control") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Quality control") }}</h1>
+{{ tabs('qc') }}
+<p class="muted">{{ _("Run the control material at every active level each day before entering results. A rejected run holds results for that test until a run passes. A test with no control targets is not held.") }}</p>
+<section class="card"><h2>{{ _("Control targets") }}</h2>
+  {% if rows %}<table><thead><tr><th>{{ _("Test") }}</th><th>{{ _("Level") }}</th><th>{{ _("Lot") }}</th><th>{{ _("Target") }}</th><th>{{ _("Last run") }}</th><th>{{ _("Record a run") }}</th></tr></thead><tbody>
+  {% for r in rows %}<tr><td><a href="{{ url_for('lis.qc_chart', tid=r.id) }}">{{ r.code }} {{ r.test_name }}</a></td><td>{{ _(levels[r.level]) }}</td><td>{{ r.lot }}</td>
+    <td>{{ r.mean }} ± {{ r.sd }} {{ r.unit }}</td><td>{% if r.last_status %}{{ _(status[r.last_status]) }}, {{ r.last_run_at }}{% else %}-{% endif %}</td>
+    <td><form method="post" action="{{ url_for('lis.qc_run') }}" class="row"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="target_id" value="{{ r.id }}">
+      <input name="value" inputmode="decimal" required size="8" aria-label="{{ _('Control result') }}"><button type="submit">{{ _("Save") }}</button></form></td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">{{ _("No control targets yet.") }}</p>{% endif %}
+</section>
+{% if is_manager %}<section class="card"><h2>{{ _("Add a control target") }}</h2>
+  <p class="muted small">{{ _("A new lot for the same test and level replaces the old target and starts a fresh chart.") }}</p>
+  <form method="post" action="{{ url_for('lis.qc_target') }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label>{{ _("Test") }} <select name="test_id">{% for t in tests %}<option value="{{ t.id }}">{{ t.code }} {{ t.name }}</option>{% endfor %}</select></label>
+    <label>{{ _("Level") }} <select name="level">{% for k, v in levels.items() %}<option value="{{ k }}">{{ _(v) }}</option>{% endfor %}</select></label>
+    <label>{{ _("Lot") }} <input name="lot" maxlength="40" required></label>
+    <label>{{ _("Mean") }} <input name="mean" inputmode="decimal" required size="8"></label>
+    <label>{{ _("Standard deviation") }} <input name="sd" inputmode="decimal" required size="8"></label>
+    <button class="primary" type="submit">{{ _("Save") }}</button></form>
+</section>{% endif %}
+{% endblock %}

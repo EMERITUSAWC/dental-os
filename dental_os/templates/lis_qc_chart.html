@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "_lis_tabs.html" import tabs with context %}
+{% block title %}{{ _("Quality control") }}{% endblock %}
+{% block body %}
+<h1>{{ test.code }} {{ test.name }}: {{ _(levels[t.level]) }}</h1>
+{{ tabs('qc') }}
+<p>{{ _("Target") }}: {{ t.mean }} ± {{ t.sd }} {{ test.unit }} · {{ _("Lot") }} {{ t.lot }}</p>
+{% set w = 640 %}{% set h = 240 %}{% set n = points|length %}
+<svg viewBox="0 0 {{ w }} {{ h }}" width="100%" role="img" aria-label="{{ _('Control chart') }}" style="max-width:700px;background:#fff">
+  {% for k in [-3, -2, -1, 0, 1, 2, 3] %}{% set y = h / 2 - k * (h / 7.4) %}
+  <line x1="30" x2="{{ w - 10 }}" y1="{{ y }}" y2="{{ y }}" stroke="{{ '#c33' if k in (-3, 3) else ('#d90' if k in (-2, 2) else '#999') }}" stroke-width="{{ 1.5 if k == 0 else 1 }}" {% if k not in (0,) %}stroke-dasharray="4 3"{% endif %}/>
+  <text x="2" y="{{ y + 4 }}" font-size="11">{{ '%+d' % k if k else '0' }}</text>{% endfor %}
+  {% if n > 1 %}<polyline fill="none" stroke="#369" stroke-width="1.5" points="{% for p in points %}{{ 40 + loop.index0 * ((w - 60) / (n - 1)) }},{{ [[h / 2 - p.z * (h / 7.4), 4]|max, h - 4]|min }} {% endfor %}"/>{% endif %}
+  {% for p in points %}<circle cx="{{ 40 + (loop.index0 * ((w - 60) / (n - 1)) if n > 1 else (w - 60) / 2) }}" cy="{{ [[h / 2 - p.z * (h / 7.4), 4]|max, h - 4]|min }}" r="4" fill="{{ '#c33' if p.status == 'fail' else ('#d90' if p.status == 'warn' else '#2a7') }}"><title>{{ p.run_at }}: {{ p.value }}</title></circle>{% endfor %}
+</svg>
+<p class="muted small">{{ _("Lines show standard deviations from the target mean. Green is in control, amber a warning, red rejected.") }}</p>
+<section class="card"><h2>{{ _("Recent runs") }}</h2>
+  {% if runs %}<table><thead><tr><th>{{ _("When") }}</th><th>{{ _("Result") }}</th><th>{{ _("Status") }}</th><th>{{ _("Rule") }}</th><th>{{ _("By") }}</th></tr></thead><tbody>
+  {% for r in runs %}<tr><td>{{ r.run_at }}</td><td>{{ r.value }}</td><td>{{ _(status[r.status]) }}</td><td>{{ r.rule or '' }}</td><td>{{ r.by_name }}</td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">{{ _("No runs yet.") }}</p>{% endif %}
+</section>
+<p><a href="{{ url_for('lis.qc') }}">{{ _("Back") }}</a></p>
+{% endblock %}

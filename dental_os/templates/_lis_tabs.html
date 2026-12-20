@@ -1,6 +1,7 @@
 {% macro tabs(active) %}
 <nav class="tabs" aria-label="{{ _('Laboratory') }}">
   <a href="{{ url_for('lis.home') }}" class="{{ 'on' if active == 'home' }}">{{ _("Orders") }}</a>
+  <a href="{{ url_for('lis.qc') }}" class="{{ 'on' if active == 'qc' }}">{{ _("Quality control") }}</a>
   {% if user.role == 'manager' %}<a href="{{ url_for('lis.catalogue') }}" class="{{ 'on' if active == 'catalogue' }}">{{ _("Test catalogue") }}</a>{% endif %}
 </nav>
 {% endmacro %}
