@@ -4567,3 +4567,27 @@ CREATE TABLE IF NOT EXISTS hiv_counselling (
 );
 CREATE INDEX IF NOT EXISTS idx_hiv_counselling_case ON hiv_counselling(clinic_id, case_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_hiv_counselling_day ON hiv_counselling(clinic_id, case_id, held_on) WHERE void_reason = '';
+
+-- 0.149: cervical cancer screening register. One row per screen: HPV DNA, VIA or cytology, the result, a triage result for a positive HPV
+-- DNA test, and the treatment of a positive screen (WHO guideline for screening and treatment of cervical pre-cancer lesions, 2021).
+CREATE TABLE IF NOT EXISTS cervical_screens (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  screened_on TEXT NOT NULL,
+  method TEXT NOT NULL CHECK (method IN ('hpv_dna','via','cytology')),
+  result TEXT NOT NULL CHECK (result IN ('negative','positive','suspected_cancer')),
+  triage TEXT NOT NULL DEFAULT '' CHECK (triage IN ('','negative','positive')),
+  treatment TEXT NOT NULL DEFAULT '' CHECK (treatment IN ('','thermal_ablation','cryotherapy','leep','referred')),
+  treated_on TEXT,
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (triage = '' OR (method = 'hpv_dna' AND result = 'positive')),
+  CHECK ((treatment = '') = (treated_on IS NULL)),
+  CHECK (treated_on IS NULL OR (treated_on >= screened_on AND result != 'negative' AND triage != 'negative')),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_cervical_screens_patient ON cervical_screens(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cervical_screens_day ON cervical_screens(clinic_id, patient_id, screened_on) WHERE void_reason = '';
