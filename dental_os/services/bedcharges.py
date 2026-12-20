@@ -10,7 +10,7 @@ again. The money goes through the ordinary account, so a closed accounting perio
 Dated rates (0.132). A ward can have a rate that starts on a day. A stay is charged with the rate in force on the day it ended (the whole
 stay at that one rate, not split at the change), so a stay from before a rise is still charged the old rate when it is charged late. A ward
 with no dated rate keeps its single rate. Charges already made never change.
-Rates for one bed (0.151). A bed can have its own daily rate from a day, for a private room or a bed with a monitor. A stay is charged with the
+Rates for one bed (0.196). A bed can have its own daily rate from a day, for a private room or a bed with a monitor. A stay is charged with the
 bed's rate in force on the day it ended; before the bed's first day, or for a bed with none, the ward's rate is used. A bed that has its own
 rate does not follow a later change to the ward's rate: its own latest rate stays until a manager gives it another or removes it. A zero rate
 on a bed means the stay cannot be charged, as it does for a ward. Charges already made never change.
@@ -114,7 +114,7 @@ def remove_rate_change(db, clinic, user_id, change_id):
     audit.log(db, cid, user_id, "ward.rate_change_remove", "ward", row["ward_id"])
 
 
-# ------------------------------------------------------------------------------------------------------------ rates for one bed (0.151)
+# ------------------------------------------------------------------------------------------------------------ rates for one bed (0.196)
 def bed_rate_on(db, cid, bid, day):
     """One bed's own daily rate on a day: the latest that started on or before it. None when the bed has none yet (the ward's rate applies)."""
     row = db.execute("""SELECT daily_rate_p FROM bed_rate_changes WHERE clinic_id = ? AND bed_id = ? AND effective_from <= ?

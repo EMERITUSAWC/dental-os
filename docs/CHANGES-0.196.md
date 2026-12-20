@@ -1,4 +1,4 @@
-# Changes in 0.151: a daily rate for one bed
+# Changes in 0.196: a daily rate for one bed
 
 Since 0.82 a stay in a bed is charged at the daily rate of its ward, and since 0.132 that rate can start on a day. A ward has one rate, so
 every bed in it costs the same. A private room, a bed with a monitor or a side room costs more than the bed next to it. This version lets a
@@ -29,7 +29,7 @@ Intensive care needed no change: an intensive care ward already has its own rate
   typed by anyone.
 - The new table `bed_rate_changes` holds no patient data and is listed in `privacy.NOT_RECORDS`. It has a `clinic_id` and code filters by it.
 - Charging many stays at once (`hospitalbill.charge_clear`) uses `bedcharges.charge`, so it prices stays by bed too.
-- New French file `i18n_fr_staff151.py`.
+- New French file `i18n_fr_staff196.py`.
 
 ## What it does not do
 

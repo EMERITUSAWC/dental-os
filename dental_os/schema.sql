@@ -3871,7 +3871,7 @@ CREATE TABLE IF NOT EXISTS ward_rate_changes (
 );
 CREATE INDEX IF NOT EXISTS idx_ward_rate_changes_ward ON ward_rate_changes(clinic_id, ward_id, effective_from);
 
--- 0.151 bed charges: a rate for one bed from a given day (a private room, a bed with a monitor). No row means the ward's rate applies.
+-- 0.196 bed charges: a rate for one bed from a given day (a private room, a bed with a monitor). No row means the ward's rate applies.
 CREATE TABLE IF NOT EXISTS bed_rate_changes (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),

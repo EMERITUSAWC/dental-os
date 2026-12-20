@@ -1,6 +1,6 @@
-"""French for version 0.151: a rate for one bed."""
+"""French for version 0.196: a rate for one bed."""
 
-STAFF151 = {
+STAFF196 = {
     'Own rate for this bed': 'Tarif propre à ce lit',
     'Rate today for this bed': 'Tarif du jour pour ce lit',
     "Uses the ward's rate": 'Utilise le tarif du service',
@@ -12,7 +12,7 @@ STAFF151 = {
     "Save the bed's rate": 'Enregistrer le tarif du lit',
 }
 
-MESSAGES151 = {
+MESSAGES196 = {
     'Bed rate saved.': 'Tarif du lit enregistré.',
     'Bed rate removed.': 'Tarif du lit retiré.',
 }

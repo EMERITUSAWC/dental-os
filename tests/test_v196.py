@@ -1,4 +1,4 @@
-"""v0.151: a rate for one bed. A ward has a daily rate, but a private room in a general ward, or a bed with a monitor, costs more. A manager
+"""v0.196: a rate for one bed. A ward has a daily rate, but a private room in a general ward, or a bed with a monitor, costs more. A manager
 gives a bed its own rate that starts on a day. A stay is charged with the bed's rate in force on the day the stay ended; before the bed's first
 day, or for a bed with none, the ward's rate is used as before. A rate that starts after a stay ended never touches it, so a late charge still
 uses the old rate. Charges already made never change. The wards, beds and rates here are made up."""
