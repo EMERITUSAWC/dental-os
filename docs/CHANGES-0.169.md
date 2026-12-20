@@ -34,4 +34,11 @@ Theatre cases could be charged as a whole (0.94 tariff groups), but nothing reco
 
 ## Tests
 
-`tests.test_v169` (10 tests).
+`tests.test_v169` (12 tests).
+
+What was run:
+
+- SQLite: `tests.test_v09 tests.test_v87 tests.test_v94 tests.test_v107 tests.test_v168 tests.test_v169`, 315 tests, OK.
+- PostgreSQL 16: the same modules, 317 tests, OK (2 skipped). After the last test was added, `tests.test_v169 tests.test_v57` again on PostgreSQL, 21 tests, OK (4 skipped).
+- Deliberate breaks: 57 changes to the new code, one at a time. 56 are caught. The one that survives is the check that an empty lot finds nobody in `by_lot`: an empty lot already matches no implant, because every implant has a lot, so nothing a user can see changes.
+- The whole suite was not run for this step, and it has not been tried in a real browser.

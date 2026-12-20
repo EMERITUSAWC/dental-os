@@ -96,6 +96,8 @@ class Using(Svc):
         self.assertEqual(self.conn.execute("SELECT lot FROM theatre_item_uses WHERE id = ?", (typed,)).fetchone()[0], "XY-77")
         self.assertEqual(self.conn.execute("SELECT batch_move_id, qty FROM theatre_use_batches WHERE use_id = ?", (typed,)).fetchone()[:], (self.lot_b, 1))
         self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'theatre.item_use'").fetchone()[0], "implant, 1 units")
+        TI.use(self.conn, self.clinic, a, cid, self.gauze, 3, now=mins(82))
+        self.conn.commit()
         self.assertEqual([r["lot"] for r in TI.implants_for_patient(self.conn, 1, 1)], ["LOT-A1", "XY-77"])
 
     def test_an_item_off_the_list_cannot_be_used(self):
