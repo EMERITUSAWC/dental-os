@@ -1,4 +1,4 @@
-"""Repeat prescription pages (version 0.172): the repeats due today, a person's repeats, one repeat with its issues, and authorising a written
+"""Repeat prescription pages (version 0.173): the repeats due today, a person's repeats, one repeat with its issues, and authorising a written
 prescription as a repeat. Clinical staff only; the service decides who may do each step."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 

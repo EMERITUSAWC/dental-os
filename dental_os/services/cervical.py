@@ -1,8 +1,8 @@
-"""Cervical cancer screening register (version 0.155): screening tests, triage, treatment and what is due next for each woman, from WHO's
+"""Cervical cancer screening register (version 0.156): screening tests, triage, treatment and what is due next for each woman, from WHO's
 guideline for screening and treatment of cervical pre-cancer lesions (second edition, 2021).
 
 What is due:
-- the first screen from the 30th birthday, or the 25th for a woman on the HIV register (0.154);
+- the first screen from the 30th birthday, or the 25th for a woman on the HIV register (0.155);
 - after a negative screen, the next one: 5 years after an HPV DNA test (WHO advises every 5 to 10 years; the register keeps the shorter end),
   3 years after an HPV DNA test for a woman living with HIV (WHO: every 3 to 5 years), and 3 years after VIA or cytology (WHO's interval where
   HPV DNA testing is not yet in use);

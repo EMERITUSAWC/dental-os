@@ -1,187 +1,227 @@
-"""v0.163: nursing shift handover for a ward in ISBAR order: started by the person going off shift, an entry for everyone in a bed, given, then
-accepted by someone else and locked; one handover being written per ward; list and report. All data here is made up."""
+"""v0.163: pressure ulcer prevention and care for adults admitted: risk assessment and reassessment (judgement, or a scale with its score; skin
+assessment), changes of position at least every 6 hours (at risk) or 4 hours (high risk), ulcers by category, present on admission or acquired,
+healed; board and report (NICE CG179; international classification 2019). All data here is made up."""
 from tests.test_v86 import Svc as Base, mins, stamp, TODAY
-from dental_os.services import handover as H, merge, privacy, visits as V, wards as W
+from dental_os.services import merge, pressure as PR, privacy, visits as V
 
 
 class Svc(Base):
     def setUp(self):
         super().setUp()
-        self.ward = W.add_ward(self.conn, self.clinic, 1, "Ward A", "general")
-        self.b1 = W.add_bed(self.conn, self.clinic, 1, self.ward, "A1")
-        self.b2 = W.add_bed(self.conn, self.clinic, 1, self.ward, "A2")
-        self.other_ward = W.add_ward(self.conn, self.clinic, 1, "Ward B", "general")
-        self.b3 = W.add_bed(self.conn, self.clinic, 1, self.other_ward, "B1")
+        self.conn.execute("UPDATE patients SET dob = '1950-01-01' WHERE id IN (1, 2)")
         self.conn.commit()
 
-    def admit(self, pid, bed, at=0):
-        vid = V.arrive(self.conn, self.clinic, 1, pid, "inpatient", now=mins(at))
-        W.assign(self.conn, self.clinic, 1, vid, bed, now=mins(at))
+    def person(self, dob="1940-01-01"):
+        pid = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, dob, phone) VALUES (1, 'Esi', 'Test', ?, '0200000000')",
+                                (dob,)).lastrowid
+        self.conn.commit()
+        return pid
+
+    def stay(self, pid=1, at=0, kind="inpatient"):
+        vid = V.arrive(self.conn, self.clinic, 1, pid, kind, now=mins(at))
         self.conn.commit()
         return vid
 
-    def begin(self, who="asst", ward=None, at=60):
-        hid = H.start(self.conn, self.clinic, self.user(who), ward or self.ward, now=mins(at))
+    def ass(self, vid, risk="high", scale="braden", score=11, skin=True, at=30):
+        a = PR.assess(self.conn, self.clinic, self.user("dent"), vid, risk, scale, score, skin, at=stamp(mins(at)), now=mins(at))
         self.conn.commit()
-        return hid
+        return a
 
-    def entry(self, hid, vid, who="asst", s="Day 2 after hip repair", b="", a="Pain controlled, eating", r="Sit out of bed at 8 am"):
-        H.write(self.conn, self.clinic, self.user(who), hid, vid, s, b, a, r)
+    def turn(self, vid, at):
+        PR.turn(self.conn, self.clinic, self.user("asst"), vid, at=stamp(mins(at)), now=mins(at))
         self.conn.commit()
 
-    def hrefused(self, fn, *a, **kw):
-        tabs = ("shift_handovers", "handover_entries")
+    def ulcer(self, vid, cat="2", adm=False, at=40, site="Left heel", device=False):
+        u = PR.add_ulcer(self.conn, self.clinic, self.user("asst"), vid, site, cat, adm, device, at=stamp(mins(at)), now=mins(at))
+        self.conn.commit()
+        return u
+
+    def prefused(self, fn, *a, **kw):
+        tabs = ("pressure_assessments", "pressure_turns", "pressure_ulcers")
         snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
-        with self.assertRaises(H.HandoverError) as cm:
+        kw.setdefault("now", mins(3000))
+        with self.assertRaises(PR.PressureError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
         self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
         return str(cm.exception)
 
 
-class Flow(Svc):
-    def test_start(self):
-        a = self.user("asst")
-        self.assertIn("clinical staff", self.hrefused(H.start, self.user("desk"), self.ward, now=mins(1)))
-        for w in (9999, True, str(self.ward)):
-            self.assertIn("not found", self.hrefused(H.start, a, w, now=mins(1)))
-        self.conn.execute("UPDATE wards SET active = 0 WHERE id = ?", (self.other_ward,))
-        self.assertIn("not in use", self.hrefused(H.start, a, self.other_ward, now=mins(1)))
-        hid = self.begin(at=60)
-        r = self.conn.execute("SELECT * FROM shift_handovers WHERE id = ?", (hid,)).fetchone()
-        self.assertEqual((r["status"], r["started_by"], r["started_at"], r["ward_id"]), ("draft", a["id"], stamp(mins(60)), self.ward))
-        self.assertIn("already being written", self.hrefused(H.start, self.user("dent"), self.ward, now=mins(61)))
-        with self.assertRaises(H.HandoverError):
-            H.start(self.conn, self.other, self.user("mgr2"), self.ward, now=mins(1))
+class Assess(Svc):
+    def test_assess(self):
+        vid = self.stay()
+        d = self.user("dent")
+        self.assertIn("clinical staff", self.prefused(PR.assess, self.user("desk"), vid, "high"))
+        out = self.reg(pid=2, at=0)
+        self.conn.commit()
+        for v, words in ((9999, "going on"), (True, "going on"), (str(vid), "going on"), (out, "going on")):
+            self.assertIn(words, self.prefused(PR.assess, d, v, "high"))
+        for args, words in ((("severe",), "risk, from the list"), ((None,), "risk, from the list"), (("high", "other", 5), "scale used"),
+                            (("high", "judgement", 12), "not with clinical judgement"), (("high", "braden", None), "score on the scale"),
+                            (("high", "braden", "12"), "score on the scale"), (("high", "waterlow", 100), "score on the scale"),
+                            (("high", "norton", -1), "score on the scale"), (("high", "braden", True), "score on the scale")):
+            self.assertIn(words, self.prefused(PR.assess, d, vid, *args))
+        self.assertIn("before the stay began", self.prefused(PR.assess, d, vid, "high", at=stamp(mins(-1))))
+        self.assertIn("future", self.prefused(PR.assess, d, vid, "high", at=stamp(mins(3001))))
+        self.assertIn("2026-12-31 14:30", self.prefused(PR.assess, d, vid, "high", at="now"))
+        self.conn.execute("UPDATE patients SET dob = '2008-12-09' WHERE id = 1")
+        self.assertIn("18 or over", self.prefused(PR.assess, d, vid, "high", at=stamp(mins(5))))
+        self.conn.execute("UPDATE patients SET dob = NULL WHERE id = 1")
+        self.assertIn("date of birth", self.prefused(PR.assess, d, vid, "high"))
+        self.conn.execute("UPDATE patients SET dob = '2008-12-08' WHERE id = 1")
+        self.conn.commit()
+        a = self.ass(vid, "at_risk", "judgement", None, "yes", at=30)
+        r = self.conn.execute("SELECT * FROM pressure_assessments WHERE id = ?", (a,)).fetchone()
+        self.assertEqual((r["kind"], r["risk"], r["scale"], r["score"], r["skin_checked"], r["assessed_at"], r["patient_id"]),
+                         ("admission", "at_risk", "judgement", None, 0, stamp(mins(30)), 1))
+        self.assertIn("last assessment", self.prefused(PR.assess, d, vid, "high", at=stamp(mins(29))))
+        b = self.ass(vid, "high", "waterlow", 0, True, at=31)
+        self.assertEqual(self.conn.execute("SELECT kind, score, skin_checked FROM pressure_assessments WHERE id = ?", (b,)).fetchone()[:], ("review", 0, 1))
+        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'pressure.assess' ORDER BY id")], ["at_risk", "high"])
+        day = self.stay(pid=2, at=1, kind="day_case")
+        self.ass(day, "none", "norton", 99, False, at=2)
+        with self.assertRaises(PR.PressureError):
+            PR.assess(self.conn, self.other, self.user("mgr2"), vid, "high", now=mins(50))
         self.conn.rollback()
 
-    def test_entries_give_accept(self):
-        v1 = self.admit(1, self.b1)
-        v2 = self.admit(2, self.b2)
-        elsewhere = self.admit(self.person(), self.b3)
-        hid = self.begin()
-        a, d = self.user("asst"), self.user("dent")
-        ok = ("Situation here", "", "Stable", "Check at 8")
-        self.assertIn("clinical staff", self.hrefused(H.write, self.user("desk"), hid, v1, *ok))
-        self.assertIn("not found", self.hrefused(H.write, a, 9999, v1, *ok))
-        self.assertIn("who started the handover", self.hrefused(H.write, d, hid, v1, *ok))
-        for v in (elsewhere, 9999, True, str(v1)):
-            self.assertIn("in a bed on this ward", self.hrefused(H.write, a, hid, v, *ok))
-        for args, words in ((("", "", "Stable", "Check"), "situation"), (("ab", "", "Stable", "Check"), "situation"),
-                            ((None, "", "Stable", "Check"), "situation"), (("Sit", "", "", "Check"), "assessment"), (("Sit", "", "Stable", "  "), "recommendation"),
-                            (("x" * 301, "", "Stable", "Check"), "300 characters"), (("Sit", "y" * 301, "Stable", "Check"), "300 characters"),
-                            (("Sit", "", "z" * 301, "Check"), "300 characters"), (("Sit", "", "Stable", "w" * 301), "300 characters")):
-            self.assertIn(words, self.hrefused(H.write, a, hid, v1, *args))
-        self.assertIn("who started the handover", self.hrefused(H.give, d, hid))
-        self.entry(hid, v1, s="  First  draft ")
-        self.assertIn("everyone in a bed", self.hrefused(H.give, a, hid))
-        self.entry(hid, v1, s="Day 2 after hip repair", b="Diabetic")
-        rows = self.conn.execute("SELECT bed, situation, background, patient_id FROM handover_entries WHERE handover_id = ?", (hid,)).fetchall()
-        self.assertEqual([tuple(r) for r in rows], [("A1", "Day 2 after hip repair", "Diabetic", 1)])
-        self.entry(hid, v2)
-        self.assertIn("not been given", self.hrefused(H.accept, d, hid))
-        H.give(self.conn, self.clinic, a, hid, now=mins(70))
-        self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT status, given_at FROM shift_handovers WHERE id = ?", (hid,)).fetchone()[:], ("given", stamp(mins(70))))
-        self.assertIn("already been given", self.hrefused(H.give, a, hid))
-        self.assertIn("can no longer change", self.hrefused(H.write, a, hid, v1, *ok))
-        self.assertIn("someone else", self.hrefused(H.accept, a, hid))
-        self.assertIn("clinical staff", self.hrefused(H.accept, self.user("desk"), hid))
-        H.accept(self.conn, self.clinic, d, hid, now=mins(85))
-        self.conn.commit()
-        r = self.conn.execute("SELECT status, received_by, received_at FROM shift_handovers WHERE id = ?", (hid,)).fetchone()
-        self.assertEqual(tuple(r), ("accepted", d["id"], stamp(mins(85))))
-        self.assertIn("already been accepted", self.hrefused(H.accept, self.user("mgr"), hid))
-        self.assertEqual([x[0] for x in self.conn.execute("SELECT detail FROM audit_log WHERE action LIKE 'handover.%'")], [""] * 6)
-        f = H.for_ward(self.conn, 1, self.ward)
-        self.assertEqual((f["current"], f["last"]["id"], [e["bed"] for e in f["last_entries"]]), (None, hid, ["A1", "A2"]))
-        again = self.begin(at=90)
-        self.assertEqual(H.for_ward(self.conn, 1, self.ward)["current"]["id"], again)
+    def test_turns_and_due(self):
+        vid = self.stay()
+        a = self.user("asst")
+        self.assertIn("Assess the pressure ulcer risk first", self.prefused(PR.turn, a, vid))
+        self.assertIn("clinical staff", self.prefused(PR.turn, self.user("desk"), vid))
+        self.ass(vid, "at_risk", at=10)
+        self.assertEqual(PR.due(self.conn, 1, vid, mins(10 + 360))["overdue"], False)
+        d = PR.due(self.conn, 1, vid, mins(10 + 361))
+        self.assertEqual((d["since"], d["hours"], d["overdue"]), (stamp(mins(10)), 6, True))
+        self.assertIn("before the last one", self.prefused(PR.turn, a, vid, at=stamp(mins(9))))
+        self.assertIn("future", self.prefused(PR.turn, a, vid, at=stamp(mins(3001))))
+        self.turn(vid, 100)
+        self.assertIn("already recorded at that minute", self.prefused(PR.turn, a, vid, at=stamp(mins(100))))
+        self.assertIn("before the last one", self.prefused(PR.turn, a, vid, at=stamp(mins(99))))
+        self.assertEqual(PR.due(self.conn, 1, vid, mins(100 + 361))["since"], stamp(mins(100)))
+        self.ass(vid, "high", at=200)
+        self.assertEqual(PR.due(self.conn, 1, vid, mins(200 + 240))["overdue"], False)
+        self.assertEqual(PR.due(self.conn, 1, vid, mins(200 + 241))["overdue"], True)
+        self.ass(vid, "none", "judgement", None, at=300)
+        d = PR.due(self.conn, 1, vid, mins(3000))
+        self.assertEqual((d["latest"]["risk"], d["since"], d["hours"], d["overdue"]), ("none", None, None, False))
+        self.assertEqual(PR.due(self.conn, 1, self.stay(pid=2, at=0), mins(5))["latest"], None)
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'pressure.turn'").fetchone()[0], "")
 
-    def test_empty_ward_and_people(self):
-        hid = self.begin(ward=self.other_ward)
-        self.assertIn("nobody to hand over", self.hrefused(H.give, self.user("asst"), hid))
-        v = self.admit(1, self.b1)
-        done = self.admit(2, self.b2)
-        V.finish(self.conn, self.clinic, 1, done, "home", now=mins(30))
+    def test_ulcers(self):
+        vid = self.stay()
+        a = self.user("asst")
+        self.assertIn("clinical staff", self.prefused(PR.add_ulcer, self.user("desk"), vid, "Heel", "2", False))
+        for args, words in ((("", "2", False), "Say where"), (("H", "2", False), "Say where"), ((None, "2", False), "Say where"),
+                            (("x" * 41, "2", False), "40 characters"), (("Heel", "5", False), "category"), (("Heel", 2, False), "category"),
+                            (("Heel", "2", None), "on admission"), (("Heel", "2", "no"), "on admission"), (("Heel", "2", 0), "on admission")):
+            self.assertIn(words, self.prefused(PR.add_ulcer, a, vid, *args))
+        self.assertIn("before the stay began", self.prefused(PR.add_ulcer, a, vid, "Heel", "2", False, at=stamp(mins(-1))))
+        u = self.ulcer(vid, "deep_tissue", True, at=20, site="  Left   heel ", device="yes")
+        r = self.conn.execute("SELECT * FROM pressure_ulcers WHERE id = ?", (u,)).fetchone()
+        self.assertEqual((r["site"], r["category"], r["on_admission"], r["device_related"], r["found_at"]), ("Left heel", "deep_tissue", 1, 0, stamp(mins(20))))
+        self.ulcer(vid, "mucosal", False, at=21, device=True)
+        self.assertEqual(self.conn.execute("SELECT device_related FROM pressure_ulcers ORDER BY id DESC").fetchone()[0], 1)
+        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'pressure.ulcer' ORDER BY id")], ["deep_tissue", "mucosal"])
+        self.assertIn("not found", self.prefused(PR.heal, a, 9999))
+        self.assertIn("not found", self.prefused(PR.heal, a, True))
+        self.assertIn("before it was found", self.prefused(PR.heal, a, u, at=stamp(mins(19))))
+        PR.heal(self.conn, self.clinic, a, u, now=mins(500))
         self.conn.commit()
-        self.assertEqual([p["visit_id"] for p in H.people(self.conn, 1, self.ward)], [v])
-        self.assertEqual(H.people(self.conn, 2, self.ward), [])
-
-    def person(self):
-        pid = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, dob, phone) VALUES (1, 'Esi', 'Test', '1970-01-01', '0200000000')").lastrowid
-        self.conn.commit()
-        return pid
+        self.assertEqual(self.conn.execute("SELECT healed_at, healed_by FROM pressure_ulcers WHERE id = ?", (u,)).fetchone()[:], (stamp(mins(500)), a["id"]))
+        self.assertIn("already marked healed", self.prefused(PR.heal, a, u))
+        with self.assertRaises(PR.PressureError):
+            PR.heal(self.conn, self.other, self.user("mgr2"), u + 1, now=mins(500))
+        self.conn.rollback()
 
 
-class Lists(Svc):
-    def test_waiting_and_report(self):
-        empty = H.report(self.conn, self.clinic, TODAY, TODAY)
-        self.assertEqual(empty, {"given": 0, "accepted": 0, "median_minutes": None, "waiting": 0})
-        v1 = self.admit(1, self.b1)
-        v3 = self.admit(2, self.b3)
-        h1 = self.begin(at=10)
-        h2 = self.begin(ward=self.other_ward, at=5)
-        self.assertEqual([h["id"] for h in H.waiting(self.conn, self.clinic)], [h2, h1])
-        self.entry(h1, v1)
-        self.entry(h2, v3)
-        for hid, give_at, take_at in ((h1, 20, 30), (h2, 25, None)):
-            H.give(self.conn, self.clinic, self.user("asst"), hid, now=mins(give_at))
-            if take_at:
-                H.accept(self.conn, self.clinic, self.user("dent"), hid, now=mins(take_at))
-        self.conn.commit()
-        self.assertEqual([h["id"] for h in H.waiting(self.conn, self.clinic)], [h2])
-        h3 = self.begin(at=40)
-        self.entry(h3, v1)
-        H.give(self.conn, self.clinic, self.user("asst"), h3, now=mins(50))
-        H.accept(self.conn, self.clinic, self.user("dent"), h3, now=mins(80))
-        self.conn.commit()
-        r = H.report(self.conn, self.clinic, TODAY, TODAY)
-        self.assertEqual(r, {"given": 3, "accepted": 2, "median_minutes": 20.0, "waiting": 1})
-        self.assertEqual(H.report(self.conn, self.clinic, "2026-12-09", "2026-12-09")["given"], 0)
-        self.assertEqual(H.report(self.conn, self.other, TODAY, TODAY)["given"], 0)
-        self.assertEqual(H.waiting(self.conn, self.other), [])
+class Board(Svc):
+    def test_board(self):
+        a = self.stay(pid=1, at=0)
+        b = self.stay(pid=2, at=5)
+        c = self.stay(pid=self.person(), at=6)
+        self.stay(pid=self.person("2015-01-01"), at=0)
+        self.stay(pid=self.person(None), at=0)
+        x = PR.board(self.conn, self.clinic, now=mins(60))
+        self.assertEqual(([v["id"] for v in x["unassessed"]], x["no_skin"], x["turn_due"]), ([a, b, c], [], []))
+        self.ass(a, "high", skin=False, at=10)
+        self.ass(b, "at_risk", "judgement", None, False, at=10)
+        self.ass(c, "high", skin=True, at=10)
+        x = PR.board(self.conn, self.clinic, now=mins(10 + 241))
+        self.assertEqual(([v["id"] for v in x["unassessed"]], [v["id"] for v in x["no_skin"]], [(v["id"], v["hours"]) for v in x["turn_due"]]),
+                         ([], [a], [(a, 4), (c, 4)]))
+        self.ass(a, "high", skin=True, at=250)
+        self.turn(c, 250)
+        x = PR.board(self.conn, self.clinic, now=mins(10 + 361))
+        self.assertEqual((x["no_skin"], [v["id"] for v in x["turn_due"]]), ([], [b]))
+        self.assertEqual(PR.board(self.conn, self.other, now=mins(60)), {"unassessed": [], "no_skin": [], "turn_due": []})
+        f = PR.for_visit(self.conn, 1, c, mins(300))
+        self.assertEqual((len(f["assessments"]), [t["turned_at"] for t in f["turns"]], f["ulcers"], f["due"]["since"]), (1, [stamp(mins(250))], [], stamp(mins(250))))
+
+
+class Report(Svc):
+    def test_report(self):
+        empty = PR.report(self.conn, self.clinic, TODAY, TODAY)
+        zero = {k: 0 for k in PR.CATEGORIES}
+        self.assertEqual(empty, {"stays": 0, "assessed": None, "at_risk": 0, "high": 0, "skin_checked": None, "ulcers": {"on_admission": zero, "acquired": zero}})
+        s1 = self.stay(pid=1, at=0)
+        self.ass(s1, "at_risk", "judgement", None, False, at=5)
+        self.ass(s1, "high", skin=False, at=6)
+        s2 = self.stay(pid=2, at=0)
+        self.ass(s2, "high", skin=False, at=5)
+        self.ass(s2, "high", skin=True, at=6)
+        s3 = self.stay(pid=self.person(), at=1)
+        self.ass(s3, "at_risk", "judgement", None, False, at=5)
+        self.stay(pid=self.person(), at=2)
+        young = self.stay(pid=self.person("2015-01-01"), at=2)
+        self.ulcer(s1, "2", True, at=7)
+        self.ulcer(s1, "3", False, at=8)
+        self.ulcer(s3, "3", False, at=9)
+        self.ulcer(young, "1", False, at=9)
+        r = PR.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual((r["stays"], r["assessed"], r["at_risk"], r["high"], r["skin_checked"]), (4, 75, 1, 2, 50))
+        self.assertEqual((r["ulcers"]["on_admission"]["2"], r["ulcers"]["acquired"]["3"], r["ulcers"]["acquired"]["1"], sum(r["ulcers"]["acquired"].values())),
+                         (1, 2, 0, 2))
+        self.assertEqual(PR.report(self.conn, self.clinic, "2026-12-09", "2026-12-09")["stays"], 0)
+        self.assertEqual(PR.report(self.conn, self.other, TODAY, TODAY)["stays"], 0)
         for s_, e_, words in (("x", TODAY, "2026-12-31"), (TODAY, "2026-12-07", "before the start"), ("2025-12-06", TODAY, "one year")):
-            with self.assertRaises(H.HandoverError) as cm:
-                H.report(self.conn, self.clinic, s_, e_)
+            with self.assertRaises(PR.PressureError) as cm:
+                PR.report(self.conn, self.clinic, s_, e_)
             self.assertIn(words, str(cm.exception))
-        self.assertEqual(H.report(self.conn, self.clinic, "2025-12-07", TODAY)["given"], 3)
+        self.assertEqual(PR.report(self.conn, self.clinic, "2025-12-07", TODAY)["stays"], 4)
 
 
 class Database(Svc):
     def test_checks_privacy_merge(self):
-        v2 = self.admit(2, self.b1)
-        hid = self.begin()
-        self.entry(hid, v2)
-        a = self.user("asst")["id"]
-        for sql in ("UPDATE shift_handovers SET status = 'given'", "UPDATE shift_handovers SET given_at = '2026-12-08 11:10'",
-                    f"UPDATE shift_handovers SET status = 'accepted', given_at = '2026-12-08 11:10', received_at = '2026-12-08 11:20', received_by = {a}",
-                    "UPDATE shift_handovers SET status = 'given', given_at = '2026-12-08 10:59'",
-                    "UPDATE shift_handovers SET status = 'other'", "UPDATE handover_entries SET situation = ''",
-                    "UPDATE handover_entries SET assessment = ''", "UPDATE handover_entries SET recommendation = ''"):
+        vid = self.stay(pid=2)
+        self.ass(vid, at=10)
+        self.turn(vid, 20)
+        u = self.ulcer(vid, at=30)
+        for sql in ("UPDATE pressure_assessments SET score = NULL", "UPDATE pressure_assessments SET scale = 'judgement'",
+                    "UPDATE pressure_assessments SET risk = 'severe'", "UPDATE pressure_assessments SET score = 100",
+                    "UPDATE pressure_assessments SET kind = 'x'", "UPDATE pressure_ulcers SET category = '5'",
+                    "UPDATE pressure_ulcers SET site = ''", "UPDATE pressure_ulcers SET healed_at = '2026-12-08 10:20', healed_by = 1",
+                    "UPDATE pressure_ulcers SET healed_at = '2026-12-08 11:00'", "UPDATE pressure_ulcers SET on_admission = 2"):
             with self.assertRaises(Exception, msg=sql):
                 self.conn.execute(sql)
             self.conn.rollback()
-        with self.assertRaises(Exception):
-            self.conn.execute("INSERT INTO shift_handovers(clinic_id, ward_id, status, started_by, started_at) VALUES (1, ?, 'draft', 1, '2026-12-08 11:00')",
-                              (self.ward,))
-        self.conn.rollback()
-        H.give(self.conn, self.clinic, self.user("asst"), hid, now=mins(70))
-        self.conn.commit()
-        with self.assertRaises(Exception):
-            self.conn.execute("UPDATE shift_handovers SET status = 'accepted', received_at = '2026-12-08 11:05', received_by = 1")
-        self.conn.rollback()
-        self.assertIn("handover_entries", privacy.DIRECT)
-        W.release(self.conn, self.clinic, 1, v2, now=mins(80))
-        V.finish(self.conn, self.clinic, 1, v2, "home", now=mins(80))
+        for sql, args in (("""INSERT INTO pressure_assessments(clinic_id, patient_id, visit_id, kind, risk, scale, assessed_at, assessed_by)
+                              VALUES (1, 2, ?, 'admission', 'none', 'judgement', '2026-12-08 10:40', 1)""", (vid,)),
+                          ("INSERT INTO pressure_turns(clinic_id, patient_id, visit_id, turned_at, turned_by) VALUES (1, 2, ?, '2026-12-08 10:20', 1)", (vid,))):
+            with self.assertRaises(Exception, msg=sql):
+                self.conn.execute(sql, args)
+            self.conn.rollback()
+        for t in ("pressure_assessments", "pressure_turns", "pressure_ulcers"):
+            self.assertIn(t, privacy.DIRECT)
+        V.finish(self.conn, self.clinic, 1, vid, "home", now=mins(40))
         self.conn.commit()
         merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
         self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT patient_id FROM handover_entries").fetchone()[0], 1)
+        self.assertEqual({r[0] for t in ("pressure_assessments", "pressure_turns", "pressure_ulcers")
+                          for r in self.conn.execute(f"SELECT patient_id FROM {t}")}, {1})
         privacy.anonymise(self.conn, self.clinic, self.user("mgr")["id"], 1, "Asked to be forgotten", privacy.ANONYMISE_WORD)
         self.conn.commit()
-        self.assertEqual(tuple(self.conn.execute("SELECT situation, background, assessment, recommendation FROM handover_entries").fetchone()),
-                         ("(removed)", "", "(removed)", "(removed)"))
+        self.assertEqual(self.conn.execute("SELECT site FROM pressure_ulcers WHERE id = ?", (u,)).fetchone()[0], "(removed)")
 
 
 class Pages(Svc):
@@ -189,111 +229,81 @@ class Pages(Svc):
         from dental_os.services.timeutil import now_local
         now = now_local(self.clinic["timezone"])
         vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
-        W.assign(self.conn, self.clinic, 1, vid, self.b1, now=now)
         self.conn.commit()
-        asst = self.login("asst")
-        self.assertIn("/handover", self.page(asst, "/wards"))
-        self.assertIn(f"/handover/ward/{self.ward}", self.page(asst, "/handover"))
-        self.assertIn("Start the handover", self.page(asst, f"/handover/ward/{self.ward}"))
-        self.post(asst, f"/handover/ward/{self.ward}/start", {})
-        hid = self.conn.execute("SELECT id FROM shift_handovers").fetchone()[0]
-        page = self.page(asst, f"/handover/ward/{self.ward}")
-        self.assertIn("Save the entry", page)
-        bad = self.post(asst, f"/handover/{hid}/entry", {"visit_id": str(vid), "situation": "Stable"}, follow_redirects=True)
-        self.assertIn("Write the assessment", bad.get_data(as_text=True))
-        self.post(asst, f"/handover/{hid}/entry", {"visit_id": str(vid), "situation": "<b>Post-op</b>", "assessment": "Stable", "recommendation": "Obs 4 hourly"})
-        self.assertIn("&lt;b&gt;Post-op&lt;/b&gt;", self.page(asst, f"/handover/ward/{self.ward}"))
-        self.post(asst, f"/handover/{hid}/give", {})
-        self.assertIn("A different member of staff must accept it.", self.page(asst, f"/handover/ward/{self.ward}"))
         dent = self.login("dent")
-        self.assertNotIn("Save the entry", self.page(dent, f"/handover/ward/{self.ward}"))
-        self.post(dent, f"/handover/{hid}/accept", {})
-        self.assertEqual(self.conn.execute("SELECT status FROM shift_handovers").fetchone()[0], "accepted")
-        page = self.page(dent, f"/handover/ward/{self.ward}")
-        for word in ("Last accepted handover", "Obs 4 hourly", "Start the handover"):
-            self.assertIn(word, page)
-        for url in ("/handover/ward/9999/start", "/handover/9999/entry", "/handover/9999/give", "/handover/9999/accept"):
+        self.assertIn("/pressure", self.page(dent, "/wards"))
+        self.assertIn(f"/pressure/visit/{vid}", self.page(dent, "/pressure"))
+        page = self.page(dent, f"/pressure/visit/{vid}")
+        self.assertIn("Record the assessment", page)
+        self.assertNotIn("Position changed", page)
+        bad = self.post(dent, f"/pressure/visit/{vid}/assess", {"risk": "high", "scale": "braden", "score": ""}, follow_redirects=True)
+        self.assertIn("score on the scale", bad.get_data(as_text=True))
+        self.post(dent, f"/pressure/visit/{vid}/assess", {"risk": "high", "scale": "braden", "score": "10", "skin_checked": "1"})
+        self.assertEqual(self.conn.execute("SELECT risk, score, skin_checked FROM pressure_assessments").fetchone()[:], ("high", 10, 1))
+        self.post(dent, f"/pressure/visit/{vid}/assess", {"risk": "high", "scale": "judgement", "score": ""})
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM pressure_assessments").fetchone()[0], 2)
+        self.assertIn("Position changed", self.page(dent, f"/pressure/visit/{vid}"))
+        self.post(dent, f"/pressure/visit/{vid}/turn", {})
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM pressure_turns").fetchone()[0], 1)
+        bad = self.post(dent, f"/pressure/visit/{vid}/ulcer", {"site": "Sacrum", "category": "2"}, follow_redirects=True)
+        self.assertIn("on admission", bad.get_data(as_text=True))
+        self.post(dent, f"/pressure/visit/{vid}/ulcer", {"site": "<b>Sacrum</b>", "category": "2", "on_admission": "no", "device": "1"})
+        u = self.conn.execute("SELECT id, on_admission, device_related FROM pressure_ulcers").fetchone()
+        self.assertEqual(tuple(u)[1:], (0, 1))
+        self.assertIn("&lt;b&gt;Sacrum&lt;/b&gt;", self.page(dent, f"/pressure/visit/{vid}"))
+        self.post(dent, f"/pressure/ulcer/{u[0]}/heal", {})
+        self.assertIsNotNone(self.conn.execute("SELECT healed_at FROM pressure_ulcers").fetchone()[0])
+        for url in ("/pressure/visit/9999/assess", "/pressure/visit/9999/turn", "/pressure/visit/9999/ulcer", "/pressure/ulcer/9999/heal"):
             self.assertEqual(self.post(dent, url, {}).status_code, 404, url)
-        self.assertEqual(dent.get("/handover/ward/9999").status_code, 404)
-        self.assertIn("one year or less", self.page(dent, "/handover?start=2020-01-01&end=2026-12-31"))
-        self.assertNotEqual(self.login("desk").get("/handover").status_code, 200)
+        self.assertEqual(dent.get("/pressure/visit/9999").status_code, 404)
+        self.assertIn("one year or less", self.page(dent, "/pressure?start=2020-01-01&end=2026-12-31"))
+        self.assertNotEqual(self.login("desk").get("/pressure").status_code, 200)
 
 
 class Gaps(Svc):
-    def test_words_ids_and_clinic(self):
-        v1 = self.admit(1, self.b1)
-        hid = self.begin()
-        self.entry(hid, v1, s="Day  2\n after   surgery", r=" Walk\tat 8 ")
-        row = self.conn.execute("SELECT situation, recommendation FROM handover_entries").fetchone()
-        self.assertEqual(tuple(row), ("Day 2 after surgery", "Walk at 8"))
-        a = self.user("asst")
-        for h in (str(hid), True, float(hid)):
-            self.assertIn("not found", self.hrefused(H.write, a, h, v1, "Sit", "", "Stable", "Check"))
-            self.assertIn("not found", self.hrefused(H.give, a, h))
-        with self.assertRaises(H.HandoverError) as cm:
-            H.give(self.conn, self.other, self.user("mgr2"), hid, now=mins(70))
-        self.conn.rollback()
-        self.assertIn("not found", str(cm.exception))
-
-    def test_people_need_an_open_stay_and_an_open_visit(self):
-        moved = self.admit(1, self.b1)
-        W.release(self.conn, self.clinic, 1, moved, now=mins(10))
-        stay = self.admit(2, self.b2)
-        self.conn.execute("UPDATE visits SET status = 'finished', ended_at = '2026-12-08 10:30', disposition = 'home' WHERE id = ?", (stay,))
-        self.assertEqual(H.people(self.conn, 1, self.ward), [])
-        self.conn.rollback()
-
-    def test_times_never_go_backwards(self):
-        v1 = self.admit(1, self.b1)
-        hid = self.begin(at=60)
-        self.entry(hid, v1)
-        H.give(self.conn, self.clinic, self.user("asst"), hid, now=mins(30))
-        H.accept(self.conn, self.clinic, self.user("dent"), hid, now=mins(20))
+    def test_edges(self):
+        d = self.user("dent")
+        done = self.stay(pid=2, at=0)
+        V.finish(self.conn, self.clinic, 1, done, "home", now=mins(5))
         self.conn.commit()
-        r = self.conn.execute("SELECT given_at, received_at FROM shift_handovers").fetchone()
-        self.assertEqual(tuple(r), (stamp(mins(60)), stamp(mins(60))))
+        self.assertIn("going on", self.prefused(PR.assess, d, done, "high"))
+        vid = self.stay(pid=1, at=0)
+        self.assertIn("scale used", self.prefused(PR.assess, d, vid, "high", None, 5))
+        self.ass(vid, "high", at=100)
+        self.assertEqual(PR.due(self.conn, 1, vid, mins(30))["hours"], 0)
+        self.turn(vid, 110)
+        self.turn(vid, 120)
+        self.assertEqual([t["turned_at"] for t in PR.for_visit(self.conn, 1, vid, mins(130))["turns"]], [stamp(mins(120)), stamp(mins(110))])
+        late = self.stay(pid=self.person(), at=24 * 60)
+        self.assertEqual(PR.report(self.conn, self.clinic, TODAY, TODAY)["stays"], 2)
+        self.assertNotIn(done, [v["id"] for v in PR.board(self.conn, self.clinic, now=mins(130))["unassessed"]])
+        self.assertTrue(late)
 
-    def test_one_open_per_ward_and_the_newest_last(self):
-        v1 = self.admit(1, self.b1)
-        a, d = self.user("asst"), self.user("dent")
-        ids = []
-        for at in (10, 40, 70):
-            hid = self.begin(at=at)
-            self.entry(hid, v1)
-            H.give(self.conn, self.clinic, a, hid, now=mins(at + 5))
-            self.conn.commit()
-            if at == 70:
-                self.assertIn("not been accepted", self.hrefused(H.start, d, self.ward, now=mins(at + 6)))
-                self.assertEqual(H.for_ward(self.conn, 1, self.ward)["current"]["id"], hid)
-            H.accept(self.conn, self.clinic, d, hid, now=mins(at + 5 + [10, 30, 80][len(ids)]))
-            self.conn.commit()
-            ids.append(hid)
-        self.assertEqual(H.for_ward(self.conn, 1, self.ward)["last"]["id"], ids[-1])
-        with self.assertRaises(Exception):
-            self.conn.execute("INSERT INTO shift_handovers(clinic_id, ward_id, status, started_by, started_at, given_at) VALUES "
-                              "(1, ?, 'given', 1, '2026-12-08 12:00', '2026-12-08 12:05'), (1, ?, 'given', 1, '2026-12-08 12:00', '2026-12-08 12:05')",
-                              (self.ward, self.ward))
-        self.conn.rollback()
-        late = self.begin(at=24 * 60 + 30)
-        self.entry(late, v1)
-        H.give(self.conn, self.clinic, a, late, now=mins(24 * 60 + 40))
-        self.conn.commit()
-        self.assertEqual(H.report(self.conn, self.clinic, TODAY, TODAY), {"given": 3, "accepted": 3, "median_minutes": 30.0, "waiting": 0})
-        with self.assertRaises(Exception):
-            self.conn.execute("UPDATE shift_handovers SET received_at = given_at, received_by = ? WHERE id = ?", (d["id"], late))
-        self.conn.rollback()
+    def test_rounding(self):
+        for i in range(3):
+            vid = self.stay(pid=self.person(), at=i)
+            if i < 2:
+                self.ass(vid, "high", skin=(i == 0), at=10 + i)
+        self.ass(self.stay(pid=1, at=5), "high", skin=True, at=20)
+        r = PR.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual((r["stays"], r["assessed"], r["high"], r["skin_checked"]), (4, 75, 3, 67))
+        self.ass(self.stay(pid=2, at=6), "none", "judgement", None, False, at=21)
+        self.assertEqual(PR.report(self.conn, self.clinic, TODAY, TODAY)["assessed"], 80)
+        self.conn.execute("UPDATE patients SET dob = '1950-01-01'")
+        for i in range(1):
+            self.stay(pid=self.person(), at=30)
+        self.assertEqual(PR.report(self.conn, self.clinic, TODAY, TODAY)["assessed"], 67)
 
-    def test_pages_post_the_visit_and_hide_the_form(self):
+    def test_pages_skin_and_healed(self):
         from dental_os.services.timeutil import now_local
         now = now_local(self.clinic["timezone"])
-        V.arrive(self.conn, self.clinic, 1, 2, "outpatient", now=now)
         vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
-        W.assign(self.conn, self.clinic, 1, vid, self.b1, now=now)
         self.conn.commit()
-        self.assertNotEqual(vid, 1)
-        asst = self.login("asst")
-        self.post(asst, f"/handover/ward/{self.ward}/start", {})
-        hid = self.conn.execute("SELECT id FROM shift_handovers").fetchone()[0]
-        self.post(asst, f"/handover/{hid}/entry", {"visit_id": str(vid), "situation": "Post-op", "assessment": "Stable", "recommendation": "Obs"})
-        self.assertEqual(self.conn.execute("SELECT visit_id FROM handover_entries").fetchone()[0], vid)
-        self.assertNotIn("Save the entry", self.page(self.login("dent"), f"/handover/ward/{self.ward}"))
+        dent = self.login("dent")
+        self.post(dent, f"/pressure/visit/{vid}/assess", {"risk": "high", "scale": "braden", "score": "10"})
+        self.assertEqual(self.conn.execute("SELECT skin_checked FROM pressure_assessments").fetchone()[0], 0)
+        self.post(dent, f"/pressure/visit/{vid}/ulcer", {"site": "Sacrum", "category": "2", "on_admission": "yes"})
+        u = self.conn.execute("SELECT id FROM pressure_ulcers").fetchone()[0]
+        self.assertIn(f"/pressure/ulcer/{u}/heal", self.page(dent, f"/pressure/visit/{vid}"))
+        self.post(dent, f"/pressure/ulcer/{u}/heal", {})
+        self.assertNotIn(f"/pressure/ulcer/{u}/heal", self.page(dent, f"/pressure/visit/{vid}"))

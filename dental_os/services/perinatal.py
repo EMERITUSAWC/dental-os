@@ -1,5 +1,5 @@
-"""Perinatal death review (version 0.145). A stillbirth recorded with a delivery (0.116), or a baby's death in the first 28 days of life recorded in
-the death register (0.141), is reviewed once at a review meeting, as maternal deaths are (0.143). The review records:
+"""Perinatal death review (version 0.146). A stillbirth recorded with a delivery (0.116), or a baby's death in the first 28 days of life recorded in
+the death register (0.142), is reviewed once at a review meeting, as maternal deaths are (0.144). The review records:
 
 - the date of the meeting and a short summary;
 - when the baby died: before labour (antepartum) or during labour (intrapartum) for a stillbirth, after birth (neonatal) for a newborn;
@@ -9,7 +9,7 @@ the death register (0.141), is reviewed once at a review meeting, as maternal de
   The group has to belong to the timing;
 - the three delays (Thaddeus and Maine, 1994), whether the death was avoidable, the factors that contributed, and the actions agreed.
 
-A newborn's death in the first 28 days is reviewed here, so the maternal death review list (0.143) no longer lists a death whose only mark is that
+A newborn's death in the first 28 days is reviewed here, so the maternal death review list (0.144) no longer lists a death whose only mark is that
 one. Audit entries say what happened and the cause group, never the summary, factors or an action's words."""
 from datetime import date
 

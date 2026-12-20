@@ -1,4 +1,4 @@
-"""French for version 0.171: emergency department flow (the waits for admission; the senior review and bed request are 0.130's)."""
+"""French for version 0.172: emergency department flow (the waits for admission; the senior review and bed request are 0.130's)."""
 
 STAFF121 = {
     'Admission and senior review report': 'Rapport sur les admissions et l’avis senior',

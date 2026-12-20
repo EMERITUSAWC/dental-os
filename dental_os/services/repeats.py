@@ -1,4 +1,4 @@
-"""Repeat prescriptions (version 0.172), laid out like NHS England's electronic repeat dispensing.
+"""Repeat prescriptions (version 0.173), laid out like NHS England's electronic repeat dispensing.
 
 A dentist or a manager authorises a written prescription as a repeat: a number of issues (2 to 13, the first being the prescription itself) at a
 fixed interval (7 to 91 days, usually 28), covering at most a year. Controlled medicines cannot be put on a repeat: NHS England says repeat

@@ -1,4 +1,4 @@
-"""French for version 0.140: the maternity early warning score."""
+"""French for version 0.141: the maternity early warning score."""
 
 STAFF91 = {
     'A midwife or clinician is concerned': 'Une sage-femme ou un clinicien est inquiet',

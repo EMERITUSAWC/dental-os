@@ -1,4 +1,4 @@
-"""French for version 0.147: blood groups and blood stock."""
+"""French for version 0.148: blood groups and blood stock."""
 
 STAFF98 = {
     '%(n)s expired units are still in stock. Discard them.': '%(n)s unités périmées sont encore en stock. Mettez-les au rebut.',

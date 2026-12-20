@@ -1,4 +1,4 @@
-"""French for version 0.162: pressure ulcer prevention and care."""
+"""French for version 0.163: pressure ulcer prevention and care."""
 
 STAFF113 = {
     '%(h)s hours since the last change': '%(h)s heures depuis le dernier changement',

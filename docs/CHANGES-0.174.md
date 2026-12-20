@@ -1,43 +1,41 @@
-# Dental OS 0.174: surgical counts
+# Dental OS 0.174: part supply and owings
 
-Theatre had the WHO checklist steps (sign in, time out, sign out) but nothing to record the counts of swabs, sharps and instruments. A swab or instrument left inside a person is an NHS England never event. This step adds the counts and ties them to the sign out check.
+Pharmacy could only hand over a prescription item once, in one go. When the shelf held less than the person needed, the clinic had to either hand over nothing or lose track of what was still owed. This step adds part supply with an owing.
 
 ## What it does
 
-- A counts page for each theatre case (`/theatre/case/<id>/counts`), linked beside the anaesthetic record on the theatre list and the person's theatre page.
-- While the person is in theatre and before the sign out check, a clinician records:
-  - the baseline count, once, before the operation: swabs, sharps and instruments;
-  - items added to the field during the operation;
-  - closing counts before closing a cavity, before wound closure, at skin closure and at a staff handover.
-- Each count is made by two people: the clinician who records it and a second clinician named on it. The same person cannot be both, and the database refuses it too.
-- A closing count is correct when each of the three numbers equals the baseline plus what was added. The page shows what is expected.
-- A wrong closing count can be followed by a new count that matches, or a dentist or a manager (the surgeon) records how it was resolved: the item found and accounted for, or a radiograph that shows no item left, with a note of what was done. A wrong count is resolved once.
-- Once a baseline exists, the sign out check is refused until the last closing count is correct or resolved: "Do the closing count before the sign out check." or "The closing count does not match. Search, count again, or have a dentist or a manager record how it was resolved."
-- A case with no baseline signs out as before, so clinics that keep counts on paper are not blocked. The theatre report shows, for cases signed out in the range, how many had counts, how many were signed out with no count, how many had a count that did not match, and how many were resolved by a radiograph.
-- The audit trail says `theatre.count_baseline`, `theatre.count_added`, `theatre.count_closing` (with "wrong" when it did not match) and `theatre.count_resolved` with how; never a number or a note.
-
-## Sources
-
-- WHO Surgical Safety Checklist, sign out: the nurse confirms the "completion of instrument, sponge and needle counts" (as quoted in the checklist's Wikipedia article; the WHO PDF could not be opened from here).
-- Pennsylvania Patient Safety Authority, advisory on retained surgical items (June 2009), after the American College of Surgeons, AORN and the Joint Commission: count "all sponges, sharps, and instruments" before the procedure "to establish a baseline", add items put on the field, count again before closing a cavity, before wound closure, at skin closure and at permanent relief of the scrub or circulating person; counts by two team members; a wrong count means a search and a radiograph, with the item found "before the patient leaves the OR". https://patientsafety.pa.gov/ADVISORIES/Pages/200906_39.aspx
-- NHS England, Surgical Never Events taskforce report (2014): a "formal counting/ checking process at the commencement of the procedure" and "before the procedure is completed". https://www.england.nhs.uk/wp-content/uploads/2014/02/sur-nev-ev-tf-rep.pdf
+- On the pharmacy page, each dispense takes an optional Owed number. A clinician hands over what there is and records how many are owed. The first part is dispensed and charged as before.
+- Open owings are listed on the pharmacy page, the soonest last day first, with how much in-date stock there is and a mark when there is not enough or the time has passed.
+- Handing over the rest is part of the same dispense: stock comes out of the soonest-expiring batches in date (as since 0.107), each batch is kept on the owing, the dispense's quantity and amount go up, and a separate charge for the rest goes on the account at the unit price the first part was charged at. A later price change does not alter it.
+- The medicines are checked again against the person's allergies and medicines. A stop needs a dentist or a manager to write why. A controlled medicine needs a manager, as for any dispense.
+- An owing can be closed as not needed, with a reason (for example, the person got it elsewhere).
+- Taking the dispense back (a manager, as before) returns every batch of both parts to stock, voids both charges, and closes an open owing.
+- Nothing is handed over for a person with a standing death record, or when the prescription or the dispense is no longer live.
+- Time limits, UK rules as a safe default: a controlled medicine within 28 days of the prescription date, counting the prescription day as day 1 (the stricter reading); any other medicine within six months beginning with the prescription date.
+- The audit trail says `pharmacy.owe`, `pharmacy.owing_supplied` and `pharmacy.owing_closed`, with numbers only.
 
 ## Database
 
-- `theatre_counts`: kind baseline, added or closing; a stage only for a closing count; each number 0 to 9999; `correct` set only on a closing count; counted by and checked by two different users; added items above zero; one baseline per case (`one_baseline_count_per_case`).
-- `theatre_count_resolutions`: one per count (`count_id UNIQUE`), found or a clear radiograph, a note that is not empty.
-- Privacy: `theatre_counts` is in `DIRECT`; resolutions are a child of the theatre case. Anonymising replaces each resolution note with `[removed]`.
-
-- `theatre_counts` is also indexed by patient (`idx_theatre_counts_patient`), as every patient table is. `tests.test_v57` found it missing when 0.177 was tested.
+- `dispense_owings`: one per dispense (`dispense_id UNIQUE`); owed quantity above 0; status open, supplied or cancelled; a close time exactly when it is not open; a reason when cancelled; a charge only when supplied.
+- `owing_batches`: the batches the rest came from (`UNIQUE (owing_id, batch_move_id)`).
+- The existing rule of one live dispense per item is unchanged.
+- Privacy: `dispense_owings` is in `DIRECT`, `owing_batches` is its child. Anonymising clears the safety reason and replaces the close reason with `[removed]`.
 
 ## Not built
 
-- No count sheet of named items (each instrument tray, each swab type); the three totals only.
-- No requirement to count at all: a clinic decides by starting a baseline. A setting to require counts for every case is not built.
-- No barcode or RFID counting.
+- The limits are the UK's. A country setting for other limits is not built; Ghana's Pharmacy Council rules on owings were not checked.
+- An owing is handed over in one go; the rest cannot itself be split again.
+- No printed owing slip for the person yet.
+- Repeat issues (0.173) and owings work together only through the pharmacy page; the repeat page does not show owings.
+
+## Sources
+
+- Community Pharmacy England, Dispensing controlled drugs: Schedule 2, 3 and 4 owings "must be dispensed within 28 days of the appropriate date". https://cpe.org.uk/dispensing-supply/dispensing-controlled-drugs/
+- The Human Medicines Regulations 2012, regulation 217: a prescription is not dispensed after "six months beginning with the appropriate date". https://legislation.gov.uk/uksi/2012/1916/regulation/217
+- Irish Pharmacy Union, Managing owings in community pharmacy settings (good practice: tell the person what is owed, review owings, an item with an open owing is not dispensed again until it is supplied). https://ipu.ie/ipu-review-article/managing-owings-in-community-pharmacy-settings/
 
 ## Tests
 
-`tests.test_v174` (8 tests). Run on SQLite with the nearby modules (`test_v09`, `test_v87`, `test_v156`, `test_v114`): 286 tests OK. The same modules on PostgreSQL 16: 286 tests OK.
+`tests.test_v174` (18 tests). Run on SQLite with the nearby modules (`test_v09`, `test_v83`, `test_v88`, `test_v107`, `test_v173`): 261 tests OK. The same modules on PostgreSQL 16: 261 tests OK.
 
-65 deliberate breaks of the new code were tried. The first round caught 59; tests were added for resolving a count that matched, resolving after the sign out, the report's days, a case with only correct counts and a resolution without a radiograph, and on the second round 64 of 65 are caught. The one left looks for any count instead of a baseline when working out what is expected, which changes nothing: items added and closing counts are refused until a baseline exists.
+59 deliberate breaks of the new code were tried. The first round caught 55; tests were added for a closed accounting period, the last day itself and the order of the list, and on the second round 58 of 59 are caught. The one left drops the check that the dispense is still live, which changes nothing: taking a dispense back always closes its open owing first.

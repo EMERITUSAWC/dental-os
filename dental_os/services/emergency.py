@@ -17,7 +17,7 @@ Version 0.130 adds, on top of that: a clinic's own waiting targets by triage lev
 senior review and of the request for a bed (recorded once each), and a coded reason for a stay of more than four hours. The board and the report use
 the clinic's targets and show the new times; the report counts the stays over four hours, how many have a reason, and two more medians.
 
-0.136, readings at triage: the board shows each person's latest set of readings recorded on the nursing page for this visit (the National Early
+0.137, readings at triage: the board shows each person's latest set of readings recorded on the nursing page for this visit (the National Early
 Warning Score 2, NEWS2, and its risk level), marks an adult waiting with no readings yet, and marks a person whose latest score is high (7 or more,
 an emergency response under NEWS2) while their triage level is 3, 4 or 5, as a prompt to look at the triage level again. NEWS2 is for adults
 (16 and over), so children get no score and no mark. The report adds how many arrivals had readings and the median time from arrival to the first

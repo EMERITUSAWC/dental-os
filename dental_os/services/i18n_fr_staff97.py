@@ -1,4 +1,4 @@
-"""French for version 0.146: notices to the civil registry."""
+"""French for version 0.147: notices to the civil registry."""
 
 STAFF97 = {
     '%(n)s still to notify, %(o)s overdue.': '%(n)s à déclarer, dont %(o)s en retard.',

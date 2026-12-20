@@ -1,4 +1,4 @@
-"""Falls in hospital: the falls assessment for inpatients at risk, and what happens after an inpatient falls (version 0.164).
+"""Falls in hospital: the falls assessment for inpatients at risk, and what happens after an inpatient falls (version 0.165).
 
 NICE guideline NG249 (falls: assessment and prevention in older people and in people 50 and over at higher risk, 2025) asks hospitals to offer a
 comprehensive falls assessment to inpatients aged 65 or over, and to inpatients aged 50 to 64 who have a condition that raises their risk. The
@@ -195,8 +195,8 @@ def board(db, clinic, now=None):
 
 
 def for_visit(db, cid, visit_id):
-    """The stay's assessments and falls, and its latest 4AT delirium screen (0.166), with whether it is newer than the latest assessment: the
-    assessment form then offers the delirium part already ticked (0.170)."""
+    """The stay's assessments and falls, and its latest 4AT delirium screen (0.167), with whether it is newer than the latest assessment: the
+    assessment form then offers the delirium part already ticked (0.171)."""
     assessments = db.execute("SELECT * FROM falls_assessments WHERE clinic_id = ? AND visit_id = ? ORDER BY assessed_at, id", (cid, visit_id)).fetchall()
     screen = db.execute("SELECT id, total, band, screened_at FROM delirium_screens WHERE clinic_id = ? AND visit_id = ? ORDER BY screened_at DESC, id DESC LIMIT 1",
                         (cid, visit_id)).fetchone()

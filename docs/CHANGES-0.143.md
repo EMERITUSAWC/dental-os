@@ -1,41 +1,51 @@
-# Changes in 0.143: maternal and perinatal death review
+# Changes in 0.143: the WHO Labour Care Guide
 
-Every maternal death, and every newborn death, should be reviewed by the team that cared for the woman or baby, so that the same death does not
-happen again. Ghana runs this as maternal and perinatal death surveillance and response (MPDSR). The death register (0.141) already marks the
-deaths that need review. This version records the review itself and follows up what was agreed.
+Most maternal and newborn deaths happen around the time of birth, and in Ghana most births in a facility are watched on a paper partograph. WHO
+replaced the partograph with the Labour Care Guide in 2020. This version puts the Guide on screen.
 
 ## What a clinic can do
 
-- **Record the review of a death** on the person's Death tab: the date of the review meeting, what happened, and:
-  - for a woman who was pregnant, the cause group from WHO's ICD-MM (required for a death marked as possibly maternal or late maternal);
-  - the three delays: in deciding to seek care, in reaching care, and in receiving adequate care;
-  - whether the death was avoidable, and the factors that contributed.
-- **Agree actions**, each with who owns it and when it is due, and mark each as done or dropped.
-- **See the review list** (Death register, Death reviews): deaths marked for review with no review yet, open actions with the overdue ones
-  marked, and a summary of the reviews held between two dates (by cause group, delays found, deaths judged avoidable, actions done).
-- **Strike out a wrong review**, then record the right one.
+- **Start a labour record** for a woman with a pregnancy going on, from the active first stage (5 cm): the time it began, when the membranes
+  ruptured, and risk factors.
+- **Record observations** as the Guide lays them out, each set with whichever readings were taken:
+  - supportive care: companion, pain relief, oral fluid, posture;
+  - care of the baby: baseline fetal heart rate, decelerations, amniotic fluid, fetal position, caput, moulding;
+  - care of the woman: pulse, blood pressure, temperature, urine protein and acetone;
+  - labour progress: contractions in 10 minutes and their length, cervical dilatation and descent;
+  - medication (oxytocin, medicine, IV fluids as written), and the assessment and plan.
+- **See the alerts**: each reading that meets the Guide's alert criterion is marked; so is labour that has not progressed within the Guide's time
+  limit at the current dilatation, and a second stage past its limit. The page shows when the next fetal heart rate is due.
+- **Record when the second stage began**, and **stop** a record (transferred, not in active labour after all, wrong person, other).
+- **See every woman in labour** on Women in labour, those with an alert first.
+- Recording the birth on the pregnancy page (0.116) closes the labour record.
 
-## Where the groups come from
+## Where the numbers come from
 
-- The cause groups are those of the WHO application of ICD-10 to deaths during pregnancy, childbirth and the puerperium (ICD-MM, WHO 2012), as
-  tabulated in BJOG (PMC5069449, table 1): direct deaths 1 pregnancy with abortive outcome, 2 hypertensive disorders, 3 obstetric haemorrhage,
-  4 pregnancy-related infection, 5 other obstetric complications, 6 unanticipated complications of management; indirect 7 non-obstetric
-  complications; 8 unknown or undetermined; 9 coincidental causes (a death in pregnancy that is not a maternal death).
-- The three delays are those of Thaddeus and Maine, "Too far to walk: maternal mortality in context", Social Science and Medicine, 1994
-  (PubMed 8042057).
+The WHO Labour Care Guide and its user's manual (WHO, 2020, ISBN 9789240017566), checked against the printed Guide:
+
+- alerts: companion, pain relief or oral fluid "no"; supine; fetal heart rate under 110 or 160 and above; late decelerations; thick meconium or
+  blood-stained fluid; occiput posterior or transverse; caput or moulding +++; contractions 2 or fewer, or more than 5, in 10 minutes; shorter
+  than 20 or longer than 60 seconds; pulse under 60 or 120 and above; systolic under 80 or 140 and above; diastolic 90 and above; temperature
+  under 35.0 or 37.5 and above; urine protein or acetone ++ and above;
+- time at the same dilatation before the alert: 6 hours at 5 cm, 5 at 6 cm, 3 at 7 cm, 2.5 at 8 cm, 2 at 9 cm;
+- second stage: 3 hours for a woman giving birth for the first time, 2 hours for a woman who has given birth before (from the pregnancy's para);
+- fetal heart rate every 30 minutes in the first stage and every 5 minutes in the second.
+
+The manual says these are early warnings, to be adapted to local guidelines, and do not replace clinical judgement. The page says the same.
 
 ## Rules the code keeps
 
-- Only a dentist or a manager can record, strike out, or add and close actions. One standing review per death, also in the database. A struck-out
-  death cannot be reviewed, and a struck-out review takes no new actions and drops out of the lists.
-- The review cannot be in the future or before the death; an action cannot be due before the review.
-- Anonymising replaces the summary with "Removed" and clears the factors, which may name staff or relatives.
-- Audit entries say what happened and whether the death was judged avoidable, never the summary, factors or an action's words.
+- One open labour record per pregnancy, also in the database. A record is open until it is stopped or the birth is recorded.
+- Times cannot be in the future, and observations and the second stage cannot come before the active first stage.
+- Readings are checked against their lists and ranges; the two blood pressure numbers come together, the lower below the top.
+- Only a dentist or a manager can stop a record. Observations are struck out, not deleted, by the person who recorded them, a dentist or a manager.
+- Anonymising clears the risk factors, assessment and plan, which may name other people.
+- Audit entries say what happened and how many readings were marked, never a reading.
 
 ## Not in this version
 
-- No perinatal cause classification (such as ICD-PM) for stillbirths and newborn deaths, and no stillbirth review, because a stillbirth has no
-  death record here yet.
-- No notification of a maternal death within 24 hours to the district, and no export in the national MPDSR form.
+- No chart drawn like the paper Guide (the observations are a table), no second-stage observations every 5 minutes as a separate grid, and no
+  reminder sent to staff when a reading is due.
+- Pulse, blood pressure and temperature intervals are not checked, only the fetal heart rate.
 
-Tests: `tests/test_v143.py` (11). All 43 deliberate breaks of the new code are caught.
+Tests: `tests/test_v143.py` (17). All 66 deliberate breaks of the new code are caught.

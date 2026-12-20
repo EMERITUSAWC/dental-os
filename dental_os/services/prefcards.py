@@ -1,4 +1,4 @@
-"""Surgeon preference cards (version 0.177).
+"""Surgeon preference cards (version 0.178).
 
 A preference card lists the consumables usually opened for one operation, for one surgeon or for any surgeon, with how many and whether each is
 opened for every case or held and opened only if needed. The American College of Surgeons' "7 steps to optimize a preference card" asks for a
@@ -6,7 +6,7 @@ card led by the surgeon for each procedure, a review of each item for ongoing ne
 "available if needed". A dentist or a manager keeps the cards.
 
 In theatre, the card for the case (the surgeon's own card first, then the card for any surgeon, the operation's name matched without regard to
-case or spacing) fills the quantities on the items page: the items held start at 0. What is given is recorded in one go through the 0.175 item
+case or spacing) fills the quantities on the items page: the items held start at 0. What is given is recorded in one go through the 0.176 item
 uses, so the stock goes down and the prices go on the account as for any item, and one refusal records none of them. Implants stay off cards,
 because each one is picked by its lot. The card page shows, for each item, in how many of the last cases of that operation it was used, so the
 card can be reviewed. A card holds no patient data. The audit trail says what happened, never the names typed."""

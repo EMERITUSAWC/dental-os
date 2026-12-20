@@ -1,43 +1,42 @@
-# Changes in 0.156: the anaesthetic record
+# Changes in 0.156: cervical cancer screening register
 
-Theatre (0.87) records the WHO surgical safety steps and the times of each case, but not the anaesthetic itself. This version adds an anaesthetic
-record for each theatre case, built on the WHO-WFSA International Standards for a Safe Practice of Anaesthesia (2018).
+Cervical cancer is one of the most common cancers among women in Ghana, and WHO's plan to eliminate it rests on screening and treating
+pre-cancer early. This version adds a cervical screening register: each screen, any triage result, the treatment of a positive screen, and what
+is due next for each woman, from WHO's guideline for screening and treatment of cervical pre-cancer lesions (second edition, 2021).
 
 ## What changes
 
-- **Anaesthetic record** for each case, linked from the theatre day list and the person's theatre page (clinical staff only):
-  - the pre-anaesthesia assessment: ASA class 1 to 6, an emergency mark, a difficult airway mark, consent, the plan (general, spinal, epidural,
-    regional block, sedation, local with monitoring) and a short note; it can be changed until the anaesthetic starts;
-  - the check of the equipment and medicines;
-  - the start of the anaesthetic;
-  - readings: oxygen saturation and heart rate every time, blood pressure, end-tidal carbon dioxide and temperature when taken;
-  - drugs given, with the dose;
-  - the end of the anaesthetic with any complications;
-  - the handover to a named member of clinical staff, with a pain score from 0 to 10.
-- The record shows what is still missing and every gap of more than five minutes without a blood pressure, from the start to the end (or to now
-  while the anaesthetic goes on).
-- **Anaesthetic records report** (`/theatre/anaesthesia-report`): for cases done in a period, how many have a record, a start and end, no blood
-  pressure gap, a handover, and a complication.
+- **Cervical screening tab** on each woman's record (clinical staff only; not shown for a man): record a screen (HPV DNA test, VIA or cytology)
+  with its result (negative, positive, or suspected cancer for VIA or cytology) and, for a positive HPV DNA test, a triage result; record the
+  treatment of a positive screen (thermal ablation, cryotherapy, large loop excision, or referral elsewhere).
+- **What is due**, from the date of birth and the screens: the first screen from 30, or from 25 for a woman on the HIV register (0.155); the next
+  routine screen after a negative one (HPV DNA in 5 years, or 3 for a woman living with HIV; VIA or cytology in 3); treatment after a positive
+  screen, or referral when cancer is suspected; a retest 12 months after treatment; a retest 24 months after a positive HPV DNA test with a
+  negative triage (12 months for a woman living with HIV); and nothing more after 50 once the last two screens in a row were negative.
+- **Cervical screening board** (`/cervical`, linked from Disease registers): women with something due now, treatment and referral first, then the
+  longest overdue, with how many women of 30 to 49 were screened in the last five years; and screens over any dates by test and result, how many
+  needed treatment, how many were treated and how many on the day of the screen.
 
 ## Rules the code keeps
 
-- The anaesthetic cannot start without an assessment with consent and a check, nor before both, nor before the person came into theatre.
-- Readings and drugs only between the start and the end; one reading a minute; both blood pressure numbers or neither, diastolic below systolic.
-- The end cannot come before the last reading or drug; the handover only after the end, once, to someone else on the clinical staff.
-- The database refuses a start without a check, an end without a start, a handover without an end, and a record without consent.
-- The activity log says what happened, never a reading, a drug, a note or a complication (it only marks that there were complications).
-  Anonymising a person clears the assessment note and the complications.
+- One screen a day per woman; no date in the future or before the date of birth. A triage result goes only with a positive HPV DNA test, and an
+  HPV DNA test cannot show suspected cancer.
+- Treatment only for a positive screen without a negative triage, once, not before the screen. Struck-out screens count for nothing.
+- Striking out a screen needs a dentist or a manager. Merging two records with a screen on the same day is refused.
+- The activity log says what happened and the test or treatment picked, never a result.
 
 ## Sources
 
-- Gelb AW and others, World Health Organization-World Federation of Societies of Anaesthesiologists (WHO-WFSA) International Standards for a
-  Safe Practice of Anesthesia, Canadian Journal of Anesthesia 2018 (doi 10.1007/s12630-018-1111-5): assessment, plan and consent before the
-  anaesthetic; checks of equipment and medicines; continuous pulse oximetry and heart rate; blood pressure usually at least every five minutes;
-  a record of each anaesthetic with the assessment, plan and complications; handover in recovery; postoperative pain addressed.
+- WHO, WHO guideline for screening and treatment of cervical pre-cancer lesions for cervical cancer prevention, second edition, 2021 (and WHO's
+  news release of 6 July 2021): HPV DNA testing from 30, every 5 to 10 years; for women living with HIV from 25, every 3 to 5 years; every 3 years
+  where VIA or cytology is the primary test; after 50, stop after two consecutive negative screens; retest at 12 months after treatment; retest
+  at 24 months after a positive HPV test with a negative triage.
 
 ## Not in this version
 
-- No link from drugs to the pharmacy stock or prescriptions, no fluids or blood loss on the anaesthetic chart (the fluid balance and the
-  transfusion pages hold those), no recovery-room scores or discharge criteria, no device feed from monitors.
+- WHO gives a shorter retest after a negative triage for women living with HIV without a figure in the parts read; the register uses 12 months.
+- No HPV vaccination record (the immunisation register can hold it), no self-sampling kit tracking, no colposcopy or histology results, and no
+  invitation messages to women who are due.
+- The intervals use the shorter end of WHO's ranges; a national programme may set its own.
 
-Tests: `tests/test_v156.py` (13). Tests near the change (186) passed on SQLite. 61 deliberate breaks of the new code: all caught, after 5 tests were added for the 9 that first got through.
+Tests: `tests/test_v156.py` (13). Of 53 deliberate breaks of the new code, 51 are caught; the two that got through removed checks that could never fail (a negative screen has no triage or treatment), and those checks are now gone.

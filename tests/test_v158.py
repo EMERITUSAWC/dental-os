@@ -1,235 +1,140 @@
-"""v0.158: alerts for critical, urgent and significant unexpected imaging findings: a clinician raises one alert on a written report; it stays
-open until a different clinician takes responsibility, saying who told them and what happens next; critical or urgent alerts open more than 24
-hours are overdue; a report on time to acknowledgement (Royal College of Radiologists, 2016). All data here is made up."""
-from datetime import datetime, timedelta
+"""v0.158: antibiotic stewardship by WHO AWaRe group: a manager marks each drug Access, Watch, Reserve or not an antibiotic; the report counts the
+antibiotic lines on issued prescriptions by group, gives the Access share against the 70% line (UN General Assembly, 2024), lists the Reserve
+lines and counts drugs not marked yet. All data here is made up."""
+from tests.test_v04 import Base
+from dental_os.services import stewardship as ST
 
-from tests.test_v85 import Svc as Base
-from dental_os.services import imagingalerts as IA, merge, privacy
-
-T0 = datetime(2026, 12, 8, 10, 0)
-
-
-def h(n):
-    return T0 + timedelta(hours=n)
+DAY = "2026-12-08"
 
 
 class Svc(Base):
-    def alert(self, oid, level="critical", who="dent", at=0):
-        a = IA.raise_alert(self.conn, self.clinic, self.user(who), oid, level, now=h(at))
+    def setUp(self):
+        super().setUp()
+        self.conn = self.db()
+        self.clinic = self.conn.execute("SELECT * FROM clinics WHERE id = 1").fetchone()
+        self.other = self.conn.execute("SELECT * FROM clinics WHERE id = 2").fetchone()
+        self.d = {}
+        for name, cls in (("Amoxicillin", "penicillin"), ("Azithromycin", "macrolide"), ("Colistin", "other"), ("Ibuprofen", "nsaid"), ("Old drug", "other")):
+            self.d[name] = self.conn.execute("INSERT INTO drugs(clinic_id, name, strength, form, dose, drug_class) VALUES (1, ?, '500 mg', 'tablets', 'One a day', ?)",
+                                             (name, cls)).lastrowid
+        self.conn.execute("UPDATE drugs SET active = 0 WHERE name = 'Old drug'")
         self.conn.commit()
-        return a
 
-    def ack(self, aid, who="mgr", at=1, told="Dr Mensah phoned me", action="Seen in clinic today"):
-        IA.acknowledge(self.conn, self.clinic, self.user(who), aid, told, action, now=h(at))
+    def tearDown(self):
+        self.conn.close()
+
+    def user(self, name="mgr"):
+        return dict(self.conn.execute("SELECT * FROM users WHERE username = ?", (name,)).fetchone())
+
+    def mark(self, name, group, who="mgr"):
+        ST.set_group(self.conn, self.clinic, self.user(who), self.d[name], group)
         self.conn.commit()
 
-    def refused(self, fn, *a, **kw):
-        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM imaging_alerts ORDER BY id")]
-        kw.setdefault("now", h(5))
-        with self.assertRaises(IA.ImagingAlertError) as cm:
-            fn(self.conn, self.clinic, *a, **kw)
+    def rx(self, names, day=DAY, pid=1, status="issued"):
+        r = self.conn.execute("INSERT INTO prescriptions(clinic_id, patient_id, provider_id, issued_on, status) VALUES (1, ?, 1, ?, ?)", (pid, day, status)).lastrowid
+        for n in names:
+            self.conn.execute("INSERT INTO prescription_items(clinic_id, prescription_id, drug_id, name, strength, form, dose) VALUES (1, ?, ?, ?, '500 mg', 'tablets', 'One')",
+                              (r, self.d[n], n))
+        self.conn.commit()
+        return r
+
+
+class Groups(Svc):
+    def test_set_group(self):
+        for who, drug, group, words in (("dent", self.d["Amoxicillin"], "access", "manager"), ("mgr", 9999, "access", "not found"),
+                                        ("mgr", self.d["Amoxicillin"], "maybe", "Pick"), ("mgr", self.d["Amoxicillin"], "", "Pick"),
+                                        ("mgr", "1", "access", "not found"), ("mgr2", self.d["Amoxicillin"], "access", "not found")):
+            with self.assertRaises(ST.StewardshipError) as cm:
+                ST.set_group(self.conn, self.clinic if who != "mgr2" else self.other, self.user(who), drug, group)
+            self.assertIn(words, str(cm.exception))
+            self.conn.rollback()
+        self.assertEqual({r[0] for r in self.conn.execute("SELECT aware FROM drugs")}, {""})
+        self.mark("Amoxicillin", "access")
+        self.mark("Ibuprofen", "none")
+        self.assertEqual({r["name"]: r["aware"] for r in ST.drug_list(self.conn, 1)}["Amoxicillin"], "access")
+        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'aware.set' ORDER BY id")], ["access", "none"])
+        with self.assertRaises(Exception):
+            self.conn.execute("UPDATE drugs SET aware = 'red'")
         self.conn.rollback()
-        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM imaging_alerts ORDER BY id")], snap)
-        return str(cm.exception)
-
-
-class Raise(Svc):
-    def test_raise(self):
-        o = self.order()
-        p = self.performed(eid=self.mk("CXR", "Chest X-ray", "xray", "50"))
-        self.conn.commit()
-        d = self.user("dent")
-        self.assertIn("clinical staff", self.refused(IA.raise_alert, self.user("desk"), o, "critical"))
-        for oid, level, words in ((9999, "critical", "not found"), ("1", "critical", "not found"), (True, "critical", "not found"),
-                                  (o, "critical", "Write the report"), (p, "critical", "Write the report")):
-            self.assertIn(words, self.refused(IA.raise_alert, d, oid, level))
-        r = self.reported(eid=self.mk("CT1", "CT head", "ct", "100"))
-        self.conn.commit()
-        for level in ("", "urgent", None, 1):
-            self.assertIn("Pick critical", self.refused(IA.raise_alert, d, r, level))
-        with self.assertRaises(IA.ImagingAlertError):
-            IA.raise_alert(self.conn, self.other, self.user("mgr2"), r, "critical", now=h(0))
-        self.conn.rollback()
-        a = self.alert(r, "critical")
-        row = self.conn.execute("SELECT * FROM imaging_alerts").fetchone()
-        self.assertEqual((row["id"], row["order_id"], row["patient_id"], row["level"], row["raised_by"], row["raised_at"], row["acknowledged_at"]),
-                         (a, r, 1, "critical", d["id"], "2026-12-08 10:00", None))
-        self.assertIn("already has an alert", self.refused(IA.raise_alert, self.user("mgr"), r, "unexpected"))
-        v = self.verified(eid=self.mk("US1", "Ultrasound", "ultrasound", "60"))
-        self.conn.commit()
-        self.alert(v, "unexpected", who="asst")
-        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'radiology.alert' ORDER BY id")],
-                         ["critical", "unexpected"])
-
-
-class Acknowledge(Svc):
-    def test_acknowledge(self):
-        r = self.reported()
-        self.conn.commit()
-        a = self.alert(r)
-        m = self.user("mgr")
-        self.assertIn("clinical staff", self.refused(IA.acknowledge, self.user("desk"), a, "Told by phone", "Recall"))
-        self.assertIn("not found", self.refused(IA.acknowledge, m, 9999, "Told by phone", "Recall"))
-        self.assertIn("not found", self.refused(IA.acknowledge, m, True, "Told by phone", "Recall"))
-        self.assertIn("raised the alert", self.refused(IA.acknowledge, self.user("dent"), a, "Told by phone", "Recall"))
-        for told, action, words in (("", "Recall", "who told you"), ("ab", "Recall", "who told you"), (None, "Recall", "who told you"),
-                                    ("x" * 201, "Recall", "200 characters"), ("Told by phone", "  ", "what happens next"),
-                                    ("Told by phone", "ab", "what happens next"), ("Told by phone", "y" * 201, "200 characters")):
-            self.assertIn(words, self.refused(IA.acknowledge, m, a, told, action))
-        self.assertIn("before it was raised", self.refused(IA.acknowledge, m, a, "Told by phone", "Recall", now=h(-1)))
-        with self.assertRaises(IA.ImagingAlertError):
-            IA.acknowledge(self.conn, self.other, self.user("mgr2"), a, "Told by phone", "Recall", now=h(1))
-        self.conn.rollback()
-        IA.acknowledge(self.conn, self.clinic, m, a, "  Dr  Mensah\nphoned  ", " Seen today ", now=h(2))
-        self.conn.commit()
-        row = self.conn.execute("SELECT * FROM imaging_alerts").fetchone()
-        self.assertEqual((row["told"], row["action"], row["acknowledged_by"], row["acknowledged_at"]), ("Dr Mensah phoned", "Seen today", m["id"],
-                                                                                                       "2026-12-08 12:00"))
-        self.assertIn("already taken responsibility", self.refused(IA.acknowledge, self.user("asst"), a, "Told by phone", "Recall"))
-        detail = self.conn.execute("SELECT detail FROM audit_log WHERE action = 'radiology.alert_ack'").fetchone()[0]
-        self.assertNotIn("Mensah", detail or "")
-        self.assertNotIn("Seen", detail or "")
-
-    def test_list_and_overdue(self):
-        a1 = self.alert(self.reported(), "unexpected", at=0)
-        a2 = self.alert(self.reported(eid=self.mk("CT1", "CT head", "ct", "100")), "critical", at=2)
-        a3 = self.alert(self.reported(eid=self.mk("US1", "Ultrasound", "ultrasound", "60"), pid=2), "critical", at=1)
-        rows = IA.alerts(self.conn, self.clinic, now=h(25))
-        self.assertEqual([(r["id"], r["hours"], r["overdue"]) for r in rows], [(a3, 24, False), (a2, 23, False), (a1, 25, False)])
-        rows = IA.alerts(self.conn, self.clinic, now=h(25) + timedelta(minutes=1))
-        self.assertEqual([r["overdue"] for r in rows], [True, False, False])
-        self.ack(a3, at=30)
-        self.assertEqual([r["id"] for r in IA.alerts(self.conn, self.clinic, now=h(31))], [a2, a1])
-        every = IA.alerts(self.conn, self.clinic, open_only=False, now=h(40))
-        self.assertEqual([(r["id"], r["hours"], r["overdue"]) for r in every], [(a3, 29, False), (a2, 38, True), (a1, 40, False)])
-        self.assertEqual([r["id"] for r in IA.alerts(self.conn, self.clinic, patient_id=2, open_only=False, now=h(40))], [a3])
-        self.assertEqual(IA.alerts(self.conn, self.other, now=h(40)), [])
-        self.assertEqual(set(IA.for_orders(self.conn, 1, [1, 2, 99])), {1, 2})
-        self.assertEqual(IA.for_orders(self.conn, 1, []), {})
 
 
 class Report(Svc):
     def test_report(self):
-        day = "2026-12-08"
-        self.assertEqual(IA.report(self.conn, self.clinic, day, day, now=h(1)),
-                         {"raised": 0, "by_level": {"critical": 0, "unexpected": 0}, "acknowledged": 0, "median_hours": None,
-                          "critical_in_time": None, "critical_overdue": 0})
-        a1 = self.alert(self.reported(), "critical", at=0)
-        a2 = self.alert(self.reported(eid=self.mk("CT1", "CT head", "ct", "100")), "critical", at=1)
-        a3 = self.alert(self.reported(eid=self.mk("US1", "Ultrasound", "ultrasound", "60")), "unexpected", at=2)
-        a4 = self.alert(self.reported(eid=self.mk("MR1", "MRI knee", "mri", "200")), "critical", at=3)
-        self.ack(a1, at=24)
-        self.ack(a2, at=27)
-        self.ack(a3, at=5)
-        r = IA.report(self.conn, self.clinic, day, day, now=h(27))
-        self.assertEqual(r, {"raised": 4, "by_level": {"critical": 3, "unexpected": 1}, "acknowledged": 3, "median_hours": 24.0,
-                             "critical_in_time": 33, "critical_overdue": 0})
-        self.assertEqual(IA.report(self.conn, self.clinic, day, day, now=h(27) + timedelta(minutes=1))["critical_overdue"], 1)
-        self.ack(a4, at=28)
-        r = IA.report(self.conn, self.clinic, day, day, now=h(40))
-        self.assertEqual((r["median_hours"], r["critical_in_time"], r["critical_overdue"]), (24.5, 33, 0))
-        self.assertEqual(IA.report(self.conn, self.clinic, "2026-12-09", "2026-12-09", now=h(40))["raised"], 0)
-        self.assertEqual(IA.report(self.conn, self.other, day, day, now=h(40))["raised"], 0)
-        for s_, e_, words in (("x", day, "2026-12-31"), (day, "2026-12-07", "before the start"), ("2025-12-06", day, "one year")):
-            with self.assertRaises(IA.ImagingAlertError) as cm:
-                IA.report(self.conn, self.clinic, s_, e_, now=h(40))
+        r = ST.report(self.conn, self.clinic, DAY, DAY)
+        self.assertEqual((r["total"], r["access_share"], r["below_target"], r["unmarked"]), (0, None, False, 4))
+        self.mark("Amoxicillin", "access")
+        self.mark("Azithromycin", "watch")
+        self.mark("Colistin", "reserve")
+        self.mark("Ibuprofen", "none")
+        self.rx(["Amoxicillin", "Ibuprofen"])
+        self.rx(["Amoxicillin"])
+        self.rx(["Amoxicillin", "Azithromycin"])
+        self.rx(["Colistin"], pid=2)
+        self.rx(["Amoxicillin"], status="cancelled")
+        self.rx(["Amoxicillin"], day="2026-12-09")
+        r = ST.report(self.conn, self.clinic, DAY, DAY)
+        self.assertEqual((r["total"], r["counts"], r["access_share"], r["below_target"], r["unmarked"]),
+                         (5, {"access": 3, "watch": 1, "reserve": 1}, 60, True, 0))
+        prov = self.conn.execute("SELECT name FROM providers WHERE id = 1").fetchone()[0]
+        self.assertEqual([(x["patient_id"], x["name"], x["prescriber"], x["issued_on"]) for x in r["reserve"]], [(2, "Colistin", prov, DAY)])
+        self.rx(["Amoxicillin"])
+        self.rx(["Amoxicillin"])
+        r = ST.report(self.conn, self.clinic, DAY, DAY)
+        self.assertEqual((r["access_share"], r["below_target"]), (71, False))
+        self.assertEqual(ST.report(self.conn, self.clinic, DAY, "2026-12-09")["total"], 8)
+        self.assertEqual(ST.report(self.conn, self.other, DAY, DAY)["total"], 0)
+        self.conn.execute("UPDATE drugs SET aware = 'none' WHERE name = 'Colistin'")
+        self.assertEqual(ST.report(self.conn, self.clinic, DAY, DAY)["counts"]["reserve"], 0)
+        self.conn.rollback()
+        for s_, e_, words in (("x", DAY, "2026-12-31"), (DAY, "2026-12-07", "before the start"), ("2025-12-06", DAY, "one year")):
+            with self.assertRaises(ST.StewardshipError) as cm:
+                ST.report(self.conn, self.clinic, s_, e_)
             self.assertIn(words, str(cm.exception))
-        self.assertEqual(IA.report(self.conn, self.clinic, "2025-12-07", day, now=h(40))["raised"], 4)
+        self.assertEqual(ST.report(self.conn, self.clinic, "2025-12-07", DAY)["total"], 7)
 
-
-class Database(Svc):
-    def test_checks_privacy_and_merge(self):
-        r = self.verified(eid=self.mk("FREE", "Free view", "xray", "0"))
-        self.conn.commit()
-        a = self.alert(r)
-        d, m = self.user("dent")["id"], self.user("mgr")["id"]
-        bad = ("INSERT INTO imaging_alerts(clinic_id, order_id, patient_id, level, raised_by, raised_at) VALUES (1, ?, 1, 'critical', ?, '2026-12-08 10:00')",)
-        for sql, args in ((bad[0], (r, d)),
-                          ("UPDATE imaging_alerts SET level = 'urgent'", ()),
-                          ("UPDATE imaging_alerts SET acknowledged_by = ?, acknowledged_at = '2026-12-08 11:00', told = 'x', action = 'y'", (d,)),
-                          ("UPDATE imaging_alerts SET acknowledged_by = ?, acknowledged_at = '2026-12-08 11:00', told = '', action = 'y'", (m,)),
-                          ("UPDATE imaging_alerts SET acknowledged_by = ?, acknowledged_at = '2026-12-08 11:00', told = 'x', action = ''", (m,)),
-                          ("UPDATE imaging_alerts SET acknowledged_by = ?, acknowledged_at = '2026-12-08 09:00', told = 'x', action = 'y'", (m,)),
-                          ("UPDATE imaging_alerts SET acknowledged_by = ?, told = 'x', action = 'y'", (m,)),
-                          ("UPDATE imaging_alerts SET told = 'x'", ())):
-            with self.assertRaises(Exception, msg=sql):
-                self.conn.execute(sql, args)
-            self.conn.rollback()
-        self.assertIn("imaging_alerts", privacy.DIRECT)
-        self.ack(a)
-        privacy.anonymise(self.conn, self.clinic, m, 1, "Asked to be forgotten", privacy.ANONYMISE_WORD)
-        self.conn.commit()
-        self.assertEqual(tuple(self.conn.execute("SELECT told, action FROM imaging_alerts").fetchone()), ("(removed)", "(removed)"))
-
-    def test_merge_moves_alerts(self):
-        a = self.alert(self.reported(pid=2))
-        merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
-        self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT patient_id FROM imaging_alerts WHERE id = ?", (a,)).fetchone()[0], 1)
+    def test_exactly_seventy(self):
+        self.mark("Amoxicillin", "access")
+        self.mark("Azithromycin", "watch")
+        for _ in range(7):
+            self.rx(["Amoxicillin"])
+        for _ in range(3):
+            self.rx(["Azithromycin"])
+        r = ST.report(self.conn, self.clinic, DAY, DAY)
+        self.assertEqual((r["access_share"], r["below_target"]), (70, False))
 
 
 class Pages(Svc):
     def test_pages(self):
-        r = self.reported()
-        self.conn.commit()
-        dent = self.login("dent")
-        page = self.page(dent, "/imagingorders/patient/1")
-        self.assertIn("Raise alert", page)
-        self.assertIn("Imaging alerts", self.page(dent, "/imagingorders"))
-        self.post(dent, f"/imagingorders/{r}/alert", {"level": "critical"})
-        self.assertEqual(self.count("imaging_alerts"), 1)
-        page = self.page(dent, "/imagingorders/patient/1")
-        self.assertIn("Waiting for someone to take responsibility", page)
-        self.assertNotIn("Raise alert", page)
-        self.assertIn("1 open", self.page(dent, "/imagingorders"))
-        self.assertIn("a different clinician must take responsibility", self.page(dent, "/imagingorders/alerts"))
-        bad = self.post(dent, f"/imagingorders/{r}/alert", {"level": "unexpected"}, follow_redirects=True)
-        self.assertIn("already has an alert", bad.get_data(as_text=True))
-        self.assertEqual(self.post(dent, "/imagingorders/9999/alert", {"level": "critical"}).status_code, 404)
         mgr = self.login("mgr")
-        aid = self.conn.execute("SELECT id FROM imaging_alerts").fetchone()[0]
-        page = self.page(mgr, "/imagingorders/alerts")
-        self.assertIn("Take responsibility", page)
-        bad = self.post(mgr, f"/imagingorders/alerts/{aid}/ack", {"told": "x", "action": "Recall"}, follow_redirects=True)
-        self.assertIn("who told you", bad.get_data(as_text=True))
-        self.post(mgr, f"/imagingorders/alerts/{aid}/ack", {"told": "Dr Mensah by phone", "action": "Seen today"})
-        self.assertIsNotNone(self.conn.execute("SELECT acknowledged_at FROM imaging_alerts").fetchone()[0])
-        page = self.page(mgr, "/imagingorders/alerts")
-        for word in ("No imaging alerts are open.", "Recently acknowledged", "Dr Mensah by phone", "Alerts raised"):
+        self.assertIn("/stewardship", self.page(mgr, "/registers"))
+        page = self.page(mgr, "/stewardship")
+        for word in ("Antibiotic stewardship", "Not marked yet", "Amoxicillin"):
             self.assertIn(word, page)
-        self.assertEqual(self.post(mgr, "/imagingorders/alerts/9999/ack", {"told": "abc", "action": "abc"}).status_code, 404)
-        self.assertIn("one year or less", self.page(mgr, "/imagingorders/alerts?start=2020-01-01&end=2026-12-31"))
-        desk = self.login("desk")
-        self.assertNotEqual(desk.get("/imagingorders/alerts").status_code, 200)
-        self.post(desk, f"/imagingorders/alerts/{aid}/ack", {"told": "abc", "action": "abc"})
-
-
-class Gaps(Svc):
-    def test_hours_round_down_and_report_edges(self):
-        a1 = self.alert(self.reported(), "critical", at=0)
-        self.assertEqual(IA.alerts(self.conn, self.clinic, now=h(1) + timedelta(minutes=40))[0]["hours"], 1)
-        a2 = self.alert(self.reported(eid=self.mk("CT1", "CT head", "ct", "100")), "critical", at=1)
-        a3 = self.alert(self.reported(eid=self.mk("US1", "Ultrasound", "ultrasound", "60")), "critical", at=2)
-        u = self.alert(self.reported(eid=self.mk("MR1", "MRI knee", "mri", "200")), "unexpected", at=3)
-        self.ack(a1, at=5)
-        self.ack(a2, at=6)
-        late = self.alert(self.reported(eid=self.mk("XR2", "Wrist X-ray", "xray", "30")), "critical", at=24)
-        r = IA.report(self.conn, self.clinic, "2026-12-08", "2026-12-08", now=h(40))
-        self.assertEqual((r["raised"], r["critical_in_time"], r["critical_overdue"]), (4, 67, 1))
-        self.assertEqual(IA.report(self.conn, self.clinic, "2026-12-09", "2026-12-09", now=h(40))["raised"], 1)
-        self.assertTrue(u and late and a3)
-
-    def test_pages_need_a_level_and_a_report(self):
-        o = self.order()
-        self.conn.commit()
+        self.post(mgr, f"/stewardship/drug/{self.d['Amoxicillin']}", {"group": "access"})
+        self.assertEqual(self.conn.execute("SELECT aware FROM drugs WHERE id = ?", (self.d["Amoxicillin"],)).fetchone()[0], "access")
+        bad = self.post(mgr, f"/stewardship/drug/{self.d['Amoxicillin']}", {"group": "x"}, follow_redirects=True)
+        self.assertIn("Pick Access", bad.get_data(as_text=True))
+        self.assertEqual(self.post(mgr, "/stewardship/drug/9999", {"group": "access"}).status_code, 404)
         dent = self.login("dent")
-        self.assertNotIn("Raise alert", self.page(dent, "/imagingorders/patient/1"))
-        IO = __import__("dental_os.services.imagingorders", fromlist=["x"])
-        IO.perform(self.conn, self.clinic, self.user("asst"), o, None)
-        IO.report(self.conn, self.clinic, self.user("dent"), o, "Mass seen.", "Needs review.")
-        self.conn.commit()
-        self.assertIn("Raise alert", self.page(dent, "/imagingorders/patient/1"))
-        self.post(dent, f"/imagingorders/{o}/alert", {})
-        self.assertEqual(self.count("imaging_alerts"), 0)
-        self.post(dent, f"/imagingorders/{o}/alert", {"level": "unexpected"})
-        self.assertEqual(self.conn.execute("SELECT level FROM imaging_alerts").fetchone()[0], "unexpected")
+        self.post(dent, f"/stewardship/drug/{self.d['Amoxicillin']}", {"group": "watch"})
+        self.assertEqual(self.conn.execute("SELECT aware FROM drugs WHERE id = ?", (self.d["Amoxicillin"],)).fetchone()[0], "access")
+        self.assertNotIn("<select name=\"group\"", self.page(dent, "/stewardship"))
+        self.mark("Colistin", "reserve")
+        self.rx(["Colistin"], day=self.today())
+        page = self.page(dent, f"/stewardship?start={self.today()}&end={self.today()}")
+        for word in ("Reserve antibiotics, for review", "Colistin", "Access: 0%", "Below the 70% Access line"):
+            self.assertIn(word, page)
+        self.assertIn("one year or less", self.page(dent, "/stewardship?start=2020-01-01&end=2026-12-31"))
+        self.assertNotEqual(self.login("desk").get("/stewardship").status_code, 200)
+
+    def today(self):
+        from dental_os.services.timeutil import now_local
+        return now_local(self.clinic["timezone"]).date().isoformat()
+
+    def test_share_is_rounded(self):
+        self.mark("Amoxicillin", "access")
+        self.mark("Azithromycin", "watch")
+        self.rx(["Amoxicillin"])
+        self.rx(["Amoxicillin"])
+        self.rx(["Azithromycin"])
+        self.assertEqual(ST.report(self.conn, self.clinic, DAY, DAY)["access_share"], 67)

@@ -1,40 +1,38 @@
-# Dental OS 0.180: the recovery room
+# Dental OS 0.180: the theatre team for a case
 
-After an operation the person goes to recovery (the post-anaesthesia care unit) until they are well enough to go to a ward, the day unit or home. Until now the record stopped when the person left the theatre. This step adds recovery.
+A case names its surgeon and, if any, its anaesthetist (0.87). The rest of the team in the room were not recorded, though the WHO checklist's time out asks that all team members are introduced by name and role (0.177), and the surgical counts (0.175) are done by two of them. This step records the rest of the team.
 
 ## What it does
 
-- After the person has left the theatre, a clinician records their arrival in recovery from the theatre list (Arrived in recovery). The time cannot be before they left the theatre or in the future. One stay per case.
-- The stay page scores the person on the Aldrete scoring system, as often as needed: activity, respiration, circulation, consciousness and oxygenation, each 0, 1 or 2, with the wording shown beside each choice. The total is kept.
-- Leaving recovery for a ward, the day unit or home needs the latest score, taken at or before the time they leave, to be 8 or more. Going to intensive care or back to theatre is allowed at any score, because it is a move to more care. The score at the time is kept with the stay.
-- A Recovery room board (`/theatre/recovery`) lists everyone in recovery, longest first, with minutes since arrival, the latest score and a mark when they are ready to leave.
-- The theatre report adds recovery stays begun in the range: how many, how many are still in, the median minutes in recovery and where people went.
-- The audit trail says `recovery.arrive`, `recovery.score` (with the total) and `recovery.discharge` (with where to), and nothing typed.
+- A Theatre team page for each case (`/theatre/case/<id>/team`), linked beside Checklist on the theatre list and on the person's theatre page. Clinical staff only.
+- While the person is in theatre, a member of the clinical staff is added in one role: scrub practitioner, circulating practitioner, anaesthetic practitioner, surgical assistant, recovery practitioner, or student or observer, from a time (now when left blank). The time cannot be before the person was brought in, or in the future.
+- When they leave, the time is recorded. Nobody can leave before they joined.
+- A person is on a case once. While they have not left one case that is still in theatre, they cannot be added to another.
+- The theatre report adds, for cases whose person was brought in during the range, each member of staff's cases, minutes and roles. Minutes run to when they left, or to when the person left the theatre.
+- The audit trail says `theatre.team_add` and `theatre.team_leave`, with the role, and nothing typed.
 
 ## Sources
 
-- StatPearls, "Aldrete Scoring System" (NCBI Bookshelf, updated 8 July 2023): Table 1 gives the five criteria and the wording for 2, 1 and 0, with oxygen saturation in place of colour ("Aldrete substituted pulse oximeter readings for the color parameter in 1995"), and "A score of 8 or higher indicates that a patient is suitable for discharge from the PACU." https://www.statpearls.com/point-of-care/155763
-- The same table with oxygen saturation appears in Anesthesia Essays and Researches (2019; 13(1): 57 to 62).
+- The WHO Surgical Safety Checklist's time out (all team members introduced by name and role), as in 0.177.
+- No minimum team is enforced. Published standards differ: for example, the New Zealand Nurses Organisation's perioperative college asks for one instrument nurse and two others during a general anaesthetic, with two nurses for the counts, but its document gives no date. A clinic's own rule is for a later step.
 
 ## Database
 
-- `recovery_stays`: one per case, arrival, and when leaving, the time, where to and the score then. The database refuses a stay left before it began, a place not on the list, and leaving for a ward, the day unit, home or another place with a score below 8.
-- `recovery_scores`: the five criteria 0 to 2 and the total, which the database checks is their sum.
-- Privacy: `recovery_stays` is in `DIRECT`, `recovery_scores` is its child. A merge moves the stay to the kept record.
+- `theatre_team`: case, member of staff, role, joined and left times. `UNIQUE (case_id, user_id)`; left not before joined; the role from the list.
+- Privacy: the rows are staff, not patient data. They follow the case (`privacy.CHILD`, by `case_id`).
 
 ## Not built
 
-- The modified Aldrete score for day surgery discharge home (dressing, pain, walking, feeding, urine, 18 or more) is not built. Here leaving for home uses the same score of 8 or more.
-- No pain score, no nausea score, no observations chart in recovery (the nursing readings, 0.90, can be used), and no time limit on the last score.
-- Recovery beds or bays are not tracked.
+- No minimum team or required roles per clinic or operation, and no warning for a case with no scrub practitioner.
+- A role cannot be changed once recorded, and a person who leaves cannot rejoin the same case.
+- Staff from outside the clinic (a visiting surgeon's assistant) need a user account first.
 
 ## Tests
 
-`tests.test_v180` (8 tests).
+`tests.test_v180` (7 tests).
 
 What was run:
 
-- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v179 tests.test_v180`, 263 tests, OK (2 skipped). `tests.test_v180` was run again alone after the last test changes: OK.
-- Deliberate breaks: 45 changes to the new code, one at a time. 43 are caught. The two left change nothing a user can see: one drops the check that the case is done (a case cannot have a patient-out time without being done), and one rewrites the total in a way that gives the same number.
-- PostgreSQL 16: the same nearby run, 263 tests, OK (6 skipped).
-- The whole suite has not been run for this step yet. It has not been tried in a real browser.
+- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v179 tests.test_v180`, 267 tests, OK (2 skipped).
+- Deliberate breaks: 37 changes to the new code, one at a time. All 37 are caught.
+- PostgreSQL 16: the same nearby run (tests.test_v09, test_v57, test_v87, test_v180 and the neighbours) ran 267 tests, OK (6 skipped). The whole suite has not been run for this step yet. It has not been tried in a real browser.

@@ -1,38 +1,41 @@
-# Dental OS 0.178: theatre sessions and how much of them was used
+# Dental OS 0.178: surgeon preference cards
 
-Until now a theatre had cases but no opening hours, so nobody could say how full a list was. This step adds sessions, the blocks of time a theatre is open and staffed, and works out how much of each session was used.
+Since 0.176 each implant and consumable used in a case is recorded on its own. For an operation done often, the same ten or twenty items are typed every time. This step adds preference cards: the consumables usually opened for an operation, so they are recorded in one go and the bill is complete with less typing.
 
 ## What it does
 
-- A Theatre sessions page (`/theatre/sessions`), a week at a time, linked from the theatre list. Clinical staff can see it. A manager plans and cancels sessions.
-- A session is a theatre, a day, a start and an end, and the surgeon whose list it is, or a shared list. It can be planned for one day or for the same day each week, for up to 12 weeks. If any of those days clashes with a planned session in the same theatre, none is planned.
-- A session can be cancelled with a reason from a fixed list: no surgeon, no anaesthetist, not enough theatre staff, theatre or equipment not ready, public holiday or closure, no cases to book, or another reason. A cancelled session leaves the time free.
-- The theatre list shows each theatre's sessions for the day.
-- For each planned session, from the cases done in that theatre (0.87):
-  - the touch time of a case runs from when the person was brought in to when they left the theatre;
-  - capped use is touch time inside the session, as a share of the session's planned time, so an overrun does not make a list look fuller;
-  - uncapped use is the whole touch time of the cases that fell in the session;
-  - a late start is a first person brought in more than 15 minutes after the session began, an early finish a last person out more than 15 minutes before it ended (the same 15 minutes the theatre report uses for a late case), and an overrun a last person out after the end.
-- The theatre report adds the sessions in the range: planned time, capped and uncapped use, late starts, early finishes, overruns, sessions with no case done, and cancelled sessions by reason.
-- The audit trail says `theatre.session_add` (with the number of sessions) and `theatre.session_cancel` (with the reason code), with nothing typed.
+- A list of cards (`/theatre/cards`), linked from the theatre list and the items page. Clinical staff can see the cards. A dentist or a manager adds and changes them.
+- A card is for one operation, named as it is booked, and for one surgeon or for any surgeon. One card per operation and surgeon, and one for any surgeon. The name is matched without regard to case or extra spaces.
+- Each item on a card is a consumable from the theatre price list (0.176), with how many and whether it is opened for every case or held and opened only if needed. A quantity of 0 takes an item off. Implants stay off cards, because each one is picked by its lot.
+- A card can be stopped and started again.
+- On a case's items page, while the person is in theatre, the card for the case is shown: the surgeon's own card first, then the card for any surgeon. The quantities are filled from the card, with held items at 0. The clinician changes them to what was used and records them in one go. Each item goes through the 0.176 item use, so stock goes down and the price goes on the account in the same way. One refusal, for example not enough stock of one item, records none of them.
+- The card page shows, for each item, in how many of the last 20 cases of that operation (and that surgeon, for a surgeon's card) that are over it was used, counting only uses not taken back. A rarely used item can then be moved to hold.
+- The audit trail says `theatre.pref_card`, `theatre.pref_item` and `theatre.pref_card_use` (with the number of items), with no names typed.
 
 ## Sources
 
-- Capped utilisation: "Capped theatre utilisation refers to total touchtime being calculated only within the planned session time" (Anaesthesiology and Perioperative Science, 2024, on PubMed Central). https://pmc.ncbi.nlm.nih.gov/articles/PMC11488670
-- NHS England's theatres guidance names capped touch time utilisation as a measure but does not define it. https://www.england.nhs.uk/long-read/theatres-surgery-and-perioperative-care/
+- American College of Surgeons, "7 steps to optimize a preference card": a card led by the surgeon for each procedure, a review of each item for ongoing need, rarely used items moved from opened for every case to available if needed, and tracking what was opened. https://www.facs.org/media/ev4bwr0n/7-steps-to-optimize-a-preference-card.pdf
 
 ## Database
 
-- `theatre_sessions`: theatre, day, start and end as 08:30, surgeon (empty for a shared list), planned or cancelled with a reason. The database refuses an end not after the start, a cancelled session with no reason or time, and a planned one with them.
-- Privacy: a session holds no patient data, so nothing is added to `privacy.py`.
+- `theatre_pref_cards`: the operation's name, its matching key, the surgeon (empty for any surgeon) and whether it is in use. `UNIQUE (clinic_id, procedure_key, surgeon_provider_id)`, and a unique index for the one card for any surgeon.
+- `theatre_pref_items`: an item, a quantity from 1 to 999 and open or hold, one row per item on a card (`UNIQUE (card_id, item_id)`).
+- Privacy: a card holds no patient data, so nothing is added to `privacy.py`. The uses recorded from a card are 0.176 item uses, already covered.
 
 ## Not built
 
-- The paper measures touch time from the start of anaesthesia. Here it runs from when the person was brought into the theatre, because that is the time every case has. The anaesthetic record's own times (0.156) are not used.
-- Sessions are not used when a case is booked: a case can still be booked outside any session.
-- No session templates beyond weekly repeats, no change to a session's times once planned (cancel it and plan it again), and no staff rota.
-- The late-start and early-finish limit is 15 minutes for every clinic.
+- Items opened but not used (waste) are not recorded. The usage figure counts what was used, not what was opened.
+- Gloves, instruments, trays and the surgeon's notes (position, prep, special requests) are not on the card.
+- The usage figure looks at all of the clinic's cases to find the matching ones. A clinic with many thousands of cases would want this kept as a summary.
+- Copying a card to another surgeon is not built.
 
 ## Tests
 
 `tests.test_v178` (10 tests).
+
+What was run:
+
+- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v175 tests.test_v176 tests.test_v177 tests.test_v178`, 287 tests, OK (2 skipped).
+- PostgreSQL 16: the same modules, 287 tests, OK (6 skipped). After the last test changes, `tests.test_v178` again on PostgreSQL, 10 tests, OK.
+- Deliberate breaks: 55 changes to the new code, one at a time. 54 are caught. The one that survives is the clinical staff check when the card is used: the 0.176 item use refuses anyone else with the same words, so nothing a user can see changes.
+- The whole suite was not run for this step, and it has not been tried in a real browser.

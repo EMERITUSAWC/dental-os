@@ -1,9 +1,9 @@
-"""v0.168: food and drink chart for a stay (meals with how much was eaten, supplements, drinks in ml; struck out, never deleted), the review of
-intake after 3 days following a medium-risk 'MUST' screen; board (BAPEN 'MUST'). All data here is made up."""
+"""v0.168: charts of nursing readings over 24 hours, 3 days or 7 days for the stay going on: a line per reading, the NEWS2 score-0 band shaded,
+the totals of 5 and 7 marked on the NEWS2 chart, values outside the range drawn at the edge; struck-out sets left out. All data here is made up."""
 from tests.test_v86 import Svc as Base, mins, stamp
-from dental_os.services import foodchart as FC, merge, nutrition as NU, privacy, visits as V
+from dental_os.services import nursing as N, obschart as OC, visits as V
 
-DAY = 24 * 60
+PARTS = {"resp_rate": "resp", "systolic": "systolic", "pulse": "pulse", "temp_tenths": "temperature"}
 
 
 class Svc(Base):
@@ -11,235 +11,92 @@ class Svc(Base):
         super().setUp()
         self.conn.execute("UPDATE patients SET dob = '1950-01-01' WHERE id IN (1, 2)")
         self.conn.commit()
-
-    def stay(self, pid=1, at=0):
-        vid = V.arrive(self.conn, self.clinic, 1, pid, "inpatient", now=mins(at))
+        self.vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=mins(-3000))
         self.conn.commit()
-        return vid
 
-    def screen(self, vid, weight="55", at=30):
-        sid = NU.screen(self.conn, self.clinic, self.user("asst"), vid, weight, 170, at=stamp(mins(at)), now=mins(at))
+    def obs(self, at, resp=16, spo2=97, systolic=120, pulse=70, temp="37.0", conscious="alert"):
+        oid = N.record_observation(self.conn, self.clinic, self.user("asst"), 1, resp, spo2, systolic, pulse, conscious, temp, at=stamp(mins(at)), now=mins(at))
         self.conn.commit()
-        return sid
-
-    def eat(self, vid, meal="lunch", portion="half", supplement=False, drink=None, at=60):
-        e = FC.record(self.conn, self.clinic, self.user("asst"), vid, meal, portion, supplement, drink, at=stamp(mins(at)), now=mins(at))
-        self.conn.commit()
-        return e
-
-    def frefused(self, fn, *a, **kw):
-        tabs = ("food_intake", "food_reviews")
-        snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
-        kw.setdefault("now", mins(3000))
-        with self.assertRaises(FC.FoodError) as cm:
-            fn(self.conn, self.clinic, *a, **kw)
-        self.conn.rollback()
-        self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
-        return str(cm.exception)
+        return oid
 
 
-class Record(Svc):
-    def test_record_and_strike(self):
-        vid = self.stay()
-        a = self.user("asst")
-        self.assertIn("clinical staff", self.frefused(FC.record, self.user("desk"), vid, "lunch", "half"))
-        out = self.reg(pid=2, at=0)
-        self.conn.commit()
-        for v in (9999, True, str(vid), out):
-            self.assertIn("going on", self.frefused(FC.record, a, v, "lunch", "half"))
-        for args, words in ((("lunch", None), "together"), ((None, "half"), "together"), (("brunch", "half"), "meal, from the list"),
-                            (("lunch", "most"), "how much was eaten"), (("lunch", "half", "yes"), "supplement was taken"),
-                            ((None, None, True, 200), "with the meal"), ((None, None, False, 0), "whole millilitres"), ((None, None, False, 3001), "whole millilitres"),
-                            ((None, None, False, "200"), "whole millilitres"), ((None, None, False, True), "whole millilitres"), ((None, None), "a drink, or both")):
-            self.assertIn(words, self.frefused(FC.record, a, vid, *args))
-        for at, words in (("soon", "2026-12-31 14:30"), (stamp(mins(-1)), "before the stay"), (stamp(mins(3001)), "future")):
-            self.assertIn(words, self.frefused(FC.record, a, vid, "lunch", "half", at=at))
-        e = self.eat(vid, "breakfast", "all", True, 250, at=60)
-        r = self.conn.execute("SELECT meal, portion, supplement, drink_ml, eaten_at, patient_id FROM food_intake WHERE id = ?", (e,)).fetchone()
-        self.assertEqual(tuple(r), ("breakfast", "all", 1, 250, stamp(mins(60)), 1))
-        d = self.eat(vid, None, None, False, 150, at=70)
-        self.assertIn("not found", self.frefused(FC.strike, a, 9999, "duplicate"))
-        self.assertIn("not found", self.frefused(FC.strike, a, str(d), "duplicate"))
-        with self.assertRaises(FC.FoodError):
-            FC.strike(self.conn, self.other, self.user("mgr2"), d, "duplicate", now=mins(80))
-        self.conn.rollback()
-        self.assertIn("struck out, from the list", self.frefused(FC.strike, a, d, "oops"))
-        self.assertIn("clinical staff", self.frefused(FC.strike, self.user("desk"), d, "duplicate"))
-        FC.strike(self.conn, self.clinic, a, d, "duplicate", now=mins(65))
-        self.conn.commit()
-        r = self.conn.execute("SELECT struck_reason, struck_at, struck_by FROM food_intake WHERE id = ?", (d,)).fetchone()
-        self.assertEqual(tuple(r), ("duplicate", stamp(mins(70)), a["id"]))
-        self.assertIn("already struck out", self.frefused(FC.strike, a, d, "other"))
-        self.assertEqual([x[0] for x in self.conn.execute("SELECT detail FROM audit_log WHERE action LIKE 'food.%' ORDER BY id")], ["breakfast", "drink", "duplicate"])
-
-    def test_days(self):
-        vid = self.stay()
-        self.eat(vid, "breakfast", "all", drink=200, at=60)
-        self.eat(vid, "lunch", "quarter", at=120)
-        self.eat(vid, "supper", "half", at=300)
-        self.eat(vid, None, None, drink=300, at=310)
-        gone = self.eat(vid, "evening", "none", drink=500, at=320)
-        FC.strike(self.conn, self.clinic, self.user("asst"), gone, "wrong_person", now=mins(330))
-        self.eat(vid, "breakfast", "three_quarters", at=DAY + 60)
-        self.conn.commit()
-        days = FC.days(self.conn, 1, vid)
-        self.assertEqual([d["date"] for d in days], ["2026-12-09", "2026-12-08"])
-        today = days[1]
-        self.assertEqual((today["drink_ml"], today["meals"], today["half_or_more"], today["share"], len(today["entries"])), (500, 3, 2, 67, 5))
-        self.assertEqual([e["struck"] for e in today["entries"]], [False, False, False, False, True])
-        self.assertEqual((days[0]["share"], days[0]["drink_ml"]), (100, 0))
-        drinks = self.stay(2)
-        self.eat(drinks, None, None, drink=100, at=10)
-        self.assertEqual(FC.days(self.conn, 1, drinks)[0]["share"], None)
-        self.assertEqual(FC.days(self.conn, 2, vid), [])
+class Bands(Svc):
+    def test_the_shaded_band_is_where_news2_scores_nothing(self):
+        normal = {"resp": 16, "spo2": 97, "on_oxygen": False, "systolic": 120, "pulse": 70, "consciousness": "alert", "temp_tenths": 370}
+        for key, label, unit, low, high, band, marks in OC.MEASURES:
+            if band is None:
+                continue
+            arg = {"resp_rate": "resp"}.get(key, key)
+            part = PARTS.get(key, "spo2")
+            for value, zero in ((band[0], True), (band[1], True), (band[0] - 1, False), (band[1] + 1, key == "spo2")):
+                if key == "spo2" and value > 100:
+                    continue
+                score = N.news2(**dict(normal, **{arg: value}))[2][part]
+                self.assertEqual(score == 0, zero, (key, value))
 
 
-class Review(Svc):
-    def test_review_and_board(self):
-        vid = self.stay()
-        low = self.stay(2)
-        NU.screen(self.conn, self.clinic, self.user("asst"), low, "70", 170, now=mins(30))
-        sid = self.screen(vid, at=30)
-        a = self.user("asst")
-        b = FC.board(self.conn, self.clinic, now=mins(60))
-        self.assertEqual([(v["id"], v["screen_id"], v["day"], v["due"]) for v in b["charting"]], [(vid, sid, 1, False)])
-        self.assertEqual(FC.board(self.conn, self.clinic, now=mins(30 + DAY))["charting"][0]["day"], 2)
-        self.assertEqual([(v["day"], v["due"]) for v in FC.board(self.conn, self.clinic, now=mins(30 + 3 * DAY - 1))["charting"]], [(3, False)])
-        self.assertEqual([(v["day"], v["due"]) for v in FC.board(self.conn, self.clinic, now=mins(30 + 5 * DAY))["charting"]], [(3, True)])
-        lowsid = self.conn.execute("SELECT id FROM nutrition_screens WHERE visit_id = ?", (low,)).fetchone()[0]
-        self.assertIn("clinical staff", self.frefused(FC.review, self.user("desk"), sid, "adequate"))
-        for s in (9999, True, str(sid)):
-            self.assertIn("not found", self.frefused(FC.review, a, s, "adequate"))
-        with self.assertRaises(FC.FoodError):
-            FC.review(self.conn, self.other, self.user("mgr2"), sid, "adequate", now=mins(5000))
-        self.conn.rollback()
-        self.assertIn("medium-risk", self.frefused(FC.review, a, lowsid, "adequate"))
-        self.assertIn("from the list", self.frefused(FC.review, a, sid, "fine"))
-        self.assertIn("3 days have passed", self.frefused(FC.review, a, sid, "adequate", now=mins(30 + 3 * DAY - 1)))
-        self.assertEqual(FC.for_visit(self.conn, 1, vid)["screen"]["id"], sid)
-        FC.review(self.conn, self.clinic, a, sid, "inadequate", now=mins(30 + 3 * DAY))
+class Chart(Svc):
+    def test_points_window_and_scale(self):
+        self.obs(-1500)
+        a = self.obs(-120, resp=20, temp="38.4")
+        b = self.obs(-60, resp=26, spo2=91, systolic=95, pulse=115, conscious="voice")
+        struck = self.obs(-30, resp=8)
+        N.strike_observation(self.conn, self.clinic, self.user("mgr"), struck, "wrong_value", now=mins(-20))
+        self.obs(10)
         self.conn.commit()
-        r = self.conn.execute("SELECT outcome, reviewed_at, reviewed_by, visit_id, patient_id FROM food_reviews").fetchone()
-        self.assertEqual(tuple(r), ("inadequate", stamp(mins(30 + 3 * DAY)), a["id"], vid, 1))
-        self.assertIn("already reviewed", self.frefused(FC.review, a, sid, "adequate"))
-        b = FC.board(self.conn, self.clinic, now=mins(30 + 3 * DAY + 10))
-        self.assertEqual((b["charting"], [v["id"] for v in b["inadequate"]]), ([], [vid]))
-        page = FC.for_visit(self.conn, 1, vid)
-        self.assertEqual((page["screen"], [x["outcome"] for x in page["reviews"]]), (None, ["inadequate"]))
-        later = NU.screen(self.conn, self.clinic, a, vid, "70", 170, now=mins(30 + 3 * DAY + 20))
-        self.conn.commit()
-        self.assertEqual(FC.board(self.conn, self.clinic, now=mins(30 + 3 * DAY + 30))["charting"], [])
-        self.assertTrue(later)
-        V.finish(self.conn, self.clinic, 1, vid, "home", now=mins(30 + 3 * DAY + 40))
-        self.conn.commit()
-        self.assertEqual(FC.board(self.conn, self.clinic, now=mins(30 + 3 * DAY + 50))["inadequate"], [])
-        self.assertEqual(FC.board(self.conn, self.other, now=mins(30 + 3 * DAY + 50)), {"charting": [], "inadequate": []})
+        c = OC.chart(self.conn, 1, self.vid, mins(0), 24)
+        self.assertEqual((c["hours"], c["start"], c["end"], c["count"]), (24, stamp(mins(-1440)), stamp(mins(0)), 2))
+        m = {x["key"]: x for x in c["measures"]}
+        self.assertEqual([p["value"] for p in m["resp_rate"]["points"]], ["20", "26"])
+        self.assertEqual([p["value"] for p in m["temp_tenths"]["points"]], ["38.4", "37.0"])
+        self.assertEqual(m["temp_tenths"]["latest"], "37.0")
+        xs = [p["x"] for p in m["pulse"]["points"]]
+        self.assertEqual(xs, [round(4 + 592 * (1440 - 120) / 1440, 1), round(4 + 592 * (1440 - 60) / 1440, 1)])
+        self.assertEqual(m["resp_rate"]["points"][0]["y"], round(4 + 112 * (40 - 20) / 40, 1))
+        self.assertEqual(m["resp_rate"]["line"], " ".join(f"{p['x']},{p['y']}" for p in m["resp_rate"]["points"]))
+        self.assertEqual(m["spo2"]["points"][1]["value"], "91")
+        news = [p["value"] for p in m["news_score"]["points"]]
+        self.assertEqual(news, [str(N.news2(20, 97, False, 120, 70, "alert", 384)[0]), str(N.news2(26, 91, False, 95, 115, "voice", 370)[0])])
+        self.assertEqual([k["value"] for k in m["news_score"]["marks"]], [5, 7])
+        self.assertEqual(m["news_score"]["band"], None)
+        band = m["resp_rate"]["band"]
+        self.assertEqual((band["top"], band["height"]), (round(4 + 112 * 20 / 40, 1), round(112 * 8 / 40, 1)))
+        self.assertEqual(m["temp_tenths"]["range"], ("34.0", "41.0"))
+        self.assertEqual(OC.chart(self.conn, 1, self.vid, mins(0), 72)["count"], 3)
+        self.assertEqual(OC.chart(self.conn, 1, self.vid, mins(0), 5)["hours"], 72)
+        self.assertEqual(OC.chart(self.conn, 2, self.vid, mins(0), 72)["count"], 0)
+        self.assertEqual(OC.chart(self.conn, 1, self.vid, mins(-60), 24)["count"], 3)
+        self.assertEqual(OC.chart(self.conn, 1, self.vid, mins(-61), 24)["count"], 2)
 
-
-class Database(Svc):
-    def test_checks_privacy_merge(self):
-        vid = self.stay(2)
-        self.eat(vid, "lunch", "half", at=60)
-        for sql in ("UPDATE food_intake SET portion = NULL", "UPDATE food_intake SET meal = NULL", "UPDATE food_intake SET meal = NULL, portion = NULL",
-                    "UPDATE food_intake SET meal = 'brunch'", "UPDATE food_intake SET portion = 'most'", "UPDATE food_intake SET supplement = 2",
-                    "UPDATE food_intake SET drink_ml = 0", "UPDATE food_intake SET drink_ml = 3001", "UPDATE food_intake SET struck_reason = 'other'",
-                    "UPDATE food_intake SET struck_reason = 'other', struck_at = '2026-12-08 11:30'",
-                    "UPDATE food_intake SET struck_reason = 'other', struck_at = '2026-12-08 10:30', struck_by = 1",
-                    "UPDATE food_intake SET struck_reason = 'odd', struck_at = '2026-12-08 11:30', struck_by = 1",
-                    "UPDATE food_intake SET struck_at = '2026-12-08 11:30', struck_by = 1"):
-            with self.assertRaises(Exception, msg=sql):
-                self.conn.execute(sql)
-            self.conn.rollback()
-        self.conn.execute("UPDATE food_intake SET meal = NULL, portion = NULL, drink_ml = 100")
-        self.conn.rollback()
-        with self.assertRaises(Exception):
-            self.conn.execute("UPDATE food_intake SET meal = NULL, portion = NULL, drink_ml = 100, supplement = 1")
-        self.conn.rollback()
-        sid = self.screen(vid, at=10)
-        FC.review(self.conn, self.clinic, self.user("asst"), sid, "adequate", now=mins(10 + 3 * DAY))
-        self.conn.commit()
-        for sql in ("UPDATE food_reviews SET outcome = 'fine'",
-                    "INSERT INTO food_reviews(clinic_id, patient_id, visit_id, screen_id, outcome, reviewed_at, reviewed_by) SELECT clinic_id, patient_id, visit_id, screen_id, outcome, reviewed_at, reviewed_by FROM food_reviews"):
-            with self.assertRaises(Exception, msg=sql):
-                self.conn.execute(sql)
-            self.conn.rollback()
-        for t in ("food_intake", "food_reviews"):
-            self.assertIn(t, privacy.DIRECT)
-        V.finish(self.conn, self.clinic, 1, vid, "home", now=mins(10 + 3 * DAY + 5))
-        self.conn.commit()
-        merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
-        self.conn.commit()
-        self.assertEqual({r[0] for t in ("food_intake", "food_reviews") for r in self.conn.execute(f"SELECT patient_id FROM {t}")}, {1})
+    def test_outside_the_range(self):
+        self.obs(-30, resp=50, systolic=250, pulse=25, temp="33.5")
+        m = {x["key"]: x for x in OC.chart(self.conn, 1, self.vid, mins(0), 24)["measures"]}
+        for key, y in (("resp_rate", 4.0), ("systolic", 4.0), ("pulse", 116.0), ("temp_tenths", 116.0)):
+            self.assertEqual((m[key]["points"][0]["outside"], m[key]["points"][0]["y"]), (True, y), key)
+        self.assertFalse(m["spo2"]["points"][0]["outside"])
+        self.assertEqual(m["temp_tenths"]["points"][0]["value"], "33.5")
 
 
 class Pages(Svc):
-    def test_pages(self):
+    def test_page(self):
         from dental_os.services.timeutil import now_local
         now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
-        vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
+        self.conn.execute("UPDATE visits SET arrived_at = ? WHERE id = ?", (stamp(now.replace(year=now.year - 1)), self.vid))
+        self.conn.commit()
+        for back, resp in ((90, 18), (30, 24)):
+            N.record_observation(self.conn, self.clinic, self.user("asst"), 1, resp, 97, 120, 70, "alert", "37.0",
+                                 at=stamp(now - (mins(back) - mins(0))), now=now)
         self.conn.commit()
         asst = self.login("asst")
-        self.assertIn("/food", self.page(asst, "/nutrition"))
-        self.assertIn(f"/food/visit/{vid}", self.page(asst, f"/nutrition/visit/{vid}"))
-        self.assertIn("Nothing recorded yet.", self.page(asst, f"/food/visit/{vid}"))
-        self.assertIn("a drink, or both", self.post(asst, f"/food/visit/{vid}/record", {}, follow_redirects=True).get_data(as_text=True))
-        self.assertIn("whole millilitres", self.post(asst, f"/food/visit/{vid}/record", {"drink_ml": "2.5"}, follow_redirects=True).get_data(as_text=True))
-        self.post(asst, f"/food/visit/{vid}/record", {"meal": "lunch", "portion": "three_quarters", "supplement": "1", "drink_ml": "200"})
-        e = self.conn.execute("SELECT id, meal, portion, supplement, drink_ml FROM food_intake").fetchone()
-        self.assertEqual(tuple(e)[1:], ("lunch", "three_quarters", 1, 200))
-        page = self.page(asst, f"/food/visit/{vid}")
-        for word in ("Lunch: Three quarters, supplement taken", "Drinks 200 ml", "half or more eaten at 100% of meals", f"/food/entry/{e[0]}/strike"):
-            self.assertIn(word, page)
-        self.post(asst, f"/food/entry/{e[0]}/strike", {"reason": "duplicate"})
-        page = self.page(asst, f"/food/visit/{vid}")
-        self.assertIn("(Entered twice)", page)
-        self.assertNotIn(f"/food/entry/{e[0]}/strike", page)
-        NU.screen(self.conn, self.clinic, self.user("asst"), vid, "55", 170, now=now)
+        page = self.page(asst, "/nursing/patient/1")
+        self.assertIn('class="card obs-charts"', page)
+        self.assertEqual(page.count("<polyline"), 6)
+        self.assertIn("Breathing rate, 2 readings, latest 24", page)
+        self.assertIn("<strong>3 days</strong>", page)
+        week = self.page(asst, "/nursing/patient/1?hours=168")
+        self.assertIn("<strong>7 days</strong>", week)
+        self.assertIn("<strong>3 days</strong>", self.page(asst, "/nursing/patient/1?hours=abc"))
+        self.assertNotIn("obs-charts", self.page(asst, "/nursing/patient/2"))
+        V.arrive(self.conn, self.clinic, 1, 2, "inpatient", now=now)
         self.conn.commit()
-        sid = self.conn.execute("SELECT id FROM nutrition_screens").fetchone()[0]
-        self.assertIn("Review after 3 days", self.page(asst, f"/food/visit/{vid}"))
-        self.assertIn("Day 1 of 3", self.page(asst, "/food"))
-        self.assertIn("3 days have passed", self.post(asst, f"/food/screen/{sid}/review", {"outcome": "adequate"}, follow_redirects=True).get_data(as_text=True))
-        for url in ("/food/visit/9999/record", "/food/entry/9999/strike", "/food/screen/9999/review"):
-            self.assertEqual(self.post(asst, url, {}).status_code, 404, url)
-        self.assertEqual(asst.get("/food/visit/9999").status_code, 404)
-        self.assertNotEqual(self.login("desk").get("/food").status_code, 200)
-
-
-class Gaps(Svc):
-    def test_edges(self):
-        a = self.user("asst")
-        done = self.stay(2)
-        V.finish(self.conn, self.clinic, 1, done, "home", now=mins(5))
-        self.conn.commit()
-        self.assertIn("going on", self.frefused(FC.record, a, done, "lunch", "half"))
-        vid = self.stay(1)
-        self.screen(vid, at=30)
-        NU.screen(self.conn, self.clinic, a, vid, "70", 170, now=mins(40))
-        self.conn.commit()
-        self.assertEqual(FC.board(self.conn, self.clinic, now=mins(50))["charting"], [])
-
-    def test_reviews_due_time_and_latest(self):
-        a = self.user("asst")
-        vid = self.stay(1)
-        s1 = self.screen(vid, at=30)
-        self.assertEqual(FC.board(self.conn, self.clinic, now=mins(30 + 3 * DAY))["charting"][0]["due"], True)
-        FC.review(self.conn, self.clinic, a, s1, "inadequate", at=stamp(mins(30 + 3 * DAY + 5)), now=mins(30 + 4 * DAY))
-        self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT reviewed_at FROM food_reviews").fetchone()[0], stamp(mins(30 + 3 * DAY + 5)))
-        s2 = self.screen(vid, at=30 + 4 * DAY)
-        FC.review(self.conn, self.clinic, a, s2, "adequate", now=mins(30 + 7 * DAY))
-        self.conn.commit()
-        other = self.stay(2)
-        s3 = self.screen(other, at=30)
-        FC.review(self.conn, self.clinic, a, s3, "adequate", now=mins(30 + 3 * DAY))
-        self.conn.commit()
-        self.assertEqual(FC.board(self.conn, self.clinic, now=mins(30 + 7 * DAY + 5))["inadequate"], [])
-
-    def test_page_blank_meal(self):
-        from dental_os.services.timeutil import now_local
-        now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
-        vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
-        self.conn.commit()
-        self.post(self.login("asst"), f"/food/visit/{vid}/record", {"meal": "", "portion": "", "drink_ml": "150"})
-        self.assertEqual(tuple(self.conn.execute("SELECT meal, drink_ml FROM food_intake").fetchone()), (None, 150))
+        self.assertIn("No readings in this time.", self.page(asst, "/nursing/patient/2"))

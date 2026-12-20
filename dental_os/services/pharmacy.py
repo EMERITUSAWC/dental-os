@@ -183,7 +183,7 @@ def return_dispense(db, clinic, user, dispense_id, reason):
     except (stock.StockError, LookupError) as exc:
         raise PharmacyError(str(exc) if isinstance(exc, stock.StockError) else "Pick a stock item.")
     from . import owings
-    owings.on_return(db, clinic, user, row["id"], reason)                                              # 0.173: the rest's charge and an open owing
+    owings.on_return(db, clinic, user, row["id"], reason)                                              # 0.174: the rest's charge and an open owing
     db.execute("UPDATE dispenses SET status = 'returned', returned_by = ?, returned_at = datetime('now') WHERE id = ? AND clinic_id = ?",
                (user["id"], row["id"], cid))
     audit.log(db, cid, user["id"], "pharmacy.return", "patient", row["patient_id"], f"{row['qty']} units")

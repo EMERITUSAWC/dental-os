@@ -1,26 +1,30 @@
-# Dental OS 0.182: making room for an urgent operation
+# Dental OS 0.182: how urgent an operation is
 
-0.181 records how urgent an operation is. When an immediate or urgent operation needs a theatre that a planned case holds, staff had to move the planned case by hand and then move the urgent one, and nothing showed that a person's operation had been pushed back for someone else. This step does both moves in one go and keeps a record of it.
+Since 0.87 a theatre case has a priority (elective, urgent or emergency). That says what kind of case it is, but not how soon it must happen, and the record did not say when the decision to operate was made. Hospitals in the UK, and many elsewhere, use the NCEPOD Classification of Intervention for this. This step adds it.
 
 ## What it does
 
-- On the Urgency page of a booked case in NCEPOD category 1 (Immediate) or 2 (Urgent), a dentist or a manager sees a Make room section. It lists the booked cases from today on that are less urgent, soonest first, with their theatre, operation, person and category.
-- Picking one and giving it a new start moves that case to the new start, in its own theatre and length, and gives the urgent case that case's theatre and start, keeping the urgent case's own length. If that start has already gone, the urgent case starts now. Both moves happen, or neither does.
-- An Immediate case can move an Urgent, Expedited or Elective one. An Urgent case can move an Expedited or Elective one. A case with no urgency recorded counts as Elective. Both cases must still be booked.
-- The usual booking checks hold for both moves: no time that has gone, and no clash of theatre, surgeon, anaesthetist or person.
-- Every move is kept: which case, for which case, the old and new start, the urgent case's category, when and by whom. The theatre list marks a moved case with "Moved for an urgent case", and its Urgency page lists the moves.
-- The theatre report adds the moves made in the range, how many cases and people were moved, and how many were for each category.
-- The audit trail says `theatre.make_room` with the urgent case's category, and the two `theatre.reschedule` lines, and nothing typed.
+- On a booked case, a dentist or a manager records the urgency from the case's Urgency page, linked from the theatre list: 1 Immediate, 2 Urgent, 3 Expedited or 4 Elective, and when the decision to operate was made (now when left blank). The page shows the four categories with NCEPOD's own description and timing.
+- The urgency can be changed until the person is brought in. The time of the decision stays unless a new one is given. A cancelled case cannot be given one.
+- NCEPOD gives the timing in words only ("within minutes", "within hours", "within days", "planned"), so no number is built in. A manager can set the clinic's own target in minutes for categories 1 to 3, or leave it blank.
+- A Waiting for urgent surgery board (`/theatre/urgent`) lists booked cases in categories 1 to 3 whose person has not been brought in, most urgent first, then longest waiting, with the minutes since the decision and a badge when the clinic's target is passed.
+- The theatre report adds, for decisions made in the range and for each category: decisions, how many reached theatre, were cancelled or still wait, the median minutes from decision to the person being brought in, and how many were within the clinic's target.
+- The audit trail says `theatre.urgency` with the category code (and the old one when it changed) and `theatre.urgency_target` with the category, and nothing typed.
+
+## Source
+
+The National Confidential Enquiry into Patient Outcome and Death, The NCEPOD Classification of Intervention, ncepod.org.uk/classification.html (read 20 December 2026). The descriptions and timings on the page are copied word for word.
 
 ## Database
 
-- `theatre_bumps`: one row per move. The database refuses a move of a case for itself, a blank start and a category other than immediate or urgent. The rows follow the moved case (privacy.CHILD).
+- `theatre_urgency`: one row per case, with the category and the time of the decision. It follows the case (privacy.CHILD), so a merge keeps it with the case.
+- `theatre_urgency_targets`: one target per clinic for each of categories 1 to 3, from 1 to 20160 minutes (14 days). The database refuses any other category or number.
 
 ## Not built
 
-- The person whose case was moved is not sent a message. The front desk can use the usual messages.
-- The new start is typed by staff; the system does not suggest the next free slot.
-- No limit on how many times one case can be moved.
+- The urgency does not change the booking itself: an immediate case does not move other cases off the list (no emergency pre-emption yet).
+- The 0.87 priority and the NCEPOD category are kept apart and not checked against each other.
+- No alert is sent when a target is passed; the board shows it.
 
 ## Tests
 
@@ -29,6 +33,6 @@
 What was run:
 
 - SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v181 tests.test_v182`, 264 tests, OK (2 skipped). `tests.test_v182` was run again alone after the last test changes: OK.
-- Deliberate breaks: 39 changes to the new code, one at a time. 37 are caught. The two left change nothing a user can see: one drops this step's own clinic check on the case (the move itself still refuses another clinic's case), and one counts a case with no urgency as Expedited instead of Elective (no rule tells the two apart here).
-- PostgreSQL 16: see below once run.
+- Deliberate breaks: 55 changes to the new code, one at a time. All 55 are caught.
+- PostgreSQL 16: the same nearby run, 264 tests, OK (6 skipped).
 - The whole suite has not been run for this step yet. It has not been tried in a real browser.

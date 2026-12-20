@@ -1,46 +1,44 @@
-# Changes in 0.154: HIV care and treatment register
+# Changes in 0.154: sickle cell register
 
-The TB register (0.126) keeps each TB patient's HIV status, but nothing followed a person living with HIV through treatment. This version adds an
-HIV care and treatment register: diagnosis, the start of antiretroviral therapy (ART), the regimen, viral loads, adherence counselling and how
-care ended, with what is due worked out from WHO's information note on treatment monitoring (WHO/HIV/2017.22, July 2017).
+Sickle cell disease is common in Ghana and across West Africa, and newborn screening is growing. Until now a haemoglobin result had nowhere to
+live, and nothing said what a child with sickle cell anaemia was due. This version adds a sickle cell register: test results, follow-up reviews
+and what is due, built on the 2014 NHLBI Expert Panel Report as summarised by the American Academy of Family Physicians.
 
 ## What changes
 
-- **HIV care tab** on each person's record (clinical staff only): add the person to the register with the date of diagnosis and, if known, the
-  start of ART and the regimen. Then record the start of ART, change the regimen, record viral loads (copies a millilitre, 0 if not detected),
-  record adherence counselling, and close the case (transferred to another clinic, lost to follow-up, died, stopped treatment).
-- **What is due**, worked out on the day: the start of ART until it is recorded; routine viral loads at 6 and 12 months after the start and then
-  every 12 months; after a result over 1,000 copies a millilitre, adherence counselling until it is recorded and a repeat test from 3 months,
-  shown as late after 6 months; and, after two results over 1,000 in a row at least three months apart with counselling between them, a review
-  for a change of treatment (WHO's definition of treatment failure).
-- **HIV care register** (`/hiv`, linked from Disease registers): everyone in care, the most due first, with how many are on ART, how many had a
-  viral load in the last year and how many were suppressed at that test, and diagnoses, ART starts, viral loads (suppressed or not) and closed
-  cases over any dates.
+- **Sickle cell tab** on each person's record (clinical staff only): record a haemoglobin test (newborn screen, electrophoresis, HPLC or a
+  point-of-care test) with its result picked from a fixed list (HbAA, HbAS, HbAC, HbSS, HbSC, HbS beta-zero, HbS beta-plus, another variant) and an
+  optional sample reference. The page shows whether the result is confirmed, rests on one test, or the tests disagree.
+- **Reviews** for people whose tests show sickle cell disease: penicillin (taking, not taking, stopped), hydroxyurea (taking, offered, declined, not
+  offered yet), any transcranial Doppler (TCD) speed in cm a second, and a short note.
+- **What is due**, worked out on the day: a second test to confirm a disease result seen once; for HbSS, penicillin until the fifth birthday (with
+  the dose, 125 mg twice a day under three and 250 mg from three), a TCD screen in the last year from the second birthday to the sixteenth, and
+  hydroxyurea offered from nine months; and a referral to a specialist after a conditional (170 to 199) or elevated (200 or more) TCD result.
+- **Sickle cell register** (`/sickle`, linked from Disease registers): everyone with sickle cell disease or tests that disagree, the most due first,
+  how many people carry a trait, how many HbSS patients are up to date on each of the three measures, and tests and reviews over any dates.
 
 ## Rules the code keeps
 
-- One case going on per person. ART cannot start before the diagnosis; a viral load cannot be before the start of ART; one viral load and one
-  counselling session a day; no date in the future or more than 50 years back.
-- A viral load of 1,000 copies a millilitre or fewer counts as suppressed, as in the WHO note.
-- When the first test came within 60 days of the 12-month mark, it counts as the 12-month test and the next falls a year after it.
-- Striking out a case, a result or a session needs a dentist or a manager. Front desk staff cannot open any of it. Merging two records that both
-  have a case going on is refused.
-- The activity log says what happened, never a result, a regimen or a note. Anonymising a person clears the regimen and counselling notes.
-- The register never changes treatment. A review for a change is shown as due; the decision is the clinician's.
+- A result is confirmed only when two standing tests on different days agree. Any standing tests that disagree show a conflict and nothing is
+  worked out until the wrong one is struck out.
+- One test by the same method a day; one review a day; no date in the future or before the date of birth.
+- Reviews only for a person whose agreed result is HbSS, HbSC, HbS beta-zero or HbS beta-plus.
+- The three HbSS measures apply to HbSS only, as the AAFP summary words them. HbS beta-zero thalassaemia is not treated as sickle cell anaemia here;
+  that is for the clinic's specialist to decide.
+- Striking out a test or a review needs a dentist or a manager. Merging two records with different standing results is refused.
+- Anonymising a person clears sample references and review notes. The activity log says what happened, never a result or a note.
 
 ## Sources
 
-- WHO, HIV treatment and care information note: what's new in treatment monitoring: viral load and CD4 testing, update July 2017
-  (WHO/HIV/2017.22): routine viral load at 6 and 12 months after ART initiation and every 12 months thereafter; viral load 1,000 copies/ml or
-  fewer counted as suppressed; evaluate adherence and repeat after 3 to 6 months; treatment failure as a viral load above 1,000 copies/ml on two
-  consecutive measurements 3 months apart with adherence support after the first.
-- WHO has advised ART for everyone living with HIV, whatever the CD4 count, since 2015.
+- Yawn BP, John-Sowah J. Management of sickle cell disease: recommendations from the 2014 Expert Panel Report. Am Fam Physician.
+  2015;92(12):1069-1076: penicillin 125 mg twice daily under three years and 250 mg from three, through at least five years, for HbSS; yearly TCD
+  from 2 to at least 16 for sickle cell anaemia, not for HbSC or HbS beta-plus, with conditional 170 to 199 and elevated 200 or more cm a second
+  and referral; hydroxyurea for children 9 months and older with sickle cell anaemia.
 
 ## Not in this version
 
-- WHO's later papers (2021 and 2023) add an "undetectable" level below 1,000 copies; this version keeps the 2017 two-level line. Ghana's
-  national guideline should be checked by the clinic's HIV lead before use.
-- No HIV testing services (testing, linkage), no PrEP, no prevention of mother-to-child transmission steps, no CD4, no TB preventive treatment
-  link, no drug pick-ups or appointment spacing, and no national report.
+- No newborn screening programme workflow (sample cards, lab dispatch, tracing families who were not told).
+- No fever or pain-crisis record, no transfusion plan, no vaccines specific to sickle cell (the immunisation register holds those).
+- The penicillin and hydroxyurea status comes from the review, not from prescriptions.
 
-Tests: `tests/test_v154.py` (20). Of 61 deliberate breaks of the new code, 60 are caught; the one that got through changed dead code in the page (a blank viral load sent as -1), which is now removed.
+Tests: `tests/test_v154.py` (14). Of 59 deliberate breaks of the new code, all 59 are caught.

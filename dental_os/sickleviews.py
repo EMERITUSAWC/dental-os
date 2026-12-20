@@ -1,4 +1,4 @@
-"""Sickle cell register screens (version 0.153): the register board (people with sickle cell disease or with tests that disagree, most due first,
+"""Sickle cell register screens (version 0.154): the register board (people with sickle cell disease or with tests that disagree, most due first,
 with a count of traits, how far the three HbSS measures reach and a report for a period) and one person's page (tests, reviews and what is due).
 Clinical staff only (not front desk)."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for

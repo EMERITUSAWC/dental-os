@@ -1,39 +1,34 @@
-# Changes in 0.152: treatment for child wasting
+# Changes in 0.152: kangaroo mother care
 
-The child welfare clinic (0.125) marks a child whose arm measurement or oedema shows severe acute malnutrition. Until now nothing followed the child
-through treatment. This version is the outpatient (and inpatient) treatment register for children of 6 to 59 months, built on WHO's 2023
-guideline on the prevention and management of wasting and nutritional oedema.
+Being born early is now the leading cause of death in children under five. In November 2022 WHO advised that every baby born before 37 weeks or
+under 2.5 kg should have skin-to-skin care with a parent straight after birth, with no first period in an incubator, for as many hours a day as
+possible. This version lets a ward see which small babies are getting it and which are not.
 
 ## What changes
 
-- **Treatment for wasting**, linked from the child's child welfare page: open a case from a first treatment visit, then record each visit with the
-  arm measurement (MUAC), any weight-for-height z-score the clinic worked out, oedema (none, +, ++, +++), the weight and the sachets of
-  ready-to-use therapeutic food given. Each visit is marked severe, moderate or as meeting the recovery measures.
-- **Closing a case**: recovered, stopped coming, referred elsewhere, died, or not responding to treatment.
-- **Treatment for wasting board** (`/child-welfare/wasting`, linked from the child welfare board): open cases, the longest since a visit first,
-  with the cases opened (by category and care) and closed (by outcome) over any dates, and the share of closed cases that recovered.
+- **Kangaroo care**, linked from each qualifying baby on the delivery record: spells of skin-to-skin care with their start, end and carer (mother,
+  father, or another family member or carer). The page shows the minutes from birth to the first spell, the hours in the last 24 hours and the
+  spell going on now.
+- **Kangaroo care board** (`/antenatal/kmc`, linked from the maternity board): babies born early or small in the last 28 days, with the first
+  spell and the hours in the last 24 hours, and for any dates how many such babies there were, how many had any kangaroo care and the median
+  minutes from birth to the first spell.
 
 ## Rules the code keeps
 
-- Severe: a MUAC below 115 mm, a z-score below -3, or any oedema. Moderate: otherwise a MUAC below 125 mm or a z-score below -2. A case can only
-  be opened from measurements that show one of these, for a child aged 6 to 59 months (180 to 1799 days, months counted as 30 days as elsewhere).
-- Recovered can be chosen only when the last two visits both have a MUAC of 125 mm or more, no oedema, and any recorded z-score at -2 or more.
-- One case going on per child; one visit a day; a visit cannot be dated before the last one or in the future; a case cannot close before its last
-  visit. Merging two records that both have a case going on is refused.
-- Striking out a visit or a case needs a dentist or a manager. Front desk staff cannot record anything here.
-- The weight-for-height z-score is typed, because the WHO growth tables are not built in yet.
+- A baby qualifies when born alive at under 2500 g or under 37 weeks (259 days) of gestation.
+- One spell can be open at a time, a spell cannot start before the birth or overlap the one before it, and an end comes after its start. The
+  database refuses a second open spell too.
+- Striking out a spell needs a dentist or a manager; front desk staff cannot record anything here.
+- WHO sets no minimum number of hours, so none is enforced; the hours are shown so that teams can push them up.
 
-## Sources
+## Source
 
-- WHO, Guideline on the prevention and management of wasting and nutritional oedema (acute malnutrition) in infants and children under 5 years,
-  2023 (NCBI Bookshelf NBK601658): exit after MUAC 125 mm or more and z-score -2 or more at two consecutive visits, and no oedema at two
-  consecutive visits.
-- WHO, Guideline: updates on the management of severe acute malnutrition in infants and children, 2013 (NCBI Bookshelf): MUAC below 115 mm as a
-  criterion for severe acute malnutrition, from the 2009 WHO and UNICEF joint statement.
+- WHO, WHO advises immediate skin to skin care for survival of small and preterm babies (news release, 15 November 2022), on the WHO
+  recommendations for care of the preterm or low birth weight infant.
 
 ## Not in this version
 
-- No WHO growth tables, so no z-score is worked out; no appetite test or list of complications for choosing inpatient care.
-- No link from the therapeutic food given to stock.
+- No feeding, weight gain or discharge criteria for small babies yet.
+- A baby's own record is not linked to the birth, so kangaroo care sits on the mother's record with the baby's number.
 
-Tests: `tests/test_v152.py` (13). Of 47 deliberate breaks of the new code, all 47 are caught.
+Tests: `tests/test_v152.py` (13). Of 34 deliberate breaks of the new code, all 34 are caught.

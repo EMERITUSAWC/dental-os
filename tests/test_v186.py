@@ -1,203 +1,268 @@
-"""v0.186: ward staffing. A manager puts staff on a ward for a shift, in a role; registered nurses and midwives are counted against the
-clinic's own targets for each ward (most patients for each registered nurse or midwife, and fewest registered staff on duty). No numbers are
-built in. The staffing board shows, for each ward now, the patients in beds, who is on duty, the patients per registered member, and a flag
-when a target is missed; the report gives staffed hours by role. All data here is made up."""
-import datetime
-
-from tests.test_v81 import Service as Base, NOW
-from dental_os.services import wardstaff as S, wards as W
-
-
-def t(minutes=0, days=0):
-    return (NOW + datetime.timedelta(days=days, minutes=minutes)).strftime("%Y-%m-%d %H:%M")
+"""v0.186: readings for children, checked against the clinic's own limits. NEWS2 (0.90) is for adults, and the children's early warning charts
+differ by country and by age, so no limits are built in: a manager sets age bands and, for each band, the low and high limit of each reading,
+copied from the chart the clinic uses. A set of readings for a person under 16 is checked against the band for their age; a reading outside a
+limit, a person who is not alert, or a worry from staff or family flags the set, and the response is recorded once. All data here is made up."""
+from tests.test_v86 import Svc as Base, mins, stamp, TODAY
+from dental_os.services import childobs as C, merge, privacy
 
 
 class Svc(Base):
     def setUp(self):
         super().setUp()
-        for name in ("nurse1", "nurse2", "nurse3"):
-            self.conn.execute("INSERT INTO users(clinic_id, username, display_name, role, password_hash) VALUES (1, ?, ?, 'assistant', 'x')",
-                              (name, "Nurse " + name[-1]))
+        self.conn.execute("UPDATE patients SET dob = '2024-06-08' WHERE id = 1")      # 30 months old on 8 December 2026
+        self.conn.execute("UPDATE patients SET dob = '1990-01-01' WHERE id = 2")
         self.conn.commit()
-        self.wid = self.ward()
-        self.conn.commit()
+        self.m = self.user("mgr")
 
-    def user(self, name="mgr"):
-        return dict(self.conn.execute("SELECT * FROM users WHERE username = ?", (name,)).fetchone())
-
-    def srefused(self, fn, *a, **kw):
+    def crefused(self, fn, *a, **kw):
         self.conn.commit()
-        tabs = ("ward_shifts", "ward_staff_targets")
-        snap = [tuple(r) for x in tabs for r in self.conn.execute(f"SELECT * FROM {x} ORDER BY id")]
-        if fn not in (S.report,):
-            kw.setdefault("now", NOW)
-        with self.assertRaises(S.StaffError) as cm:
+        tabs = ("child_obs_bands", "child_obs_limits", "child_observations")
+        snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
+        if fn in (C.record, C.respond, C.strike):
+            kw.setdefault("now", mins(300))
+        with self.assertRaises(C.ChildObsError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
-        self.assertEqual([tuple(r) for x in tabs for r in self.conn.execute(f"SELECT * FROM {x} ORDER BY id")], snap)
+        self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
         return str(cm.exception)
 
-    def shift(self, who="nurse1", role="nurse", start=-60, end=660, wid=None):
-        sid = S.add_shift(self.conn, self.clinic, self.user(), wid or self.wid, self.user(who)["id"], role, t(start), t(end), now=NOW)
+    def band(self, label="1 to 4 years", lo=12, hi=60):
+        b = C.add_band(self.conn, self.clinic, self.m, label, lo, hi)
         self.conn.commit()
-        return sid
+        return b
+
+    def limits(self, b):
+        for measure, low, high in (("resp", "20", "40"), ("pulse", "90", "150"), ("spo2", "94", ""), ("temp", "36.0", "38.0")):
+            C.set_limit(self.conn, self.clinic, self.m, b, measure, low, high)
+        self.conn.commit()
+
+    def here(self, pid=1, at=0):
+        vid = self.reg(pid=pid, mode="walk_in", at=at)
+        self.conn.commit()
+        return vid
+
+    def rec(self, pid=1, resp=30, pulse=120, spo2=97, temp="37.0", conscious="alert", at=10, **kw):
+        oid = C.record(self.conn, self.clinic, self.user("asst"), pid, resp, pulse, spo2, temp, conscious, at=stamp(mins(at)), now=mins(at), **kw)
+        self.conn.commit()
+        return oid
+
+    def row(self, oid):
+        return self.conn.execute("SELECT * FROM child_observations WHERE id = ?", (oid,)).fetchone()
 
 
-class Shifts(Svc):
-    def test_adding(self):
-        m, n1 = self.user(), self.user("nurse1")["id"]
-        self.assertIn("manager", self.srefused(S.add_shift, self.user("dent"), self.wid, n1, "nurse", t(0), t(60)))
-        self.assertIn("ward was not found", self.srefused(S.add_shift, m, 9999, n1, "nurse", t(0), t(60)))
-        theirs = W.add_ward(self.conn, self.other, 1, "Their ward", "general")
+class Bands(Svc):
+    def test_bands_and_limits(self):
+        self.assertIn("manager", self.crefused(C.add_band, self.user("dent"), "Babies", 0, 12))
+        for bad in ("", "x" * 41, None):
+            self.assertIn("name", self.crefused(C.add_band, self.m, bad, 0, 12))
+        for lo, hi in ((-1, 12), (12, 12), (12, 6), (0, 193), ("0", 12), (True, 12)):
+            self.assertIn("months", self.crefused(C.add_band, self.m, "Babies", lo, hi))
+        b = self.band()
+        self.assertIn("overlaps", self.crefused(C.add_band, self.m, "Toddlers", 0, 13))
+        self.assertIn("overlaps", self.crefused(C.add_band, self.m, "Older", 59, 120))
+        self.assertIn("already", self.crefused(C.add_band, self.m, "1 TO 4 years", 60, 120))
+        b2 = C.add_band(self.conn, self.clinic, self.m, "Under 1", 0, 12)
         self.conn.commit()
-        self.assertIn("ward was not found", self.srefused(S.add_shift, m, theirs, n1, "nurse", t(0), t(60)))
-        for bad in (9999, self.user("mgr2")["id"], True, "1"):
-            self.assertIn("member of staff", self.srefused(S.add_shift, m, self.wid, bad, "nurse", t(0), t(60)))
-        self.assertIn("role", self.srefused(S.add_shift, m, self.wid, n1, "porter", t(0), t(60)))
-        self.assertIn("ends after it starts", self.srefused(S.add_shift, m, self.wid, n1, "nurse", t(60), t(60)))
-        self.assertIn("16 hours", self.srefused(S.add_shift, m, self.wid, n1, "nurse", t(0), t(16 * 60 + 1)))
-        self.assertIn("62 days", self.srefused(S.add_shift, m, self.wid, n1, "nurse", t(0, 63), t(60, 63)))
-        self.assertNotEqual(self.srefused(S.add_shift, m, self.wid, n1, "nurse", "soon", t(60)), "")
-        self.assertIn("2026-12-31 14:30", self.srefused(S.add_shift, m, self.wid, n1, "nurse", "2026-12-08 9:00", t(60)))
-        sid = self.shift()
-        r = S.get(self.conn, 1, sid)
-        self.assertEqual((r["ward_id"], r["user_id"], r["role"], r["starts_at"], r["ends_at"]), (self.wid, n1, "nurse", t(-60), t(660)))
-        self.assertIn("already on a shift", self.srefused(S.add_shift, m, self.wid, n1, "nurse", t(600), t(700)))
-        other = self.ward("Ward B")
+        self.assertEqual([x["id"] for x in C.bands(self.conn, 1)], [b2, b])
+        self.assertEqual(C.bands(self.conn, 2), [])
+        self.assertIn("manager", self.crefused(C.set_limit, self.user("dent"), b, "resp", "20", "40"))
+        self.assertIn("not found", self.crefused(C.set_limit, self.m, 9999, "resp", "20", "40"))
+        theirs = C.add_band(self.conn, self.other, self.user("mgr2"), "Theirs", 0, 12)
         self.conn.commit()
-        self.assertIn("already on a shift", self.srefused(S.add_shift, m, other, n1, "nurse", t(0), t(60)))
-        self.shift(start=660, end=1380)                                         # straight after is fine
-        self.assertIsNone(S.get(self.conn, 2, sid))
-        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'wardstaff.shift' ORDER BY id")], ["nurse", "nurse"])
+        self.assertIn("not found", self.crefused(C.set_limit, self.m, theirs, "resp", "20", "40"))
+        self.assertIn("not found", self.crefused(C.set_band_active, self.m, theirs, False))
+        self.assertIn("from the list", self.crefused(C.set_limit, self.m, b, "height", "20", "40"))
+        self.assertIn("below the high", self.crefused(C.set_limit, self.m, b, "resp", "40", "20"))
+        self.assertIn("below the high", self.crefused(C.set_limit, self.m, b, "resp", "40", "40"))
+        for bad in ("0", "151", "2.5", "lots"):
+            self.assertIn("1 to 150", self.crefused(C.set_limit, self.m, b, "resp", bad, ""))
+        self.assertIn("30.0 to 45.0", self.crefused(C.set_limit, self.m, b, "temp", "29.9", ""))
+        self.limits(b)
+        self.assertEqual(C.limits(self.conn, 1, b), {"resp": (20, 40), "pulse": (90, 150), "spo2": (94, None), "temp": (360, 380)})
+        C.set_limit(self.conn, self.clinic, self.m, b, "pulse", "", "")
+        C.set_limit(self.conn, self.clinic, self.m, b, "resp", "22", "40")
+        self.conn.commit()
+        self.assertEqual(C.limits(self.conn, 1, b), {"resp": (22, 40), "spo2": (94, None), "temp": (360, 380)})
+        self.assertEqual(C.limits(self.conn, 2, b), {})
+        self.assertEqual([r[0] for r in self.conn.execute("SELECT action FROM audit_log WHERE action LIKE 'childobs.%' AND clinic_id = 1 ORDER BY id")][:3],
+                         ["childobs.band", "childobs.band", "childobs.limit"])
 
-    def test_cancel(self):
-        sid = self.shift()
-        m = self.user()
-        self.assertIn("manager", self.srefused(S.cancel_shift, self.user("dent"), sid, "sick"))
-        self.assertIn("from the list", self.srefused(S.cancel_shift, m, sid, "bored"))
-        self.assertIn("not found", self.srefused(S.cancel_shift, m, 9999, "sick"))
-        S.cancel_shift(self.conn, self.clinic, m, sid, "sick", now=NOW)
+    def test_band_out_of_use(self):
+        b = self.band()
+        C.set_band_active(self.conn, self.clinic, self.m, b, False)
         self.conn.commit()
-        self.assertEqual(S.get(self.conn, 1, sid)["cancel_reason"], "sick")
-        self.assertIn("already cancelled", self.srefused(S.cancel_shift, m, sid, "other"))
-        self.shift(start=0, end=60)                                             # a cancelled shift does not block another
-        self.assertEqual([r["id"] for r in S.on_duty(self.conn, 1, self.wid, NOW)], [sid + 1])
+        self.assertEqual(C.band_for_age(self.conn, 1, 30), None)
+        C.add_band(self.conn, self.clinic, self.m, "Again", 12, 60)     # an out-of-use band does not block a new one
+        self.conn.commit()
+        self.assertEqual(C.band_for_age(self.conn, 1, 30)["label"], "Again")
+        self.assertIn("overlaps", self.crefused(C.set_band_active, self.m, b, True))
 
 
-class Targets(Svc):
-    def test_targets(self):
-        m = self.user()
-        self.assertIn("manager", self.srefused(S.set_targets, self.user("dent"), self.wid, "8", "2"))
-        for bad in ("0", "51", "x", "2.5"):
-            self.assertIn("1 to 50", self.srefused(S.set_targets, m, self.wid, bad, ""))
-            self.assertIn("1 to 50", self.srefused(S.set_targets, m, self.wid, "", bad))
-        S.set_targets(self.conn, self.clinic, m, self.wid, " 8 ", "2")
+class Readings(Svc):
+    def test_record_and_flags(self):
+        b = self.band()
+        self.limits(b)
+        self.here()
+        ok = self.rec()
+        r = self.row(ok)
+        self.assertEqual((r["band_id"], r["flags"], r["temp_tenths"], r["response"]), (b, "", 370, ""))
+        high = self.rec(resp=45, pulse=160, spo2=93, temp="38.5", at=20)
+        self.assertEqual(self.row(high)["flags"], "resp,pulse,spo2,temp")
+        low = self.rec(resp=19, conscious="voice", concern=True, at=30)
+        self.assertEqual(self.row(low)["flags"], "resp,consciousness,concern")
+        edge = self.rec(resp=40, pulse=90, spo2=94, temp="38.0", at=40)
+        self.assertEqual(self.row(edge)["flags"], "")
+        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'childobs.record' ORDER BY id")],
+                         ["clear", "flagged", "flagged", "clear"])
+
+    def test_who_and_when(self):
+        self.band()
+        a = self.user("asst")
+        self.assertIn("here", self.crefused(C.record, a, 1, 30, 120, 97, "37.0", "alert"))
+        self.here()
+        self.here(pid=2)
+        self.assertIn("clinical staff", self.crefused(C.record, self.user("desk"), 1, 30, 120, 97, "37.0", "alert"))
+        self.assertIn("under 16", self.crefused(C.record, a, 2, 30, 120, 97, "37.0", "alert"))
+        self.conn.execute("UPDATE patients SET dob = NULL WHERE id = 1")
         self.conn.commit()
-        self.assertEqual(S.targets(self.conn, 1, self.wid), (8, 2))
-        S.set_targets(self.conn, self.clinic, m, self.wid, "", "1")
+        self.assertIn("date of birth", self.crefused(C.record, a, 1, 30, 120, 97, "37.0", "alert"))
+        self.conn.execute("UPDATE patients SET dob = '2024-06-08' WHERE id = 1")
         self.conn.commit()
-        self.assertEqual(S.targets(self.conn, 1, self.wid), (None, 1))
-        S.set_targets(self.conn, self.clinic, m, self.wid, "", "")
+        self.assertIn("not found", self.crefused(C.record, a, 9999, 30, 120, 97, "37.0", "alert"))
+        self.assertIn("breathing rate", self.crefused(C.record, a, 1, 0, 120, 97, "37.0", "alert"))
+        self.assertIn("pulse", self.crefused(C.record, a, 1, 30, 19, 97, "37.0", "alert"))
+        self.assertIn("oxygen level", self.crefused(C.record, a, 1, 30, 120, 101, "37.0", "alert"))
+        self.assertIn("temperature", self.crefused(C.record, a, 1, 30, 120, 97, "hot", "alert"))
+        self.assertIn("awake", self.crefused(C.record, a, 1, 30, 120, 97, "37.0", "confused"))
+        self.assertIn("blood pressure", self.crefused(C.record, a, 1, 30, 120, 97, "37.0", "alert", systolic=29))
+        self.assertIn("future", self.crefused(C.record, a, 1, 30, 120, 97, "37.0", "alert", at=stamp(mins(301))))
+        self.assertIn("before the person arrived", self.crefused(C.record, a, 1, 30, 120, 97, "37.0", "alert", at=stamp(mins(-1))))
+        oid = C.record(self.conn, self.clinic, a, 1, 30, 120, 97, "37.0", "alert", systolic=95, on_oxygen=True, now=mins(50))
         self.conn.commit()
-        self.assertEqual(S.targets(self.conn, 1, self.wid), (None, None))
-        self.assertEqual(self.count("ward_staff_targets"), 0)
+        r = self.row(oid)
+        self.assertEqual((r["taken_at"], r["systolic"], r["on_oxygen"], r["concern"]), (stamp(mins(50)), 95, 1, 0))
+
+    def test_age_edges_and_order(self):
+        b = self.band()                                                   # 12 up to 60 months
+        C.set_limit(self.conn, self.clinic, self.m, b, "temp", "36.0", "38.0")
+        C.set_limit(self.conn, self.clinic, self.m, b, "resp", "20", "40")
+        self.conn.commit()
+        self.assertEqual(C.months_old("2025-12-09", __import__("datetime").date(2026, 12, 8)), 11)
+        self.here()
+        oid = self.rec(resp=50, temp="39.0")
+        self.assertEqual(self.row(oid)["flags"], "resp,temp")
+        self.conn.execute("UPDATE patients SET dob = '2025-12-09' WHERE id = 1")      # one day short of 12 months
+        self.conn.commit()
+        self.assertIsNone(self.row(self.rec(at=20))["band_id"])
+        self.conn.execute("UPDATE patients SET dob = '2021-12-08' WHERE id = 1")      # 60 months today: past the band's end
+        self.conn.commit()
+        self.assertIsNone(self.row(self.rec(at=25))["band_id"])
+        self.conn.execute("UPDATE patients SET dob = '2010-12-08' WHERE id = 1")      # 16 today
+        self.conn.commit()
+        self.assertIn("under 16", self.crefused(C.record, self.user("asst"), 1, 30, 120, 97, "37.0", "alert"))
+        self.conn.execute("UPDATE patients SET dob = '2010-12-09' WHERE id = 1")      # 16 tomorrow
+        self.conn.commit()
+        self.rec(at=30)
+
+    def test_no_band_for_the_age(self):
+        self.band(lo=0, hi=12)
+        self.here()
+        oid = self.rec(resp=80)
+        self.assertEqual((self.row(oid)["band_id"], self.row(oid)["flags"]), (None, ""))
+        oid = self.rec(concern=True, at=20)
+        self.assertEqual(self.row(oid)["flags"], "concern")
+
+    def test_respond_and_strike(self):
+        b = self.band()
+        self.limits(b)
+        self.here()
+        ok, bad = self.rec(), self.rec(resp=50, at=20)
+        a = self.user("asst")
+        self.assertIn("no response", self.crefused(C.respond, a, ok, "doctor"))
+        self.assertIn("from the list", self.crefused(C.respond, a, bad, "prayer"))
+        self.assertIn("before the readings", self.crefused(C.respond, a, bad, "doctor", stamp(mins(19))))
+        self.assertIn("not found", self.crefused(C.respond, a, 9999, "doctor"))
+        C.respond(self.conn, self.clinic, a, bad, "doctor", stamp(mins(25)), now=mins(30))
+        self.conn.commit()
+        self.assertEqual((self.row(bad)["response"], self.row(bad)["responded_at"]), ("doctor", stamp(mins(25))))
+        self.assertIn("already", self.crefused(C.respond, a, bad, "urgent_review"))
+        self.assertIn("from the list", self.crefused(C.strike, a, ok, "oops"))
+        C.strike(self.conn, self.clinic, self.user("dent"), ok, "duplicate", now=mins(40))
+        self.conn.commit()
+        self.assertEqual(self.row(ok)["void_reason"], "duplicate")
+        self.assertIn("already struck out", self.crefused(C.strike, a, ok, "other"))
+        three = self.rec(resp=50, at=50)
+        self.assertIn("struck out", self.crefused(C.respond, a, ok, "doctor"))
+        self.assertEqual([r["id"] for r in C.for_patient(self.conn, 1, 1)], [three, bad, ok])
 
 
 class Board(Svc):
     def test_board(self):
-        m = self.user()
-        S.set_targets(self.conn, self.clinic, m, self.wid, "2", "2")
-        beds = [self.bed(self.wid, f"B{i}") for i in range(1, 6)]
-        for pid, bid in zip((1, 2), beds):
-            self.assign(self.stay(pid=pid), bid)
+        b = self.band()
+        self.limits(b)
+        self.here()
+        self.rec(at=10)
+        later = self.rec(resp=50, at=20)
+        rows = C.board(self.conn, self.clinic, now=mins(80))
+        self.assertEqual([(r["patient_id"], r["id"], r["minutes"], r["flags"], r["needs_response"]) for r in rows], [(1, later, 60, ["resp"], True)])
+        C.respond(self.conn, self.clinic, self.user("asst"), later, "nurse_in_charge", now=mins(81))
         self.conn.commit()
-        self.shift("nurse1", "nurse")
-        self.shift("nurse2", "nursing_assistant")
-        self.shift("nurse3", "nurse", start=120, end=600)                     # starts later
-        w = [x for x in S.board(self.conn, self.clinic, now=NOW) if x["ward"]["id"] == self.wid][0]
-        self.assertEqual((w["patients"], w["registered"], w["others"], w["per_registered"], w["below_minimum"], w["over_ratio"]),
-                         (2, 1, 1, 2.0, True, False))
-        self.assertEqual([s["display_name"] for s in w["on_duty"]], ["Nurse 1", "Nurse 2"])
-        w = [x for x in S.board(self.conn, self.clinic, now=NOW + datetime.timedelta(minutes=130)) if x["ward"]["id"] == self.wid][0]
-        self.assertEqual((w["registered"], w["below_minimum"]), (2, False))
-        self.assign(self.stay(pid=self.extra()), beds[2])
-        self.assign(self.stay(pid=self.extra("Kwame")), beds[3])
-        self.assign(self.stay(pid=self.extra("Yaw")), beds[4])
+        self.assertFalse(C.board(self.conn, self.clinic, now=mins(90))[0]["needs_response"])
+        C.strike(self.conn, self.clinic, self.user("asst"), later, "wrong_value", now=mins(91))
         self.conn.commit()
-        w = [x for x in S.board(self.conn, self.clinic, now=NOW + datetime.timedelta(minutes=130)) if x["ward"]["id"] == self.wid][0]
-        self.assertEqual((w["patients"], w["per_registered"], w["over_ratio"]), (5, 2.5, True))
-        w = [x for x in S.board(self.conn, self.clinic, now=NOW + datetime.timedelta(minutes=700)) if x["ward"]["id"] == self.wid][0]
-        self.assertEqual((w["registered"], w["per_registered"], w["over_ratio"], w["below_minimum"]), (0, None, True, True))
-        w = [x for x in S.board(self.conn, self.clinic, now=NOW + datetime.timedelta(minutes=600)) if x["ward"]["id"] == self.wid][0]
-        self.assertEqual(w["registered"], 1)                                   # nurse 3's shift ended at that minute
-        W.release(self.conn, self.clinic, 1, self.conn.execute("SELECT visit_id FROM bed_stays WHERE bed_id = ?", (beds[4],)).fetchone()[0],
-                  now=NOW + datetime.timedelta(minutes=701))
-        self.conn.commit()
-        w = [x for x in S.board(self.conn, self.clinic, now=NOW + datetime.timedelta(minutes=702)) if x["ward"]["id"] == self.wid][0]
-        self.assertEqual(w["patients"], 4)
-        closed = self.ward("Closed ward")
-        W.set_ward_active(self.conn, self.clinic, 1, closed, False)
-        self.conn.commit()
-        self.assertNotIn(closed, [x["ward"]["id"] for x in S.board(self.conn, self.clinic, now=NOW)])
-        self.assertEqual(S.board(self.conn, self.other, now=NOW), [])
-
-    def extra(self, name="Esi"):
-        pid = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, phone) VALUES (1, ?, 'Testcase', '+233200000097')", (name,)).lastrowid
-        self.conn.commit()
-        return pid
-
-    def test_no_targets_no_flags(self):
-        self.assign(self.stay(pid=1), self.bed(self.wid, "B1"))
-        self.conn.commit()
-        w = [x for x in S.board(self.conn, self.clinic, now=NOW) if x["ward"]["id"] == self.wid][0]
-        self.assertEqual((w["patients"], w["registered"], w["below_minimum"], w["over_ratio"]), (1, 0, False, False))
-        other = self.ward("Ward B")
-        S.set_targets(self.conn, self.clinic, self.user(), other, "4", "")
-        self.conn.commit()
-        w = [x for x in S.board(self.conn, self.clinic, now=NOW) if x["ward"]["id"] == other][0]
-        self.assertEqual((w["patients"], w["registered"], w["over_ratio"]), (0, 0, False))
+        self.assertEqual([r["minutes"] for r in C.board(self.conn, self.clinic, now=mins(90))], [80])
+        self.assertEqual(C.board(self.conn, self.other, now=mins(90)), [])
 
 
-class Report(Svc):
-    def test_report(self):
-        self.shift("nurse1", "nurse", start=0, end=480)
-        self.shift("nurse2", "midwife", start=0, end=240)
-        self.shift("nurse3", "nurse", start=720, end=1200)                     # 22:00 on the 8th to 06:00 on the 9th
-        gone = self.shift("dent", "doctor", start=0, end=60)
-        S.cancel_shift(self.conn, self.clinic, self.user(), gone, "other", now=NOW)
+class Database(Svc):
+    def test_database_and_privacy(self):
+        b = self.band()
+        self.here()
+        oid = self.rec()
+        bad = ["UPDATE child_observations SET consciousness = 'confused'", "UPDATE child_observations SET response = 'prayer'",
+               "UPDATE child_obs_bands SET to_months = from_months", "INSERT INTO child_obs_limits(clinic_id, band_id, measure, low, high) VALUES (1, %d, 'resp', 40, 20)" % b,
+               "INSERT INTO child_obs_limits(clinic_id, band_id, measure, low, high) VALUES (1, %d, 'height', 1, 2)" % b]
+        for sql in bad:
+            with self.assertRaises(Exception, msg=sql):
+                self.conn.execute(sql)
+            self.conn.rollback()
+        self.assertIn("child_observations", privacy.DIRECT)
+        merge.merge(self.conn, self.clinic, self.m["id"], 2, 1, confirm=True)
         self.conn.commit()
-        r = S.report(self.conn, self.clinic, "2026-12-08", "2026-12-08")
-        row = [x for x in r if x["ward_id"] == self.wid][0]
-        self.assertEqual((row["hours"]["nurse"], row["hours"]["midwife"], row["hours"]["doctor"], row["shifts"]), (10.0, 4.0, 0, 3))
-        r = S.report(self.conn, self.clinic, "2026-12-09", "2026-12-09")
-        self.assertEqual([x for x in r if x["ward_id"] == self.wid][0]["hours"]["nurse"], 6.0)
-        self.assertIn("comes after", self.srefused(S.report, "2026-12-09", "2026-12-08"))
-        self.assertIn("one year", self.srefused(S.report, "2025-01-01", "2026-12-08"))
+        self.assertEqual(self.row(oid)["patient_id"], 2)
 
 
 class Pages(Svc):
     def test_pages(self):
+        from dental_os.services import emergency as E
         from dental_os.services.timeutil import now_local
+        import datetime
         now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
-        mgr, asst, desk = self.login("mgr"), self.login("asst"), self.login("desk")
-        self.assertNotEqual(desk.get("/wards/staffing").status_code, 200)
-        self.assertIn("/wards/staffing", self.page(asst, "/wards"))
-        page = self.page(asst, "/wards/staffing")
-        self.assertIn("Ward A", page)
-        self.assertNotIn('name="user_id"', page)
-        self.assertIn('name="user_id"', self.page(mgr, "/wards/staffing"))
-        fmt = lambda d: d.strftime("%Y-%m-%dT%H:%M")
-        n1 = self.user("nurse1")["id"]
-        out = self.post(mgr, "/wards/staffing/shift", {"ward_id": str(self.wid), "user_id": str(n1), "role": "nurse", "starts_at": "x", "ends_at": ""},
-                        follow_redirects=True).get_data(as_text=True)
-        self.assertIn("2026-12-31 14:30", out)
-        self.post(mgr, "/wards/staffing/shift", {"ward_id": str(self.wid), "user_id": str(n1), "role": "midwife", "starts_at": fmt(now - datetime.timedelta(hours=1)),
-                                                 "ends_at": fmt(now + datetime.timedelta(hours=7))})
-        self.assertEqual([r["role"] for r in S.on_duty(self.conn, 1, self.wid, now)], ["midwife"])
-        self.post(mgr, f"/wards/staffing/{self.wid}/targets", {"max_patients": "6", "min_registered": "1"})
-        self.assertEqual(S.targets(self.conn, 1, self.wid), (6, 1))
-        self.assertIn("<li>Nurse 1, Midwife,", self.page(asst, "/wards/staffing"))
-        sid = self.conn.execute("SELECT id FROM ward_shifts").fetchone()[0]
-        self.post(mgr, f"/wards/staffing/shift/{sid}/cancel", {"reason": "sick"})
-        self.assertEqual(S.get(self.conn, 1, sid)["cancel_reason"], "sick")
-        self.assertIn("Staffed hours", self.page(mgr, "/wards/staffing"))
+        b = self.band()
+        self.limits(b)
+        E.register(self.conn, self.clinic, self.user("dent"), 1, 3, "walk_in", "Fever", now=now - datetime.timedelta(minutes=30))
+        self.conn.commit()
+        asst, mgr, desk = self.login("asst"), self.login("mgr"), self.login("desk")
+        self.assertNotEqual(desk.get("/children/readings").status_code, 200)
+        setup = self.page(mgr, "/children/limits")
+        self.assertIn("1 to 4 years", setup)
+        self.assertNotIn('name="label"', self.page(asst, "/children/limits"))
+        out = self.post(mgr, "/children/limits/band", {"label": "Babies", "from_months": "0", "to_months": "x"}, follow_redirects=True).get_data(as_text=True)
+        self.assertIn("months", out)
+        self.post(mgr, "/children/limits/band", {"label": "Babies", "from_months": "0", "to_months": "12"})
+        self.assertEqual(len(C.bands(self.conn, 1)), 2)
+        self.post(mgr, f"/children/limits/{b}", {"low_resp": "25", "high_resp": "40", "low_pulse": "", "high_pulse": "", "low_spo2": "94", "high_spo2": "",
+                                                 "low_systolic": "", "high_systolic": "", "low_temp": "36.0", "high_temp": "38.0"})
+        self.assertEqual(C.limits(self.conn, 1, b), {"resp": (25, 40), "spo2": (94, None), "temp": (360, 380)})
+        page = self.page(asst, "/children/patient/1")
+        self.assertIn("1 to 4 years", page)
+        self.post(asst, "/children/patient/1", {"resp": "50", "pulse": "120", "spo2": "97", "temp": "37.0", "consciousness": "alert", "systolic": "88",
+                                                "concern": "1", "at": ""})
+        oid = self.conn.execute("SELECT id FROM child_observations").fetchone()[0]
+        self.assertEqual((self.row(oid)["flags"], self.row(oid)["systolic"], self.row(oid)["concern"]), ("resp,concern", 88, 1))
+        page = self.page(asst, "/children/patient/1")
+        self.assertIn("Outside the limits", page)
+        self.assertIn("Response needed", self.page(asst, "/children/readings"))
+        self.post(asst, f"/children/readings/{oid}/respond", {"response": "doctor", "at": ""})
+        self.assertEqual(self.row(oid)["response"], "doctor")
+        self.assertEqual(asst.get("/children/patient/9999").status_code, 404)

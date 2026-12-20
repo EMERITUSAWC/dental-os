@@ -1,4 +1,4 @@
-"""French for version 0.181: how urgent an operation is (the NCEPOD Classification of Intervention)."""
+"""French for version 0.182: how urgent an operation is (the NCEPOD Classification of Intervention)."""
 
 STAFF137 = {
     'A dentist or a manager records how urgent an operation is.': 'Un dentiste ou un responsable indique l’urgence d’une opération.',

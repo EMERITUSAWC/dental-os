@@ -1,4 +1,4 @@
-"""Charts of nursing readings over time (version 0.167).
+"""Charts of nursing readings over time (version 0.168).
 
 The NEWS2 observation chart (Royal College of Physicians, National Early Warning Score 2, 2017) shows each reading plotted over time against
 coloured bands, so that a trend can be seen before the score crosses a trigger. Here, for the stay going on, each reading set that has not been

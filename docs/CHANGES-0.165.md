@@ -1,45 +1,50 @@
-# Changes in 0.165: nutrition screening with 'MUST'
+# Changes in 0.165: falls in hospital
 
-Malnutrition in hospital is common and often missed. Nursing (0.90) had weights in the readings but no screen for malnutrition risk. This
-version adds screening on admission and each week with BAPEN's Malnutrition Universal Screening Tool ('MUST').
+Falls are among the most common incidents on hospital wards. Wards (0.81), nursing (0.90) and the safety steps since 0.161 had no falls
+assessment and no record of what happened after a fall. This version adds both.
 
 ## What changes
 
-- **Nutrition screening** pages (`/nutrition`, linked from the wards page), for clinical staff:
-  - on an inpatient stay or day case for a person aged 18 or over, a clinician records each screen: today's weight and the height (the body
-    mass index is worked out to one decimal place), the usual weight 3 to 6 months ago if known (the weight loss is worked out), and the acute
-    disease effect (acutely ill with no intake for more than 5 days, or likely);
-  - the 'MUST' score: body mass index above 20 scores 0, 18.5 to 20 scores 1, below 18.5 scores 2; weight loss under 5% scores 0, 5 to 10%
-    scores 1, over 10% scores 2; the acute disease effect adds 2. A total of 0 is low risk, 1 medium, 2 or more high;
-  - when neither the body mass index nor the weight loss can be found, the clinician picks the risk judged;
-  - each screen shows the next step: routine care and screen again weekly; record food intake for 3 days and screen again weekly; refer to a
-    dietitian or the nutrition support team. A clinician marks the referral for a person at high risk.
-- **Board**: adults on a stay not screened yet, screens more than 7 days old, and people whose latest screen is high risk with no referral.
-- **Report** for up to a year: stays started for adults, the share screened, the risk at the latest screen, and the share at high risk referred.
+- **Falls in hospital** pages (`/falls`, linked from the wards page), for clinical staff:
+  - on an inpatient stay or day case, a clinician records each falls assessment: which of the six audited parts were done (vision, lying and
+    standing blood pressure, a delirium screen with the 4AT, a medicines review, walking and transfers, continence), and for a person aged 50 to
+    64 the condition that raises their risk;
+  - each fall during the stay: when, whether the person was checked for injury before being moved, any signs of a fracture or spinal injury
+    and then whether they were moved with safe manual handling, a head injury, and whether the fall is fast-tracked (signs of injury or a head
+    injury always are; a clinician can also fast-track a person highly vulnerable to injury or who could not be moved);
+  - a dentist or a manager records the medical examination and the harm the fall caused (none, low, moderate, severe, death).
+- **Board**: people 65 or over with no assessment yet, assessments due again (more than 7 days old, or older than a fall), and falls waiting for
+  the medical examination with the time it is due (12 hours, or 30 minutes when fast-tracked) and an overdue mark.
+- **Falls report** for up to a year: stays of people 65 or over, the share assessed and the share with a good assessment (5 or more of the 6
+  parts), the falls, with signs of injury, with a head injury, the share checked before moving, the share examined in time, the falls not yet
+  examined, and the falls by harm.
 
 ## Rules the code keeps
 
-- Weights from 2 to 400 kg with at most one decimal place, kept as written; heights in whole centimetres from 50 to 250; the usual weight only
-  with today's weight; a judged risk only when nothing can be worked out; no screen before the stay began or the last screen; the first on a
-  stay is the admission one; a referral only for high risk, once, not before the screen.
-- The database refuses a risk that does not match the total, a measured screen with nothing measured, a judged screen with a total or a
-  measurement, a body mass index without the weight and height, a weight loss without both weights, a referral for anything but high risk or
-  before the screen, and a second admission screen on a stay.
-- The activity log says the risk, never the weights.
+- The assessment is for people aged 50 or over; aged 50 to 64 it needs the condition; at least one part must be done; no assessment before the
+  stay began or the last one; the first on a stay is the admission one.
+- Safe handling is recorded only when there were signs of injury; one fall per stay per minute; the examination only once, not before the fall.
+- The database refuses an assessment with no part done, a second admission assessment on a stay, safe handling without signs of injury, a fall
+  with signs of injury or a head injury that is not fast-tracked, an examination without its time, examiner and harm, an examination before the
+  fall, and two falls at the same minute on one stay.
+- The activity log says what happened (the number of parts done, a fast-track, the harm), never the condition written. Anonymising a person
+  clears the condition.
 
 ## Sources
 
-- NICE guideline CG32, Nutrition support for adults: all hospital inpatients screened on admission, and screening repeated weekly for
-  inpatients.
-- BAPEN, A Guide to the 'Malnutrition Universal Screening Tool' ('MUST') for Adults, and the 'MUST' flowchart: the three steps, their scores,
-  the risk bands and the management in hospital.
+- NICE guideline NG249, Falls: assessment and prevention in older people and in people 50 and over at higher risk (2025): offer a
+  comprehensive falls assessment to people in hospital inpatient settings.
+- Royal College of Physicians, National Audit of Inpatient Falls, comprehensive falls assessment for inpatients: inpatients 65 or over, and 50 to
+  64 with a condition that raises the risk; the six audited parts; 5 or more of the 6 counts as a high-quality assessment; repeat weekly or
+  sooner after a fall or a change in condition.
+- NICE quality standard QS86, Falls in older people, statements 4 to 6 (2015): check for signs of fracture and potential for spinal injury
+  before moving, move with safe manual handling, and a medical examination; its post-fall protocol puts the examination within 12 hours, or 30
+  minutes if fast-tracked.
 
 ## Not in this version
 
-- No food and fluid chart for the 3 days of intake, no dietitian worklist or care plan, no screening for children, no use of the weight readings
-  already in nursing, and the subjective criteria are not asked one by one.
+- No falls per 1,000 bed days, no lying and standing blood pressure readings or 4AT score stored with the assessment, no care plan from the
+  assessment, no link to the incident log, and no head injury pathway (scan timing).
 
-Tests: `tests/test_v165.py` (11). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. Of 78 deliberate breaks of
-the new code, 75 are caught. The 3 left change nothing: the database already refuses a referral for anything but high risk, an empty weight
-and no weight are the same, and the other checks already refuse any method but the two.
-Not yet run on PostgreSQL or in a browser.
+Tests: `tests/test_v165.py` (11). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. All 85 deliberate breaks of
+the new code are caught. Not yet run on PostgreSQL or in a browser.

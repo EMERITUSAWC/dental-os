@@ -1,315 +1,263 @@
-"""v0.156: the anaesthetic record for a theatre case: assessment with consent, equipment check, start only after both and with the person in
-theatre, readings (SpO2 and heart rate always; blood pressure at least every five minutes), drugs, end with complications, handover with a pain
-score; gaps without a blood pressure shown; report (WHO-WFSA standards, 2018). All data here is made up."""
-from tests.test_v87 import Svc as Base, mins, stamp, DAY
-from dental_os.services import anaesthesia as AN, privacy, theatre as T, visits as V
+"""v0.156: cervical cancer screening register: HPV DNA, VIA or cytology; first screen from 30 (25 on the HIV register); routine intervals
+(HPV 5 years, 3 for a woman living with HIV, VIA or cytology 3); treatment after a positive screen, retest 12 months after treatment, 24 months
+after a negative triage (12 on the HIV register); stop after 50 with two negatives in a row (WHO, 2021). Board, report, merge, pages. All data
+here is made up."""
+from tests.test_v155 import Svc as Base
+from tests.test_v115 import day, iso
+from dental_os.services import cervical as CV, hiv as H, merge
 
 
 class Svc(Base):
-    def in_theatre(self, start=60):
-        cid = self.book(start=start, minutes=60)
-        self.here(1, at=start - 20)
-        self.step("bring_in", cid, start - 10)
-        self.conn.commit()
-        return cid
-
-    def ready(self, cid, at=40):
-        AN.assess(self.conn, self.clinic, self.user("dent"), cid, 2, False, False, True, "general", "Fit", stamp(mins(at)), now=mins(at))
-        AN.check(self.conn, self.clinic, self.user("asst"), cid, stamp(mins(at + 1)), now=mins(at + 1))
+    def setUp(self):
+        super().setUp()
+        self.conn.execute("UPDATE patients SET dob = '1990-06-01', gender = 'Female' WHERE id = 1")      # 36 on the test day
         self.conn.commit()
 
-    def started(self, at=55):
-        cid = self.in_theatre()
-        self.ready(cid)
-        AN.start(self.conn, self.clinic, self.user("dent"), cid, stamp(mins(at)), now=mins(at))
+    def scr(self, result="negative", on=0, method="hpv_dna", pid=1, triage=""):
+        s = CV.add_screen(self.conn, self.clinic, self.user("asst"), pid, method, result, iso(on), triage, now=day())
         self.conn.commit()
-        return cid
+        return s
 
-    def read(self, cid, at, spo2=98, hr=80, sbp=120, dbp=70, **kw):
-        r = AN.add_reading(self.conn, self.clinic, self.user("asst"), cid, spo2, hr, sbp, dbp, at=stamp(mins(at)), now=mins(at + 1), **kw)
-        self.conn.commit()
-        return r
+    def nxt(self, pid=1):
+        c = CV.for_patient(self.conn, self.clinic, pid, now=day())
+        return c["next"], c["next_on"].isoformat() if c["next_on"] else None
 
-    def arefused(self, fn, *a, **kw):
-        tabs = ("anaesthetic_records", "anaesthetic_readings", "anaesthetic_drugs")
-        snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
-        kw.setdefault("now", mins(300))
-        with self.assertRaises(T.TheatreError) as cm:
+    def crefused(self, fn, *a, **kw):
+        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM cervical_screens ORDER BY id")]
+        kw.setdefault("now", day())
+        with self.assertRaises(CV.CervicalError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
-        self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
+        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM cervical_screens ORDER BY id")], snap)
         return str(cm.exception)
 
 
-class Assessment(Svc):
-    def test_assess_and_change(self):
-        cid = self.book(start=60)
+class Schedule(Svc):
+    def test_first_screen(self):
+        self.assertEqual(self.nxt(), ("first", "2020-06-01"))
+        self.conn.execute("UPDATE patients SET dob = '2001-06-01' WHERE id = 1")
         self.conn.commit()
-        d = self.user("dent")
-        self.assertIn("clinical staff", self.arefused(AN.assess, self.user("desk"), cid, 2, False, False, True, "general"))
-        for args, words in (((9999, 2, False, False, True, "general"), "not found"), ((cid, 7, False, False, True, "general"), "ASA"),
-                            ((cid, "2", False, False, True, "general"), "ASA"), ((cid, 2, False, False, False, "general"), "Consent"),
-                            ((cid, 2, False, False, "yes", "general"), "Consent"), ((cid, 2, False, False, True, "gas"), "plan"),
-                            ((cid, 2, False, False, True, "general", "x" * 301), "300 characters"),
-                            ((cid, 2, False, False, True, "general", "", stamp(mins(400))), "future")):
-            self.assertIn(words, self.arefused(AN.assess, d, *args))
-        rid = AN.assess(self.conn, self.clinic, d, cid, 3, True, True, True, "spinal", "  Asthma  ", None, now=mins(10))
+        self.assertEqual(self.nxt(), ("first", "2031-06-01"))
+        H.open_case(self.conn, self.clinic, self.user("asst"), 1, iso(-30), None, "", now=day())
         self.conn.commit()
-        row = self.conn.execute("SELECT * FROM anaesthetic_records").fetchone()
-        self.assertEqual((row["asa"], row["emergency"], row["airway_difficult"], row["plan"], row["plan_note"], row["assessed_at"]),
-                         (3, 1, 1, "spinal", "Asthma", stamp(mins(10))))
-        self.assertEqual(AN.assess(self.conn, self.clinic, d, cid, 2, False, False, True, "general", "", None, now=mins(20)), rid)
+        self.assertEqual(self.nxt(), ("first", "2026-06-01"))
+        self.assertTrue(CV.for_patient(self.conn, self.clinic, 1, now=day())["now"])
+        self.conn.execute("UPDATE patients SET dob = NULL WHERE id = 1")
         self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT asa, emergency, plan FROM anaesthetic_records").fetchone()[:], (2, 0, "general"))
-        self.assertEqual(self.count("anaesthetic_records"), 1)
-        x = self.book(pid=2, theatre=self.t2, surgeon=self.second, start=200)
-        T.cancel(self.conn, self.clinic, self.user(), x, "no_bed", now=mins(1))
-        self.conn.commit()
-        self.assertIn("cancelled", self.arefused(AN.assess, d, x, 2, False, False, True, "general"))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'anaesthesia.assess'").fetchone()[0], "")
+        self.assertEqual(self.nxt(), (None, None))
 
-    def test_order_before_the_start(self):
-        cid = self.book(start=60)
+    def test_routine_intervals(self):
+        s = self.scr("negative", -10, "hpv_dna")
+        self.assertEqual(self.nxt(), ("routine", "2031-11-28"))
+        self.assertFalse(CV.for_patient(self.conn, self.clinic, 1, now=day())["now"])
+        self.scr("negative", -5, "via")
+        self.assertEqual(self.nxt(), ("routine", "2029-12-03"))
+        self.scr("negative", -1, "cytology")
+        self.assertEqual(self.nxt(), ("routine", "2029-12-07"))
+        H.open_case(self.conn, self.clinic, self.user("asst"), 1, iso(-30), None, "", now=day())
         self.conn.commit()
-        d = self.user("dent")
-        self.assertIn("assessment first", self.arefused(AN.check, d, cid))
-        self.assertIn("assessment first", self.arefused(AN.start, d, cid))
-        AN.assess(self.conn, self.clinic, d, cid, 2, False, False, True, "general", now=mins(5))
-        self.conn.commit()
-        self.assertIn("Check the equipment", self.arefused(AN.start, d, cid))
-        self.assertIn("clinical staff", self.arefused(AN.check, self.user("desk"), cid))
-        AN.check(self.conn, self.clinic, d, cid, now=mins(6))
-        self.conn.commit()
-        self.assertIn("must be in theatre", self.arefused(AN.start, d, cid, stamp(mins(50))))
-        self.here(1, at=40)
-        self.step("bring_in", cid, 50)
-        self.conn.commit()
-        self.assertIn("before the person came", self.arefused(AN.start, d, cid, stamp(mins(49))))
-        self.assertIn("future", self.arefused(AN.start, d, cid, stamp(mins(400))))
-        self.assertIn("2026-12-31 14:30", self.arefused(AN.start, d, cid, "10am"))
-        AN.check(self.conn, self.clinic, d, cid, stamp(mins(52)), now=mins(52))
-        self.conn.commit()
-        self.assertIn("before the assessment and the check", self.arefused(AN.start, d, cid, stamp(mins(51))))
-        AN.start(self.conn, self.clinic, d, cid, stamp(mins(55)), now=mins(60))
-        self.conn.commit()
-        row = self.conn.execute("SELECT induced_at, induced_by FROM anaesthetic_records").fetchone()
-        self.assertEqual(tuple(row), (stamp(mins(55)), d["id"]))
-        self.assertIn("already started", self.arefused(AN.start, d, cid, stamp(mins(56))))
-        self.assertIn("no longer change", self.arefused(AN.assess, d, cid, 2, False, False, True, "general"))
-        self.assertIn("check comes before", self.arefused(AN.check, d, cid))
+        self.scr("negative", 0, "hpv_dna")
+        self.assertEqual(self.nxt(), ("routine", "2029-12-08"))
+        self.assertTrue(s)
 
-
-class Readings(Svc):
-    def test_readings_and_drugs(self):
-        a = self.user("asst")
-        x = self.book(pid=2, theatre=self.t2, surgeon=self.second, start=200)
-        AN.assess(self.conn, self.clinic, a, x, 1, False, False, True, "general", now=mins(5))
+    def test_positive_treatment_and_retest(self):
+        s = self.scr("positive", -20, "via")
+        self.assertEqual(self.nxt(), ("treat", iso(-20)))
+        CV.treat(self.conn, self.clinic, self.user("asst"), s, "thermal_ablation", iso(-20), now=day())
         self.conn.commit()
-        self.assertIn("Start the anaesthetic", self.arefused(AN.add_reading, a, x, 98, 80, at=stamp(mins(60))))
-        self.assertIn("Start the anaesthetic", self.arefused(AN.add_drug, a, x, "x", "1", at=stamp(mins(60))))
-        self.assertIn("Start the anaesthetic", self.arefused(AN.end, a, x, "", stamp(mins(60))))
-        cid = self.started()
-        self.assertIn("clinical staff", self.arefused(AN.add_reading, self.user("desk"), cid, 98, 80, at=stamp(mins(60))))
-        for args, words in (((None, 80), "saturation"), ((49, 80), "saturation"), ((101, 80), "saturation"), (("98", 80), "saturation"),
-                            ((98, None), "heart rate"), ((98, 19), "heart rate"), ((98, 251), "heart rate"),
-                            ((98, 80, 120, None), "both"), ((98, 80, None, 70), "both"), ((98, 80, 39, 30), "systolic"), ((98, 80, 120, 19), "diastolic"),
-                            ((98, 80, 120, 120), "below the systolic"), ((98, 80, None, None, 151), "carbon dioxide"),
-                            ((98, 80, None, None, None, "hot"), "temperature"), ((98, 80, None, None, None, 29.9), "temperature"),
-                            ((98, 80, None, None, None, 45.1), "temperature")):
-            self.assertIn(words, self.arefused(AN.add_reading, a, cid, *args, at=stamp(mins(60))))
-        self.assertIn("before the anaesthetic started", self.arefused(AN.add_reading, a, cid, 98, 80, at=stamp(mins(54))))
-        self.read(cid, 56, etco2=35, temp="36.64")
-        row = self.conn.execute("SELECT spo2, heart_rate, systolic, diastolic, etco2, temp FROM anaesthetic_readings").fetchone()
-        self.assertEqual(tuple(row), (98, 80, 120, 70, 35, 36.6))
-        self.read(cid, 57, sbp=None, dbp=None)
-        self.assertIn("already a reading", self.arefused(AN.add_reading, a, cid, 98, 80, at=stamp(mins(57))))
-        self.assertIn("Give the drug and the dose", self.arefused(AN.add_drug, a, cid, "Propofol", " ", at=stamp(mins(58))))
-        self.assertIn("60 characters", self.arefused(AN.add_drug, a, cid, "x" * 61, "1", at=stamp(mins(58))))
-        self.assertIn("30 characters", self.arefused(AN.add_drug, a, cid, "x", "1" * 31, at=stamp(mins(58))))
-        self.assertIn("clinical staff", self.arefused(AN.add_drug, self.user("desk"), cid, "x", "1", at=stamp(mins(58))))
-        AN.add_drug(self.conn, self.clinic, a, cid, "  Propofol ", " 150 mg ", at=stamp(mins(58)), now=mins(59))
+        self.assertEqual(self.nxt(), ("retest_treated", "2027-11-18"))
+        s2 = self.scr("suspected_cancer", -2, "via")
+        self.assertEqual(self.nxt(), ("refer", iso(-2)))
+        CV.treat(self.conn, self.clinic, self.user("asst"), s2, "referred", iso(0), now=day())
         self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT drug, dose FROM anaesthetic_drugs").fetchone()[:], ("Propofol", "150 mg"))
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM audit_log WHERE action IN ('anaesthesia.reading', 'anaesthesia.drug') AND detail = ''").fetchone()[0], 3)
+        self.assertEqual(self.nxt(), ("retest_treated", "2027-12-08"))
 
-    def test_gaps(self):
-        cid = self.started(at=55)
-        self.read(cid, 60)
-        self.read(cid, 62, sbp=None, dbp=None)
-        self.read(cid, 68)
-        g = AN.for_case(self.conn, self.clinic, cid, now=mins(70))
-        self.assertEqual(g["gaps"], [(stamp(mins(60)), stamp(mins(68)), 8)])
-        self.assertEqual(AN.for_case(self.conn, self.clinic, cid, now=mins(73))["gaps"], [(stamp(mins(60)), stamp(mins(68)), 8)])
-        self.assertEqual(len(AN.for_case(self.conn, self.clinic, cid, now=mins(74))["gaps"]), 2)
-        self.assertEqual(AN.bp_gaps([], stamp(mins(0)), stamp(mins(5))), [])
-        self.assertEqual(AN.bp_gaps([], stamp(mins(0)), stamp(mins(6))), [(stamp(mins(0)), stamp(mins(6)), 6)])
+    def test_triage(self):
+        self.scr("positive", -10, "hpv_dna", triage="negative")
+        self.assertEqual(self.nxt(), ("retest_triage", "2028-11-28"))
+        H.open_case(self.conn, self.clinic, self.user("asst"), 1, iso(-30), None, "", now=day())
+        self.conn.commit()
+        self.assertEqual(self.nxt(), ("retest_triage", "2027-11-28"))
+        self.scr("positive", -1, "hpv_dna", triage="positive")
+        self.assertEqual(self.nxt(), ("treat", iso(-1)))
+        self.scr("positive", 0, "hpv_dna")
+        self.assertEqual(self.nxt(), ("treat", iso(0)))
+
+    def test_stop_after_fifty(self):
+        self.conn.execute("UPDATE patients SET dob = '1975-01-01' WHERE id = 1")       # 51
+        self.conn.commit()
+        self.scr("negative", -400, "via")
+        self.assertEqual(self.nxt()[0], "routine")
+        self.scr("negative", -10, "via")
+        self.assertEqual(self.nxt(), (None, None))
+        self.conn.execute("UPDATE patients SET dob = '1976-12-08' WHERE id = 1")       # exactly 50
+        self.conn.commit()
+        self.assertEqual(self.nxt()[0], "routine")
+        self.conn.execute("UPDATE patients SET dob = '1975-01-01' WHERE id = 1")
+        self.conn.commit()
+        s = self.scr("positive", -5, "via")
+        CV.treat(self.conn, self.clinic, self.user("asst"), s, "cryotherapy", iso(-5), now=day())
+        self.scr("negative", 0, "via")
+        self.assertEqual(self.nxt()[0], "routine")                       # the one before the last was treated, not negative
+        self.conn.execute("UPDATE cervical_screens SET void_reason = 'duplicate', voided_at = '2026-12-08' WHERE id = ?", (s,))
+        self.conn.commit()
+        self.assertEqual(self.nxt(), (None, None))                        # struck screens are left out
+
+    def test_struck_and_triage_negative_before(self):
+        self.conn.execute("UPDATE patients SET dob = '1975-01-01' WHERE id = 1")
+        self.conn.commit()
+        self.scr("positive", -30, "hpv_dna", triage="negative")
+        self.scr("negative", -1, "hpv_dna")
+        self.assertEqual(self.nxt(), ("routine", "2031-12-07"))
 
 
-class EndAndHandover(Svc):
-    def test_end_and_handover(self):
-        cid = self.started(at=55)
-        d, a = self.user("dent"), self.user("asst")
-        self.assertIn("End the anaesthetic first", self.arefused(AN.handover, d, cid, a["id"], 2))
-        self.read(cid, 70)
-        self.assertIn("before the last reading", self.arefused(AN.end, d, cid, "", stamp(mins(69))))
-        self.assertIn("before the start", self.arefused(AN.end, d, cid, "", stamp(mins(54))))
-        self.assertIn("500 characters", self.arefused(AN.end, d, cid, "x" * 501, stamp(mins(80))))
-        self.assertIn("clinical staff", self.arefused(AN.end, self.user("desk"), cid, "", stamp(mins(80))))
-        AN.end(self.conn, self.clinic, d, cid, "  Low blood pressure, treated  ", stamp(mins(80)), now=mins(90))
+class Checks(Svc):
+    def test_screen_checks(self):
+        asst = self.user("asst")
+        self.assertIn("clinical staff", self.crefused(CV.add_screen, self.user("desk"), 1, "via", "negative", iso(0)))
+        for args, words in (((9999, "via", "negative", iso(0)), "not found"), ((3, "via", "negative", iso(0)), "not found"),
+                            ((2, "via", "negative", iso(0)), "for women"), ((1, "pap", "negative", iso(0)), "screening test"),
+                            ((1, "via", "unclear", iso(0)), "the result"), ((1, "via", "negative", iso(1)), "future"),
+                            ((1, "via", "negative", "8 Dec"), "2026-12-31"), ((1, "via", "negative", "1990-05-31"), "before the date of birth"),
+                            ((1, "via", "positive", iso(0), "negative"), "triage"), ((1, "hpv_dna", "negative", iso(0), "negative"), "triage"),
+                            ((1, "hpv_dna", "positive", iso(0), "maybe"), "triage"), ((1, "hpv_dna", "suspected_cancer", iso(0)), "positive or negative")):
+            self.assertIn(words, self.crefused(CV.add_screen, asst, *args))
+        self.scr(on=0)
+        self.assertIn("already a screen", self.crefused(CV.add_screen, asst, 1, "via", "negative", iso(0)))
+        CV.add_screen(self.conn, self.clinic, asst, 1, "via", "negative", None, None, now=day() - __import__("datetime").timedelta(days=1))
         self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT emerged_at, complications FROM anaesthetic_records").fetchone()[:], (stamp(mins(80)), "Low blood pressure, treated"))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'anaesthesia.end'").fetchone()[0], "complications")
-        self.assertIn("already ended", self.arefused(AN.end, d, cid, "", stamp(mins(81))))
-        self.assertIn("after the anaesthetic ended", self.arefused(AN.add_reading, a, cid, 98, 80, at=stamp(mins(81))))
-        for args, words in (((d["id"], 2), "someone else"), ((9999, 2), "clinical staff taking over"), ((self.user("desk")["id"], 2), "clinical staff taking over"),
-                            ((self.user("mgr2")["id"], 2), "clinical staff taking over"), ((a["id"], 11), "pain score"), ((a["id"], -1), "pain score"),
-                            ((a["id"], "2"), "pain score"), ((a["id"], 2, stamp(mins(79))), "before the anaesthetic ended")):
-            self.assertIn(words, self.arefused(AN.handover, d, cid, *args))
-        AN.handover(self.conn, self.clinic, d, cid, a["id"], 3, stamp(mins(85)), now=mins(90))
-        self.conn.commit()
-        r = AN.for_case(self.conn, self.clinic, cid, now=mins(90))
-        self.assertEqual((r["record"]["handed_to_name"], r["record"]["pain_score"], r["missing"]), (a["display_name"], 3, []))
-        self.assertIn("already been handed over", self.arefused(AN.handover, d, cid, a["id"], 2))
+        self.assertEqual(self.conn.execute("SELECT screened_on, triage FROM cervical_screens ORDER BY id DESC").fetchone()[:], (iso(-1), ""))
+        self.conn.execute("UPDATE patients SET anonymised_on = '2026-12-01' WHERE id = 1")
+        self.assertIn("anonymised", self.crefused(CV.add_screen, asst, 1, "via", "negative", iso(-3)))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'cervical.screen' ORDER BY id DESC").fetchone()[0], "via")
 
-    def test_missing(self):
-        cid = self.book(start=60)
-        self.assertEqual(AN.for_case(self.conn, self.clinic, cid, now=mins(0))["missing"], ["assessment", "check", "start", "end", "handover"])
-        AN.assess(self.conn, self.clinic, self.user(), cid, 1, False, False, True, "local", now=mins(1))
+    def test_treat_and_strike_checks(self):
+        asst, dent = self.user("asst"), self.user("dent")
+        neg = self.scr("negative", -10)
+        tri = self.scr("positive", -9, triage="negative")
+        pos = self.scr("positive", -5, "via")
+        self.assertIn("clinical staff", self.crefused(CV.treat, self.user("desk"), pos, "cryotherapy", iso(0)))
+        for sid, args, words in ((neg, ("cryotherapy", iso(0)), "positive screen"), (tri, ("cryotherapy", iso(0)), "positive screen"),
+                                 (pos, ("burn", iso(0)), "from the list"), (pos, ("cryotherapy", iso(-6)), "before the screen"),
+                                 (pos, ("cryotherapy", iso(1)), "future"), (9999, ("cryotherapy", iso(0)), "not found")):
+            self.assertIn(words, self.crefused(CV.treat, asst, sid, *args))
+        CV.treat(self.conn, self.clinic, asst, pos, "leep", None, now=day())
         self.conn.commit()
-        self.assertEqual(AN.for_case(self.conn, self.clinic, cid, now=mins(1))["missing"], ["check", "start", "end", "handover"])
+        self.assertEqual(self.conn.execute("SELECT treatment, treated_on FROM cervical_screens WHERE id = ?", (pos,)).fetchone()[:], ("leep", iso(0)))
+        self.assertIn("already recorded", self.crefused(CV.treat, asst, pos, "leep", iso(0)))
+        self.assertIn("dentist or a manager", self.crefused(CV.strike, asst, pos, "duplicate"))
+        self.assertIn("from the list", self.crefused(CV.strike, dent, pos, "oops"))
+        self.assertIn("not found", self.crefused(CV.strike, dent, 9999, "duplicate"))
+        CV.strike(self.conn, self.clinic, dent, pos, "duplicate", now=day())
+        self.conn.commit()
+        self.assertIn("not found", self.crefused(CV.strike, dent, pos, "duplicate"))
+        self.assertIn("not found", self.crefused(CV.treat, asst, pos, "leep", iso(0)))
+        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action IN ('cervical.treat', 'cervical.strike') ORDER BY id")],
+                         ["leep", "duplicate"])
 
 
-class Report(Svc):
-    def test_report(self):
-        cid = self.started(at=55)
-        for t in (56, 61, 66):
-            self.read(cid, t)
-        AN.end(self.conn, self.clinic, self.user(), cid, "", stamp(mins(70)), now=mins(70))
-        AN.handover(self.conn, self.clinic, self.user(), cid, self.user("asst")["id"], 1, stamp(mins(72)), now=mins(72))
-        for name, t in (("sign_in", 50), ("time_out", 56), ("start", 57), ("end", 67), ("sign_out", 68), ("patient_out", 73)):
-            self.step(name, cid, t)
+class Register(Svc):
+    def test_board_and_report(self):
+        e = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, phone, dob, gender) VALUES (1,'Esi','Four','+233201112299','1985-01-01','Female')").lastrowid
+        f = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, phone, dob) VALUES (1,'Afua','Five','+233201112298','2010-01-01')").lastrowid
         self.conn.commit()
-        r = AN.report(self.conn, self.clinic, DAY, DAY)
-        self.assertEqual(r, {"done": 1, "recorded": 1, "complete": 1, "no_gap": 1, "handed_over": 1, "complications": 0})
-        self.conn.execute("UPDATE anaesthetic_readings SET systolic = NULL, diastolic = NULL WHERE at = ?", (stamp(mins(61)),))
-        self.conn.execute("UPDATE anaesthetic_records SET complications = 'Vomiting'")
+        b = CV.board(self.conn, self.clinic, now=day())
+        self.assertEqual([(r["id"], r["due"]) for r in b["rows"]], [(e, "first"), (1, "first")])
+        self.assertEqual((b["aged"], b["covered"]), (2, 0))
+        s = self.scr("positive", -3, "via", pid=e)
+        self.scr("negative", -2, "via")
+        b = CV.board(self.conn, self.clinic, now=day())
+        self.assertEqual([(r["id"], r["due"], r["days"]) for r in b["rows"]], [(e, "treat", 3)])
+        self.assertEqual((b["aged"], b["covered"]), (2, 2))
+        self.conn.execute("UPDATE cervical_screens SET screened_on = '2021-12-08' WHERE patient_id = 1")
         self.conn.commit()
-        r = AN.report(self.conn, self.clinic, DAY, DAY)
-        self.assertEqual((r["no_gap"], r["complications"]), (0, 1))
-        self.assertEqual(AN.report(self.conn, self.other, DAY, DAY)["done"], 0)
-        for s_, e_, words in (("x", DAY, "2026-12-31"), (DAY, "2026-12-07", "before the start"), ("2025-12-06", DAY, "one year")):
-            with self.assertRaises(T.TheatreError) as cm:
-                AN.report(self.conn, self.clinic, s_, e_)
+        b = CV.board(self.conn, self.clinic, now=day())
+        self.assertEqual(b["covered"], 1)
+        self.assertEqual([r["id"] for r in b["rows"]], [e, 1])
+        self.conn.execute("UPDATE patients SET anonymised_on = '2026-12-01' WHERE id = ?", (e,))
+        self.assertEqual([r["id"] for r in CV.board(self.conn, self.clinic, now=day())["rows"]], [1])
+        self.conn.rollback()
+        self.assertEqual(CV.board(self.conn, self.other, now=day()), {"rows": [], "aged": 0, "covered": 0})
+        CV.treat(self.conn, self.clinic, self.user("asst"), s, "thermal_ablation", iso(-3), now=day())
+        self.scr("positive", -1, "hpv_dna", pid=e, triage="negative")
+        self.conn.commit()
+        r = CV.report(self.conn, self.clinic, iso(-10), iso(0))
+        self.assertEqual((r["screens"], r["methods"]["via"], r["methods"]["hpv_dna"], r["results"]["positive"], r["needing"], r["treated"], r["same_day"],
+                          r["treatments"]["thermal_ablation"]), (2, 1, 1, 2, 1, 1, 1, 1))
+        self.assertEqual(CV.report(self.conn, self.clinic, "2021-12-08", "2021-12-08")["screens"], 1)
+        for s_, e_, words in (("x", iso(0), "2026-12-31"), (iso(0), iso(-1), "before the start"), (iso(-732), iso(0), "two years")):
+            with self.assertRaises(CV.CervicalError) as cm:
+                CV.report(self.conn, self.clinic, s_, e_)
             self.assertIn(words, str(cm.exception))
+        self.assertTrue(f)
 
 
 class Database(Svc):
-    def test_checks_and_privacy(self):
-        cid = self.started()
-        for sql in ("UPDATE anaesthetic_records SET consent = 0", "UPDATE anaesthetic_records SET asa = 7", "UPDATE anaesthetic_records SET checked_at = NULL",
-                    "UPDATE anaesthetic_records SET emerged_at = '2026-12-08 09:00'", "UPDATE anaesthetic_records SET pain_score = 3",
-                    f"INSERT INTO anaesthetic_readings(clinic_id, record_id, at, spo2, heart_rate, systolic, recorded_by) VALUES (1, 1, '2026-12-08 11:00', 98, 80, 120, 1)"):
+    def test_checks_and_merge(self):
+        self.scr("negative", 0, "via")
+        for sql in ("UPDATE cervical_screens SET triage = 'negative'", "UPDATE cervical_screens SET treatment = 'leep'",
+                    "UPDATE cervical_screens SET treatment = 'leep', treated_on = '2026-12-08'", "UPDATE cervical_screens SET method = 'pap'",
+                    "INSERT INTO cervical_screens(clinic_id, patient_id, screened_on, method, result, recorded_by) VALUES (1, 1, '2026-12-08', 'via', 'negative', 1)"):
             with self.assertRaises(Exception, msg=sql):
                 self.conn.execute(sql)
             self.conn.rollback()
-        self.assertEqual(privacy.CHILD["anaesthetic_records"], ("case_id", "theatre_cases"))
-        self.assertEqual(privacy.CHILD["anaesthetic_readings"], ("record_id", "anaesthetic_records"))
-        self.assertEqual(privacy.CHILD["anaesthetic_drugs"], ("record_id", "anaesthetic_records"))
-        AN.end(self.conn, self.clinic, self.user(), cid, "Private words", stamp(mins(70)), now=mins(70))
-        for name, t in (("sign_in", 50), ("time_out", 56), ("start", 57), ("end", 67), ("sign_out", 68), ("patient_out", 73)):
-            self.step(name, cid, t)
-        V.finish(self.conn, self.clinic, 1, self.conn.execute("SELECT id FROM visits WHERE patient_id = 1 AND status = 'in'").fetchone()[0], "home", now=mins(90))
+        e = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, phone, dob, gender) VALUES (1,'Esi','Four','+233201112299','1985-01-01','Female')").lastrowid
         self.conn.commit()
-        privacy.anonymise(self.conn, self.clinic, self.user("mgr")["id"], 1, "Asked to be forgotten", privacy.ANONYMISE_WORD)
+        self.scr("negative", 0, "via", pid=e)
+        with self.assertRaises(merge.MergeError) as cm:
+            merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, e, confirm=True)
+        self.assertIn("cervical screen", str(cm.exception))
+        self.conn.rollback()
+        self.conn.execute("UPDATE cervical_screens SET screened_on = ? WHERE patient_id = ?", (iso(-1), e))
         self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT plan_note, complications FROM anaesthetic_records").fetchone()[:], ("", ""))
+        merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, e, confirm=True)
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM cervical_screens WHERE patient_id = 1").fetchone()[0], 2)
 
 
 class Pages(Svc):
     def test_pages(self):
-        from dental_os.services.timeutil import now_local
-        now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
-        start = (now - __import__("datetime").timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M")
-        cid = T.book(self.conn, self.clinic, self.user(), 1, self.t1, "Hernia repair", "elective", self.surgeon, start, 60,
-                     now=now - __import__("datetime").timedelta(minutes=60))
-        self.conn.commit()
-        dent = self.login("dent")
-        self.assertIn(f"/theatre/case/{cid}/anaesthesia", self.page(dent, "/theatre/patient/1"))
-        self.assertIn("/theatre/anaesthesia-report", self.page(dent, "/theatre?date=" + start[:10]))
-        page = self.page(dent, f"/theatre/case/{cid}/anaesthesia")
-        self.assertIn("Save the assessment", page)
-        bad = self.post(dent, f"/theatre/case/{cid}/anaesthesia/assess", {"asa": "2", "plan": "general"}, follow_redirects=True)
-        self.assertIn("Consent must be taken", bad.get_data(as_text=True))
-        self.post(dent, f"/theatre/case/{cid}/anaesthesia/assess", {"asa": "2", "plan": "general", "consent": "1", "airway": "1", "note": "<b>x</b>"})
-        self.post(dent, f"/theatre/case/{cid}/anaesthesia/check", {})
-        page = self.page(dent, f"/theatre/case/{cid}/anaesthesia")
-        for word in ("difficult airway", "&lt;b&gt;x&lt;/b&gt;", "Start the anaesthetic"):
+        asst = self.login("asst")
+        self.assertIn("/cervical/patient/1", self.page(asst, "/patients/1"))
+        self.assertNotIn("/cervical/patient/2", self.page(asst, "/patients/2"))
+        self.assertIn("/cervical", self.page(asst, "/registers"))
+        page = self.page(asst, "/cervical/patient/1")
+        self.assertIn("First screen", page)
+        bad = self.post(asst, "/cervical/patient/1", {"method": "via", "result": "positive", "screened_on": iso(0), "triage": "negative"}, follow_redirects=True)
+        self.assertIn("triage", bad.get_data(as_text=True))
+        self.post(asst, "/cervical/patient/1", {"method": "via", "result": "positive", "screened_on": iso(0), "triage": ""})
+        s = self.conn.execute("SELECT id FROM cervical_screens").fetchone()[0]
+        page = self.page(asst, "/cervical/patient/1")
+        for word in ("Treatment after a positive screen", "Record the treatment"):
             self.assertIn(word, page)
-        V = __import__("dental_os.services.visits", fromlist=["x"])
-        V.arrive(self.conn, self.clinic, 1, 1, "day_case", now=now - __import__("datetime").timedelta(minutes=50))
-        T.bring_in(self.conn, self.clinic, self.user(), cid, now=now - __import__("datetime").timedelta(minutes=5))
-        self.conn.commit()
-        self.post(dent, f"/theatre/case/{cid}/anaesthesia/start", {"at": ""})
-        self.assertIsNotNone(self.conn.execute("SELECT induced_at FROM anaesthetic_records").fetchone()[0])
-        self.post(dent, f"/theatre/case/{cid}/anaesthesia/reading", {"spo2": "97", "heart_rate": "88", "systolic": "118", "diastolic": "72"})
-        self.post(dent, f"/theatre/case/{cid}/anaesthesia/drug", {"drug": "<i>Ketamine</i>", "dose": "50 mg"})
-        page = self.page(dent, f"/theatre/case/{cid}/anaesthesia")
-        for word in ("118/72", "&lt;i&gt;Ketamine&lt;/i&gt;", "End the anaesthetic"):
-            self.assertIn(word, page)
-        self.post(dent, f"/theatre/case/{cid}/anaesthesia/end", {"complications": ""})
-        asst = self.user("asst")
-        page = self.page(dent, f"/theatre/case/{cid}/anaesthesia")
-        self.assertIn(f'<option value="{asst["id"]}">', page)
-        for other in (self.user("desk"), self.user("dent")):
-            self.assertNotIn(f'<option value="{other["id"]}">', page)
-        self.post(dent, f"/theatre/case/{cid}/anaesthesia/handover", {"to_user": str(asst["id"]), "pain": "2"})
-        self.assertIn("pain 2 out of 10", self.page(dent, f"/theatre/case/{cid}/anaesthesia"))
-        self.assertIn("With an anaesthetic record", self.page(dent, "/theatre/anaesthesia-report"))
-        self.assertIn("one year or less", self.page(dent, "/theatre/anaesthesia-report?start=2020-01-01&end=2026-12-31"))
-        for url in ("/theatre/case/9999/anaesthesia/assess", "/theatre/case/9999/anaesthesia/check", "/theatre/case/9999/anaesthesia/start",
-                    "/theatre/case/9999/anaesthesia/reading", "/theatre/case/9999/anaesthesia/drug", "/theatre/case/9999/anaesthesia/end",
-                    "/theatre/case/9999/anaesthesia/handover"):
-            self.assertEqual(self.post(dent, url, {}).status_code, 404, url)
-        self.assertEqual(dent.get("/theatre/case/9999/anaesthesia").status_code, 404)
-        self.assertNotEqual(self.login("desk").get(f"/theatre/case/{cid}/anaesthesia").status_code, 200)
+        self.assertIn("Ama Mensah", self.page(asst, "/cervical"))
+        self.post(asst, f"/cervical/screen/{s}/treat", {"treatment": "thermal_ablation", "treated_on": iso(0)})
+        self.assertEqual(self.conn.execute("SELECT treatment FROM cervical_screens").fetchone()[0], "thermal_ablation")
+        self.assertIn("Retest 12 months after treatment", self.page(asst, "/cervical/patient/1"))
+        self.assertIn("Treated on the day of the screen", self.page(asst, f"/cervical?start={iso(-10)}&end={iso(0)}"))
+        self.assertIn("Pick at most two years", self.page(asst, f"/cervical?start={iso(-800)}&end={iso(0)}"))
+        self.post(self.login("dent"), f"/cervical/screen/{s}/strike", {"reason": "duplicate"})
+        self.assertEqual(self.conn.execute("SELECT void_reason FROM cervical_screens").fetchone()[0], "duplicate")
+        for url in ("/cervical/patient/3", "/cervical/screen/9999/treat", "/cervical/screen/9999/strike"):
+            self.assertEqual(self.post(asst, url, {"reason": "duplicate"}).status_code, 404, url)
+        self.assertEqual(asst.get("/cervical/patient/3").status_code, 404)
+        self.assertNotEqual(self.login("desk").get("/cervical").status_code, 200)
 
 
 class Gaps(Svc):
-    def test_done_case_and_odd_values(self):
-        d = self.user("dent")
-        cid = self.in_theatre()
-        self.assertIn("ASA", self.arefused(AN.assess, d, cid, True, False, False, True, "general"))
-        for name, t in (("sign_in", 50), ("time_out", 56), ("start", 57), ("end", 67), ("sign_out", 68), ("patient_out", 73)):
-            self.step(name, cid, t)
+    def test_untreated_positive_before_is_not_a_negative(self):
+        self.conn.execute("UPDATE patients SET dob = '1975-01-01' WHERE id = 1")
         self.conn.commit()
-        self.assertIn("left the theatre", self.arefused(AN.assess, d, cid, 2, False, False, True, "general"))
-        self.assertEqual(self.count("anaesthetic_records"), 0)
+        self.scr("positive", -400, "via")
+        self.scr("negative", -10, "via")
+        self.assertEqual(self.nxt()[0], "routine")
 
-    def test_start_after_a_later_assessment(self):
-        d = self.user("dent")
-        cid = self.in_theatre()
-        self.ready(cid, at=40)
-        AN.assess(self.conn, self.clinic, d, cid, 3, False, False, True, "general", "", stamp(mins(53)), now=mins(53))
+    def test_struck_hiv_case_does_not_count(self):
+        self.conn.execute("UPDATE patients SET dob = '2001-06-01' WHERE id = 1")
         self.conn.commit()
-        self.assertIn("before the assessment and the check", self.arefused(AN.start, d, cid, stamp(mins(52))))
-        AN.start(self.conn, self.clinic, d, cid, stamp(mins(54)), now=mins(54))
+        c = H.open_case(self.conn, self.clinic, self.user("asst"), 1, iso(-30), None, "", now=day())
         self.conn.commit()
-
-    def test_handover_to_inactive_and_unordered_readings(self):
-        cid = self.started(at=55)
-        AN.end(self.conn, self.clinic, self.user("dent"), cid, "", stamp(mins(60)), now=mins(60))
-        self.conn.execute("UPDATE users SET active = 0 WHERE username = 'asst'")
+        self.assertEqual(self.nxt(), ("first", "2026-06-01"))
+        H.strike_case(self.conn, self.clinic, self.user("dent"), c, "wrong_person", now=day())
         self.conn.commit()
-        self.assertIn("clinical staff taking over", self.arefused(AN.handover, self.user("dent"), cid, self.user("asst")["id"], 2))
-        readings = [{"at": stamp(mins(8)), "systolic": 120}, {"at": stamp(mins(3)), "systolic": 120}]
-        self.assertEqual(AN.bp_gaps(readings, stamp(mins(0)), stamp(mins(10))), [])
-
-    def test_report_counts_only_finished_parts(self):
-        cid = self.started(at=55)
-        for name, t in (("sign_in", 50), ("time_out", 56), ("start", 57), ("end", 67), ("sign_out", 68), ("patient_out", 73)):
-            self.step(name, cid, t)
-        other = self.book(pid=2, theatre=self.t2, surgeon=self.second, start=200)
-        AN.assess(self.conn, self.clinic, self.user("dent"), other, 2, False, False, True, "general", now=mins(10))
-        self.conn.commit()
-        r = AN.report(self.conn, self.clinic, DAY, DAY)
-        self.assertEqual((r["done"], r["recorded"], r["complete"], r["handed_over"], r["complications"]), (1, 1, 0, 0, 0))
+        self.assertEqual(self.nxt(), ("first", "2031-06-01"))

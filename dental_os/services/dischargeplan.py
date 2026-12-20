@@ -1,4 +1,4 @@
-"""Planning when an inpatient goes home (version 0.184).
+"""Planning when an inpatient goes home (version 0.185).
 
 A clinician sets the expected day of discharge for an inpatient stay that is going on. It can be changed as the stay goes on; a change needs a
 reason from a short list, and every change is kept, so the clinic can see why stays run longer than planned. The first day set is kept apart.

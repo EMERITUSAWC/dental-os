@@ -177,7 +177,7 @@ def reset_targets():
     return _do(lambda: E.reset_targets(get_db(), g.clinic, g.user), "The targets are back to the Manchester ones.", url_for("emergency.targets"))
 
 
-# ------------------------------------------------------------------------------------------------------------------------------ 0.159: ambulances
+# ------------------------------------------------------------------------------------------------------------------------------ 0.160: ambulances
 def _amb(work, done):
     return _do(work, done, url_for("emergency.ambulances"))
 

@@ -1,4 +1,4 @@
-"""French for version 0.169: the ward safety board."""
+"""French for version 0.170: the ward safety board."""
 
 STAFF120 = {
     '%(check)s missing: %(n)s': '%(check)s manquant : %(n)s',

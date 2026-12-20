@@ -1,6 +1,6 @@
-"""French for version 0.138: IPTp-SP in pregnancy."""
+"""French for version 0.139: IPTp-SP in pregnancy."""
 
-STAFF89 = {
+STAFF143 = {
     'A dose can be given at this visit': 'Une dose peut être donnée à cette visite',
     'Malaria prevention in pregnancy (IPTp-SP)': 'Prévention du paludisme pendant la grossesse (TPIg-SP)',
     'Malaria prevention: IPTp-SP': 'Prévention du paludisme : TPIg-SP',
@@ -16,7 +16,7 @@ STAFF89 = {
     'Women who delivered in the dates, by SP doses received in that pregnancy': 'Femmes ayant accouché entre ces dates, par doses de SP reçues pendant cette grossesse',
 }
 
-MESSAGES89 = {
+MESSAGES143 = {
     'Co-trimoxazole is saved.': 'Le cotrimoxazole est enregistré.',
     'Doses must be at least one month apart.': 'Les doses doivent être espacées d’au moins un mois.',
     'SP is not given in the first trimester. The first dose can be from 13 weeks.': 'La SP n’est pas donnée au premier trimestre. La première dose peut être donnée dès 13 semaines.',

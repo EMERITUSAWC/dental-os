@@ -1,41 +1,45 @@
-# Changes in 0.166: delirium screening with the 4AT
+# Changes in 0.166: nutrition screening with 'MUST'
 
-Delirium is common in older people in hospital, and often missed. The falls assessment (0.164) asks whether a delirium screen was done, but
-there was nowhere to record one. This version adds the 4AT and the clinical assessment that follows a positive screen.
+Malnutrition in hospital is common and often missed. Nursing (0.90) had weights in the readings but no screen for malnutrition risk. This
+version adds screening on admission and each week with BAPEN's Malnutrition Universal Screening Tool ('MUST').
 
 ## What changes
 
-- **Delirium screening** pages (`/delirium`, linked from the wards page), for clinical staff:
-  - on an inpatient stay or day case for a person aged 18 or over, a clinician records a 4AT screen: alertness (normal 0, clearly abnormal 4),
-    the AMT4 (no mistakes 0, one 1, two or more or untestable 2), months of the year backwards (7 or more 0, fewer or refuses 1, untestable 2)
-    and an acute change or fluctuating course (no 0, yes 4), with the reason when a test could not be tried;
-  - the total and its band: 0 delirium unlikely, 1 to 3 possible cognitive impairment, 4 or more possible delirium;
-  - a dentist or a manager records the clinical assessment after a score of 4 or more: delirium or not.
-- **Board**: people 65 or over on a stay not screened yet, screens of 4 or more waiting for the clinical assessment, and people with delirium.
-- **Report** for up to a year: stays started for people 65 or over, the share screened, their screens by band, the assessments done and the
-  stays with delirium.
-- The pages carry the 4AT's licence line and say that this form is adapted (shortened wording).
+- **Nutrition screening** pages (`/nutrition`, linked from the wards page), for clinical staff:
+  - on an inpatient stay or day case for a person aged 18 or over, a clinician records each screen: today's weight and the height (the body
+    mass index is worked out to one decimal place), the usual weight 3 to 6 months ago if known (the weight loss is worked out), and the acute
+    disease effect (acutely ill with no intake for more than 5 days, or likely);
+  - the 'MUST' score: body mass index above 20 scores 0, 18.5 to 20 scores 1, below 18.5 scores 2; weight loss under 5% scores 0, 5 to 10%
+    scores 1, over 10% scores 2; the acute disease effect adds 2. A total of 0 is low risk, 1 medium, 2 or more high;
+  - when neither the body mass index nor the weight loss can be found, the clinician picks the risk judged;
+  - each screen shows the next step: routine care and screen again weekly; record food intake for 3 days and screen again weekly; refer to a
+    dietitian or the nutrition support team. A clinician marks the referral for a person at high risk.
+- **Board**: adults on a stay not screened yet, screens more than 7 days old, and people whose latest screen is high risk with no referral.
+- **Report** for up to a year: stays started for adults, the share screened, the risk at the latest screen, and the share at high risk referred.
 
 ## Rules the code keeps
 
-- A reason is needed when the AMT4 or the months backwards could not be tried, and only then (up to 80 characters); no screen before the stay
-  began or the last screen; the clinical assessment only after a score of 4 or more, once, not before the screen.
-- The database refuses a total that does not match the four items, a band that does not match the total, a reason without an untestable item or
-  an untestable item without a reason, an outcome without its time and assessor, and an outcome on a screen under 4 or before the screen.
-- The activity log says the total and the outcome, never the reason. Anonymising a person clears the reason.
+- Weights from 2 to 400 kg with at most one decimal place, kept as written; heights in whole centimetres from 50 to 250; the usual weight only
+  with today's weight; a judged risk only when nothing can be worked out; no screen before the stay began or the last screen; the first on a
+  stay is the admission one; a referral only for high risk, once, not before the screen.
+- The database refuses a risk that does not match the total, a measured screen with nothing measured, a judged screen with a total or a
+  measurement, a body mass index without the weight and height, a weight loss without both weights, a referral for anything but high risk or
+  before the screen, and a second admission screen on a stay.
+- The activity log says the risk, never the weights.
 
 ## Sources
 
-- NICE guideline CG103, Delirium: prevention, diagnosis and management in hospital and long-term care: check people at risk on admission,
-  including everyone 65 or over, and have a trained professional carry out a clinical assessment when there are signs of delirium.
-- The 4AT user guide (www.the4at.com, version 1.2): the four items, their scores, the meaning of the total, and the rule for untestable items.
-  4AT (c) 2011-2014 Alasdair MacLullich, Tracy Ryan and Helen Cash, CC BY 4.0. Adapted here; the published validation of the official 4AT should
-  not be assumed to apply to this form.
+- NICE guideline CG32, Nutrition support for adults: all hospital inpatients screened on admission, and screening repeated weekly for
+  inpatients.
+- BAPEN, A Guide to the 'Malnutrition Universal Screening Tool' ('MUST') for Adults, and the 'MUST' flowchart: the three steps, their scores,
+  the risk bands and the management in hospital.
 
 ## Not in this version
 
-- No delirium care plan or prevention bundle, no CAM or other tools, no reminder to screen again when a change is noticed, no link from the
-  falls assessment's delirium part to the screen, and no screen for children.
+- No food and fluid chart for the 3 days of intake, no dietitian worklist or care plan, no screening for children, no use of the weight readings
+  already in nursing, and the subjective criteria are not asked one by one.
 
-Tests: `tests/test_v166.py` (7). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. All 70 deliberate breaks of
-the new code are caught. Not yet run on PostgreSQL or in a browser.
+Tests: `tests/test_v166.py` (11). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. Of 78 deliberate breaks of
+the new code, 75 are caught. The 3 left change nothing: the database already refuses a referral for anything but high risk, an empty weight
+and no weight are the same, and the other checks already refuse any method but the two.
+Not yet run on PostgreSQL or in a browser.

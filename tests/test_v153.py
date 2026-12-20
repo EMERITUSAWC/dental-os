@@ -1,26 +1,29 @@
-"""v0.153: sickle cell register: test results confirmed when two tests on different days agree, a conflict when they disagree; reviews with
-penicillin, hydroxyurea and TCD speed; what is due for HbSS (penicillin to 5 at 125 or 250 mg, yearly TCD from 2 to 16, hydroxyurea offered from
-9 months: NHLBI Expert Panel 2014); board, cover, report, privacy, merge and pages. All data here is made up."""
-from datetime import date
-
+"""v0.153: treatment for wasting and nutritional oedema in children of 6 to 59 months: severe and moderate from MUAC, any z-score and oedema; visits
+with the therapeutic food given; recovery only after two visits in a row with MUAC 125 mm or more, no oedema and any z-score -2 or more (WHO, 2023);
+other outcomes; board and report. All data here is made up."""
 from tests.test_v152 import Svc as Base
 from tests.test_v115 import day, iso
-from dental_os.services import maternity as M, merge, privacy, sickle as SC
+from dental_os.services import maternity as M, merge, privacy, wasting as WS
 
 
 class Svc(Base):
-    def tst(self, pid, result, on=0, method="electrophoresis", who="asst", ref=""):
-        t = SC.add_test(self.conn, self.clinic, self.user(who), pid, method, result, iso(on), ref, now=day())
+    def setUp(self):
+        super().setUp()
+        self.conn.execute("UPDATE patients SET dob = '2025-06-08', gender = 'Male' WHERE id = 2")      # 18 months on the test day
         self.conn.commit()
-        return t
 
-    def review(self, pid, pen="taking", hu="not_offered", tcd=None, on=0, note=""):
-        r = SC.add_review(self.conn, self.clinic, self.user("asst"), pid, pen, hu, tcd, iso(on), note, now=day())
+    def opened(self, muac=110, whz=None, oedema="none", on=-14, care="outpatient", rutf=14):
+        c = WS.open_case(self.conn, self.clinic, self.user("asst"), 2, muac, whz, oedema, 8000, care, rutf, iso(on), now=day())
         self.conn.commit()
-        return r
+        return c
 
-    def srefused(self, fn, *a, **kw):
-        tabs = ("sickle_tests", "sickle_reviews")
+    def visit(self, c, muac, on, whz=None, oedema="none", rutf=14):
+        v = WS.add_visit(self.conn, self.clinic, self.user("asst"), c, muac, whz, oedema, 8200, rutf, iso(on), now=day())
+        self.conn.commit()
+        return v
+
+    def wrefused(self, fn, *a, **kw):
+        tabs = ("wasting_cases", "wasting_visits")
         snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
         kw.setdefault("now", day())
         with self.assertRaises(M.MaternityError) as cm:
@@ -29,266 +32,204 @@ class Svc(Base):
         self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
         return str(cm.exception)
 
-    def dues(self, pid):
-        return SC.for_patient(self.conn, self.clinic, pid, now=day())["due"]
+
+class Classify(Svc):
+    def test_classify(self):
+        cases = ((114, None, "none"), (115, None, "none"), (124, None, "none"), (125, None, "none"), (130, -3.1, "none"), (130, -3.0, "none"),
+                 (130, -2.1, "none"), (130, -2.0, "none"), (140, None, "+"))
+        self.assertEqual([WS.classify(*c) for c in cases], ["severe", "moderate", "moderate", None, "severe", "moderate", "moderate", None, "severe"])
+        self.assertEqual([WS.well(v) for v in ({"muac_mm": 125, "oedema": "none", "whz": None}, {"muac_mm": 124, "oedema": "none", "whz": None},
+                                                 {"muac_mm": 130, "oedema": "+", "whz": None}, {"muac_mm": 130, "oedema": "none", "whz": -2.0},
+                                                 {"muac_mm": 130, "oedema": "none", "whz": -2.1})], [True, False, False, True, False])
 
 
-class Rules(Svc):
-    def test_ages_and_bands(self):
-        born = date(2024, 12, 9)
-        self.assertEqual([SC.years(born, d) for d in (date(2026, 12, 8), date(2026, 12, 9))], [1, 2])
-        self.assertEqual([SC.months(born, d) for d in (date(2025, 9, 8), date(2025, 9, 9))], [8, 9])
-        self.assertEqual([SC.band(v) for v in (None, 169, 170, 199, 200)], [None, "normal", "conditional", "conditional", "elevated"])
+class Cases(Svc):
+    def test_open(self):
+        c = self.opened(whz="-3.24")
+        row = self.conn.execute("SELECT patient_id, opened_on, category, care, recorded_by FROM wasting_cases WHERE id = ?", (c,)).fetchone()
+        self.assertEqual(tuple(row), (2, iso(-14), "severe", "outpatient", self.user("asst")["id"]))
+        self.assertEqual(self.conn.execute("SELECT seen_on, muac_mm, whz, oedema, weight_g, rutf_sachets FROM wasting_visits").fetchone()[:],
+                         (iso(-14), 110, -3.2, "none", 8000, 14))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'wasting.open'").fetchone()[0], "severe")
+        self.assertIn("already has a case", self.wrefused(WS.open_case, self.user("asst"), 2, 110, None, "none", 8000, "outpatient"))
 
-    def test_status(self):
-        self.assertEqual(SC.for_patient(self.conn, self.clinic, 2, now=day())["status"], {"state": "none", "result": None})
-        self.tst(2, "SS", -30, "newborn_screen")
-        self.assertEqual(SC.for_patient(self.conn, self.clinic, 2, now=day())["status"], {"state": "single", "result": "SS"})
-        self.assertIn("confirm", self.dues(2))
-        self.tst(2, "SS", -30, "hplc")
-        self.assertEqual(SC.for_patient(self.conn, self.clinic, 2, now=day())["status"]["state"], "single")
-        t = self.tst(2, "AS", -1)
-        self.assertEqual(SC.for_patient(self.conn, self.clinic, 2, now=day())["status"], {"state": "conflict", "result": None})
-        self.assertEqual(self.dues(2), [])
-        SC.strike_test(self.conn, self.clinic, self.user("dent"), t, "wrong_value", now=day())
+    def test_open_rules(self):
+        a = self.user("asst")
+        for args, kw, words in (((a, 2, 130, None, "none", 8000, "outpatient"), {}, "do not show wasting"),
+                                ((a, 2, 49, None, "none", 8000, "outpatient"), {}, "millimetres"), ((a, 2, 251, None, "none", 8000, "outpatient"), {}, "millimetres"),
+                                ((a, 2, 110, "low", "none", 8000, "outpatient"), {}, "z-score"), ((a, 2, 110, "6.1", "none", 8000, "outpatient"), {}, "z-score"),
+                                ((a, 2, 110, None, "big", 8000, "outpatient"), {}, "oedema"), ((a, 2, 110, None, "none", 999, "outpatient"), {}, "grams"),
+                                ((a, 2, 110, None, "none", 40001, "outpatient"), {}, "grams"), ((a, 2, 110, None, "none", 8000, "outpatient", 401), {}, "sachets"),
+                                ((a, 2, 110, None, "none", 8000, "home"), {}, "outpatient or inpatient"), ((a, 2, 110, None, "none", 8000, "outpatient", 0, iso(1)), {}, "future"),
+                                ((a, 1, 110, None, "none", 8000, "outpatient"), {}, "6 to 59 months"), ((a, 3, 110, None, "none", 8000, "outpatient"), {}, "not found"),
+                                ((self.user("desk"), 2, 110, None, "none", 8000, "outpatient"), {}, "clinical staff")):
+            self.assertIn(words, self.wrefused(WS.open_case, *args, **kw), (args[2:], kw))
+        self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-179),))        # under 6 months (180 days)
         self.conn.commit()
-        self.tst(2, "SS", -1)
-        s = SC.for_patient(self.conn, self.clinic, 2, now=day())
-        self.assertEqual(s["status"], {"state": "confirmed", "result": "SS"})
-        self.assertNotIn("confirm", s["due"])
-
-    def test_dues_for_a_toddler(self):
-        # Kofi is 18 months on the test day.
-        self.tst(2, "SS", -300, "newborn_screen")
-        self.tst(2, "SS", -200)
-        s = SC.for_patient(self.conn, self.clinic, 2, now=day())
-        self.assertEqual((s["due"], s["dose"], s["age"]), (["penicillin", "hydroxyurea"], 125, 1))
-        self.review(2, "taking", "offered", on=-5)
-        self.assertEqual(self.dues(2), [])
-        self.review(2, "not_taking", "not_offered", on=-1)
-        self.assertEqual(self.dues(2), ["penicillin", "hydroxyurea"])
-        self.review(2, "stopped", "declined", on=0)
-        self.assertEqual(self.dues(2), ["penicillin"])
-
-    def test_dues_by_age(self):
-        self.tst(1, "SS", -100)
-        self.tst(1, "SS", -90)
-        for dob, due, dose in (("2026-04-08", ["penicillin"], 125), ("2026-03-08", ["penicillin", "hydroxyurea"], 125),
-                               ("2024-12-09", ["penicillin", "hydroxyurea"], 125), ("2024-12-08", ["penicillin", "tcd", "hydroxyurea"], 125),
-                               ("2023-12-08", ["penicillin", "tcd", "hydroxyurea"], 250), ("2021-12-09", ["penicillin", "tcd", "hydroxyurea"], 250),
-                               ("2021-12-08", ["tcd", "hydroxyurea"], None), ("2009-12-09", ["tcd", "hydroxyurea"], None),
-                               ("2009-12-08", ["hydroxyurea"], None), ("", ["dob"], None)):
-            self.conn.execute("UPDATE patients SET dob = ? WHERE id = 1", (dob or None,))
-            self.conn.commit()
-            s = SC.for_patient(self.conn, self.clinic, 1, now=day())
-            self.assertEqual((s["due"], s["dose"]), (due, dose), dob)
-
-    def test_tcd(self):
-        self.conn.execute("UPDATE patients SET dob = '2018-01-01' WHERE id = 1")
+        self.assertIn("6 to 59 months", self.wrefused(WS.open_case, a, 2, 110, None, "none", 8000, "outpatient"))
+        self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-180),))
         self.conn.commit()
-        self.tst(1, "SS", -100)
-        self.tst(1, "SS", -90)
-        self.review(1, "stopped", "taking", 150, on=-365)
-        self.assertEqual(self.dues(1), ["tcd"])
-        self.review(1, "stopped", "taking", None, on=-10)
-        self.assertEqual(self.dues(1), ["tcd"])
-        r = self.review(1, "stopped", "taking", 185, on=-364)
-        self.assertEqual(self.dues(1), ["tcd_refer"])
-        SC.strike_review(self.conn, self.clinic, self.user("dent"), r, "wrong_value", now=day())
+        self.opened(on=0)
+
+    def test_oldest_age(self):
+        self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-1799),))       # 1799 days: the last day of 59 months
         self.conn.commit()
-        self.review(1, "stopped", "taking", 205, on=-1)
-        s = SC.for_patient(self.conn, self.clinic, 1, now=day())
-        self.assertEqual(s["due"], ["tcd_refer"])
-        self.assertEqual([r["band"] for r in s["reviews"]], ["normal", "conditional", None, "elevated"])
-        self.review(1, "stopped", "taking", 160, on=0)
-        self.assertEqual(self.dues(1), [])
-
-    def test_other_disease_and_trait(self):
-        self.conn.execute("UPDATE patients SET dob = '2025-06-08' WHERE id = 1")
+        self.opened(on=0)
+        self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-1800),))
         self.conn.commit()
-        self.tst(1, "SC", -10)
-        self.tst(1, "SC", -5)
-        self.assertEqual(self.dues(1), [])
-        self.review(1, "not_taking", "not_offered", 210, on=0)
-        self.assertEqual(self.dues(1), ["tcd_refer"])
-        self.tst(2, "AS", -10)
-        self.assertEqual(self.dues(2), [])
-        self.assertIn("sickle cell disease", self.srefused(SC.add_review, self.user("asst"), 2, "taking", "taking", None, iso(0)))
+        self.assertIn("6 to 59 months", self.wrefused(WS.open_case, self.user("asst"), 2, 110, None, "none", 8000, "outpatient"))
 
 
-class Checks(Svc):
-    def test_add_test_checks(self):
-        u, asst = self.user("desk"), self.user("asst")
-        self.assertIn("clinical staff", self.srefused(SC.add_test, u, 2, "hplc", "SS", iso(0)))
-        for args, words in (((9999, "hplc", "SS", iso(0)), "not found"), ((3, "hplc", "SS", iso(0)), "not found"),
-                            ((2, "blood", "SS", iso(0)), "how it was tested"), ((2, "hplc", "SZ", iso(0)), "the result"),
-                            ((2, "hplc", "SS", "8 Dec"), "2026-12-31"), ((2, "hplc", "SS", iso(1)), "future"),
-                            ((2, "hplc", "SS", "2025-06-07"), "before the date of birth"), ((2, "hplc", "SS", iso(0), "x" * 41), "40 characters")):
-            self.assertIn(words, self.srefused(SC.add_test, asst, *args))
-        self.tst(2, "SS", 0, "hplc", ref="  S-1  ")
-        self.assertEqual(self.conn.execute("SELECT sample_ref, recorded_by FROM sickle_tests").fetchone()[0], "S-1")
-        self.assertIn("already a test", self.srefused(SC.add_test, asst, 2, "hplc", "SS", iso(0)))
-        self.tst(2, "SS", 0, "electrophoresis")
-        SC.add_test(self.conn, self.clinic, asst, 2, "point_of_care", "SS", None, now=day())
+class Visits(Svc):
+    def test_visits_and_recovery(self):
+        c = self.opened(on=-28)
+        a = self.user("asst")
+        self.assertIn("Recovery needs", self.wrefused(WS.close, a, c, "recovered"))
+        self.visit(c, 118, -21)
+        self.visit(c, 126, -14)
+        self.assertIn("Recovery needs", self.wrefused(WS.close, a, c, "recovered"))
+        self.assertIn("already a visit", self.wrefused(WS.add_visit, a, c, 127, None, "none", 8300, 14, iso(-14)))
+        self.assertIn("before the last", self.wrefused(WS.add_visit, a, c, 127, None, "none", 8300, 14, iso(-15)))
+        self.assertIn("clinical staff", self.wrefused(WS.add_visit, self.user("desk"), c, 127, None, "none", 8300, 14, iso(-7)))
+        v = self.visit(c, 127, -7, whz="-2.1")
+        self.assertIn("Recovery needs", self.wrefused(WS.close, a, c, "recovered"))
+        WS.strike_visit(self.conn, self.clinic, self.user(), v, "wrong_value", now=day())
         self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT tested_on FROM sickle_tests ORDER BY id DESC").fetchone()[0], iso(0))
-        self.conn.execute("UPDATE patients SET anonymised_on = '2026-12-01' WHERE id = 1")
-        self.assertIn("anonymised", self.srefused(SC.add_test, asst, 1, "hplc", "SS", iso(0)))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'sickle.test' ORDER BY id DESC").fetchone()[0], "point_of_care")
+        self.visit(c, 127, -7, whz="-1.5")
+        r = WS.for_patient(self.conn, self.clinic, 2, now=day())["open"]
+        self.assertEqual((r["ready"], r["rutf"], r["days_since"], [x["well"] for x in r["visits"]]), (True, 56, 7, [False, False, True, False, True]))
+        self.assertIn("before its last visit", self.wrefused(WS.close, a, c, "recovered", iso(-8)))
+        self.assertIn("outcome", self.wrefused(WS.close, a, c, "cured"))
+        WS.close(self.conn, self.clinic, a, c, "recovered", iso(-7), now=day())
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT outcome, closed_on FROM wasting_cases").fetchone()[:], ("recovered", iso(-7)))
+        self.assertIn("closed", self.wrefused(WS.add_visit, a, c, 130, None, "none", 8300))
+        self.assertIn("closed", self.wrefused(WS.close, a, c, "died"))
+        self.opened(on=0)                                                 # a new case after a closed one
 
-    def test_review_and_strike_checks(self):
-        asst = self.user("asst")
-        t = self.tst(2, "SS", -5)
-        self.assertIn("clinical staff", self.srefused(SC.add_review, self.user("desk"), 2, "taking", "taking", None, iso(0)))
-        for args, words in (((9999, "taking", "taking", None, iso(0)), "not found"), ((2, "yes", "taking", None, iso(0)), "penicillin"),
-                            ((2, "taking", "yes", None, iso(0)), "hydroxyurea"), ((2, "taking", "taking", 0, iso(0)), "cm a second"),
-                            ((2, "taking", "taking", 401, iso(0)), "cm a second"), ((2, "taking", "taking", -1, iso(0)), "cm a second"),
-                            ((2, "taking", "taking", "150", iso(0)), "cm a second"), ((2, "taking", "taking", None, iso(1)), "future"),
-                            ((2, "taking", "taking", None, iso(0), "x" * 301), "300 characters")):
-            self.assertIn(words, self.srefused(SC.add_review, asst, *args))
-        r = self.review(2, tcd="", note="  Well  ")
-        row = self.conn.execute("SELECT tcd_cm_s, note FROM sickle_reviews").fetchone()
-        self.assertEqual((row[0], row[1]), (None, "Well"))
-        self.assertIn("already a review", self.srefused(SC.add_review, asst, 2, "taking", "taking", 1, iso(0)))
-        self.review(2, tcd=400, on=-1)
-        for fn, rid in ((SC.strike_test, t), (SC.strike_review, r)):
-            self.assertIn("dentist or a manager", self.srefused(fn, asst, rid, "duplicate"))
-            self.assertIn("not found", self.srefused(fn, self.user("dent"), 9999, "duplicate"))
-            self.assertIn("not found", self.srefused(fn, self.user("dent"), "1", "duplicate"))
-            self.assertIn("why", self.srefused(fn, self.user("dent"), rid, "mistake"))
-            fn(self.conn, self.clinic, self.user("dent"), rid, "duplicate", now=day())
-            self.conn.commit()
-            self.assertIn("not found", self.srefused(fn, self.user("dent"), rid, "duplicate"))
-        self.assertEqual(self.conn.execute("SELECT void_reason, voided_at FROM sickle_reviews WHERE id = ?", (r,)).fetchone()[:], ("duplicate", iso(0)))
-        self.assertEqual(self.conn.execute("SELECT void_reason, voided_at FROM sickle_tests WHERE id = ?", (t,)).fetchone()[:], ("duplicate", iso(0)))
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM audit_log WHERE action IN ('sickle.review', 'sickle.review_strike', 'sickle.test_strike')").fetchone()[0], 4)
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'sickle.review' ORDER BY id DESC").fetchone()[0], "")
-        self.assertIn("not found", self.srefused(SC.strike_test, self.user("mgr2"), t + 1, "duplicate"))
+    def test_oedema_blocks_recovery_and_other_outcomes(self):
+        c = self.opened(muac=128, oedema="++", on=-14)
+        self.visit(c, 130, -7, oedema="+")
+        self.visit(c, 130, 0)
+        self.assertIn("Recovery needs", self.wrefused(WS.close, self.user("asst"), c, "recovered"))
+        WS.close(self.conn, self.clinic, self.user("asst"), c, "defaulted", now=day())
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT category, outcome FROM wasting_cases").fetchone()[:], ("severe", "defaulted"))
+
+    def test_strikes(self):
+        c = self.opened()
+        v = self.conn.execute("SELECT id FROM wasting_visits").fetchone()[0]
+        self.assertIn("dentist or a manager", self.wrefused(WS.strike_visit, self.user("asst"), v, "duplicate"))
+        self.assertIn("from the list", self.wrefused(WS.strike_visit, self.user(), v, "x"))
+        self.assertIn("dentist or a manager", self.wrefused(WS.strike_case, self.user("asst"), c, "duplicate"))
+        self.assertIn("from the list", self.wrefused(WS.strike_case, self.user(), c, "x"))
+        WS.strike_visit(self.conn, self.clinic, self.user(), v, "duplicate", now=day())
+        self.conn.commit()
+        self.assertIn("not found", self.wrefused(WS.strike_visit, self.user(), v, "duplicate"))
+        WS.strike_case(self.conn, self.clinic, self.user(), c, "wrong_person", now=day())
+        self.conn.commit()
+        self.assertIn("not found", self.wrefused(WS.strike_case, self.user(), c, "duplicate"))
+        self.assertIn("not found", self.wrefused(WS.add_visit, self.user(), c, 110, None, "none", 8000))
+        self.assertEqual(WS.for_patient(self.conn, self.clinic, 2, now=day())["open"], None)
+        self.opened(on=0)
 
 
-class Register(Svc):
+class Lists(Svc):
     def test_board_and_report(self):
-        self.conn.execute("UPDATE patients SET dob = '2018-01-01' WHERE id = 1")
+        c = self.opened(on=-20)
+        self.visit(c, 120, -10)
+        b = WS.board(self.conn, self.clinic, now=day())
+        self.assertEqual([(x["id"], x["name"], x["days_since"], x["ready"]) for x in b], [(c, "Kofi Young", 10, False)])
+        self.assertEqual(WS.board(self.conn, self.other, now=day()), [])
+        r = WS.report(self.conn, self.clinic, iso(-30), iso(0))
+        self.assertEqual((r["opened"], r["categories"], r["care"], r["closed"], r["recovered_share"]),
+                         (1, {"severe": 1, "moderate": 0}, {"outpatient": 1, "inpatient": 0}, 0, None))
+        WS.close(self.conn, self.clinic, self.user(), c, "referred", now=day())
         self.conn.commit()
-        self.tst(2, "SS", -40, "newborn_screen")
-        self.tst(2, "SS", -30)
-        self.tst(1, "AS", -20)
-        b = SC.board(self.conn, self.clinic, now=day())
-        self.assertEqual([(r["id"], r["name"], r["due"]) for r in b["rows"]], [(2, "Kofi Young", ["penicillin", "hydroxyurea"])])
-        self.assertEqual((b["traits"], b["cover"]), (1, {"penicillin": [0, 1], "tcd": [0, 0], "hydroxyurea": [0, 1]}))
-        self.tst(1, "SS", -10, "hplc")
-        b = SC.board(self.conn, self.clinic, now=day())
-        self.assertEqual([(r["name"], r["status"]["state"]) for r in b["rows"]], [("Kofi Young", "confirmed"), ("Ama Mensah", "conflict")])
-        self.assertEqual(b["traits"], 0)
-        self.review(2, "taking", "offered", on=-1)
-        self.conn.execute("UPDATE sickle_tests SET void_reason = 'duplicate', voided_at = '2026-12-08' WHERE patient_id = 1 AND result = 'AS'")
-        self.conn.commit()
-        self.tst(1, "SS", -5, "hplc")
-        b = SC.board(self.conn, self.clinic, now=day())
-        self.assertEqual([(r["name"], r["due"]) for r in b["rows"]], [("Ama Mensah", ["tcd", "hydroxyurea"]), ("Kofi Young", [])])
-        self.assertEqual(b["cover"], {"penicillin": [1, 1], "tcd": [0, 1], "hydroxyurea": [1, 2]})
-        self.assertEqual(SC.board(self.conn, self.other, now=day()), {"rows": [], "traits": 0, "cover": {"penicillin": [0, 0], "tcd": [0, 0], "hydroxyurea": [0, 0]}})
-        self.conn.execute("UPDATE patients SET anonymised_on = '2026-12-01' WHERE id = 1")
-        self.assertEqual([r["id"] for r in SC.board(self.conn, self.clinic, now=day())["rows"]], [2])
-        self.conn.rollback()
-        self.review(1, "stopped", "taking", 210, on=0)
-        r = SC.report(self.conn, self.clinic, iso(-40), iso(0))
-        self.assertEqual((r["tests"], r["results"]["SS"], r["results"]["AS"], r["methods"]["newborn_screen"], r["methods"]["hplc"], r["reviews"], r["tcd_high"]),
-                         (4, 4, 0, 1, 2, 2, 1))
-        self.assertEqual(SC.report(self.conn, self.clinic, iso(-40), iso(-40))["tests"], 1)
-        self.assertEqual(SC.report(self.conn, self.clinic, iso(-39), iso(-31))["tests"], 0)
+        c2 = self.opened(muac=120, on=0, care="inpatient")
+        r = WS.report(self.conn, self.clinic, iso(-30), iso(0))
+        self.assertEqual((r["opened"], r["categories"]["moderate"], r["care"]["inpatient"], r["closed"], r["outcomes"]["referred"], r["recovered_share"]),
+                         (2, 1, 1, 1, 1, 0))
+        self.assertEqual(WS.report(self.conn, self.clinic, iso(-30), iso(-21))["opened"], 0)
+        self.assertEqual(WS.report(self.conn, self.clinic, iso(-20), iso(-20))["opened"], 1)
         for s_, e_, words in (("x", iso(0), "2026-12-31"), (iso(0), iso(-1), "before the start"), (iso(-732), iso(0), "two years")):
             with self.assertRaises(M.MaternityError) as cm:
-                SC.report(self.conn, self.clinic, s_, e_)
+                WS.report(self.conn, self.clinic, s_, e_)
             self.assertIn(words, str(cm.exception))
-        self.assertEqual(SC.report(self.conn, self.clinic, iso(-731), iso(0))["tests"], 4)
+        self.assertTrue(c2)
 
 
 class Database(Svc):
     def test_checks_privacy_merge(self):
-        self.tst(2, "SS", -5, ref="S-9")
-        self.review(2, note="Fine")
-        for sql in ("UPDATE sickle_tests SET result = 'SZ'", "UPDATE sickle_tests SET method = 'guess'", "UPDATE sickle_reviews SET penicillin = 'maybe'",
-                    "UPDATE sickle_reviews SET tcd_cm_s = 0", "UPDATE sickle_reviews SET void_reason = 'duplicate'",
-                    "INSERT INTO sickle_reviews(clinic_id, patient_id, seen_on, penicillin, hydroxyurea, recorded_by) VALUES (1, 2, '2026-12-08', 'taking', 'taking', 1)",
-                    "INSERT INTO sickle_tests(clinic_id, patient_id, tested_on, method, result, recorded_by) VALUES (1, 2, '2026-12-03', 'electrophoresis', 'SS', 1)"):
+        c = self.opened()
+        for sql in ("UPDATE wasting_cases SET outcome = 'died'", "UPDATE wasting_cases SET category = 'mild'",
+                    "UPDATE wasting_visits SET oedema = 'some'", "UPDATE wasting_visits SET muac_mm = 10",
+                    "INSERT INTO wasting_cases(clinic_id, patient_id, opened_on, category, care, recorded_by) VALUES (1, 2, '2026-12-08', 'severe', 'outpatient', 1)"):
             with self.assertRaises(Exception, msg=sql):
                 self.conn.execute(sql)
             self.conn.rollback()
-        for t in ("sickle_tests", "sickle_reviews"):
-            self.assertIn(t, privacy.DIRECT)
-        self.tst(1, "AS", -3)
+        self.assertIn("wasting_cases", privacy.DIRECT)
+        self.assertEqual(privacy.CHILD["wasting_visits"], ("case_id", "wasting_cases"))
+        self.conn.execute("UPDATE patients SET dob = '2025-06-08' WHERE id = 1")
+        self.conn.commit()
+        WS.open_case(self.conn, self.clinic, self.user(), 1, 110, None, "none", 8000, "outpatient", now=day())
+        self.conn.commit()
         with self.assertRaises(merge.MergeError) as cm:
             merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
-        self.assertIn("sickle cell results", str(cm.exception))
+        self.assertIn("wasting case", str(cm.exception))
         self.conn.rollback()
-        self.conn.execute("UPDATE sickle_tests SET void_reason = 'wrong_person', voided_at = '2026-12-08' WHERE patient_id = 1")
-        self.tst(1, "SS", -3)
+        WS.close(self.conn, self.clinic, self.user(), c, "defaulted", now=day())
+        self.conn.commit()
         merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
         self.conn.commit()
-
-    def test_anonymise_clears(self):
-        self.tst(1, "SS", -5, ref="S-9")
-        self.review(1, note="Fine")
-        self.tst(2, "SS", -5, ref="S-8")
-        self.review(2, note="Kept")
-        privacy.anonymise(self.conn, self.clinic, self.user("mgr")["id"], 1, "Asked to be forgotten", privacy.ANONYMISE_WORD)
-        self.conn.commit()
-        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT patient_id, sample_ref FROM sickle_tests ORDER BY patient_id")], [(1, ""), (2, "S-8")])
-        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT patient_id, note FROM sickle_reviews ORDER BY patient_id")], [(1, ""), (2, "Kept")])
 
 
 class Pages(Svc):
     def test_pages(self):
         asst = self.login("asst")
-        self.assertIn("/sickle/patient/2", self.page(asst, "/patients/2"))
-        self.assertIn("/sickle", self.page(asst, "/registers"))
-        page = self.page(asst, "/sickle/patient/2")
-        self.assertIn("Record the test", page)
-        self.assertNotIn("Record the review", page)
-        bad = self.post(asst, "/sickle/patient/2/test", {"method": "hplc", "result": "SZ", "tested_on": iso(0)}, follow_redirects=True)
-        self.assertIn("Pick the result", bad.get_data(as_text=True))
-        self.post(asst, "/sickle/patient/2/test", {"method": "newborn_screen", "result": "SS", "tested_on": iso(0), "sample_ref": "<b>S1</b>"})
-        page = self.page(asst, "/sickle/patient/2")
-        for word in ("HbSS (sickle cell anaemia)", "Record the review", "A second test on another day", "125 mg", "&lt;b&gt;S1&lt;/b&gt;"):
+        self.assertIn("/child-welfare/wasting/patient/2", self.page(asst, "/child-welfare/patient/2"))
+        self.assertIn("/child-welfare/wasting", self.page(asst, "/child-welfare"))
+        self.assertIn("Open the case", self.page(asst, "/child-welfare/wasting/patient/2"))
+        bad = self.post(asst, "/child-welfare/wasting/patient/2", {"muac_mm": "130", "oedema": "none", "weight_g": "8000", "care": "outpatient", "seen_on": iso(0)},
+                        follow_redirects=True)
+        self.assertIn("do not show wasting", bad.get_data(as_text=True))
+        self.post(asst, "/child-welfare/wasting/patient/2", {"muac_mm": "112", "whz": "", "oedema": "none", "weight_g": "8000", "care": "outpatient", "rutf": "14", "seen_on": iso(0)})
+        c = self.conn.execute("SELECT id FROM wasting_cases").fetchone()[0]
+        page = self.page(asst, "/child-welfare/wasting/patient/2")
+        for word in ("Severe wasting or oedema", "Record the visit", "Close the case"):
             self.assertIn(word, page)
-        self.post(asst, "/sickle/patient/2/review", {"penicillin": "taking", "hydroxyurea": "offered", "tcd": "205", "seen_on": iso(0), "note": "<i>ok</i>"})
-        self.assertEqual(self.conn.execute("SELECT tcd_cm_s FROM sickle_reviews").fetchone()[0], 205)
-        page = self.page(asst, "/sickle/patient/2")
-        self.assertIn("Elevated (200 cm/s or more)", page)
-        self.assertIn("&lt;i&gt;ok&lt;/i&gt;", page)
-        bad = self.post(asst, "/sickle/patient/2/review", {"penicillin": "taking", "hydroxyurea": "offered", "tcd": "fast", "seen_on": iso(-1)}, follow_redirects=True)
-        self.assertIn("cm a second", bad.get_data(as_text=True))
-        board = self.page(asst, "/sickle")
-        for word in ("Kofi Young", "Refer to a specialist", "Over a period"):
-            self.assertIn(word, board)
-        t = self.conn.execute("SELECT id FROM sickle_tests").fetchone()[0]
-        r = self.conn.execute("SELECT id FROM sickle_reviews").fetchone()[0]
-        dent = self.login("dent")
-        self.post(dent, f"/sickle/review/{r}/strike", {"reason": "duplicate"})
-        self.post(dent, f"/sickle/test/{t}/strike", {"reason": "duplicate"})
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM sickle_tests WHERE void_reason = ''").fetchone()[0], 0)
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM sickle_reviews WHERE void_reason = ''").fetchone()[0], 0)
-        for url in ("/sickle/patient/3/test", "/sickle/patient/3/review", "/sickle/test/9999/strike", "/sickle/review/9999/strike"):
+        self.post(asst, f"/child-welfare/wasting/case/{c}/visit", {"muac_mm": "126", "oedema": "none", "weight_g": "8100", "seen_on": iso(1)})
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM wasting_visits").fetchone()[0], 2)
+        self.assertIn("Kofi Young", self.page(asst, "/child-welfare/wasting"))
+        v = self.conn.execute("SELECT id FROM wasting_visits ORDER BY id DESC").fetchone()[0]
+        self.post(self.login("dent"), f"/child-welfare/wasting/visit/{v}/strike", {"reason": "duplicate"})
+        self.post(asst, f"/child-welfare/wasting/case/{c}/close", {"outcome": "referred", "closed_on": iso(1)})
+        self.assertEqual(self.conn.execute("SELECT outcome FROM wasting_cases").fetchone()[0], "referred")
+        for url in ("/child-welfare/wasting/patient/3", "/child-welfare/wasting/case/9999/visit", "/child-welfare/wasting/case/9999/close",
+                    "/child-welfare/wasting/case/9999/strike", "/child-welfare/wasting/visit/9999/strike"):
             self.assertEqual(self.post(asst, url, {"reason": "duplicate"}).status_code, 404, url)
-        self.assertEqual(asst.get("/sickle/patient/3").status_code, 404)
-        self.assertIn("Pick at most two years", self.page(asst, f"/sickle?start={iso(-800)}&end={iso(0)}"))
-        self.assertNotEqual(self.login("desk").get("/sickle").status_code, 200)
+        self.assertNotEqual(self.login("desk").get("/child-welfare/wasting").status_code, 200)
 
 
 class Gaps(Svc):
-    def test_struck_tcd_left_out(self):
-        self.conn.execute("UPDATE patients SET dob = '2018-01-01' WHERE id = 1")
-        self.conn.commit()
-        self.tst(1, "SS", -100)
-        self.tst(1, "SS", -90)
-        self.review(1, "stopped", "taking", 160, on=-10)
-        r = self.review(1, "stopped", "taking", 205, on=-1)
-        SC.strike_review(self.conn, self.clinic, self.user("dent"), r, "wrong_value", now=day())
-        self.conn.commit()
-        self.assertEqual(self.dues(1), [])
+    def test_front_desk_cannot_add_a_visit(self):
+        c = self.opened()
+        self.assertIn("clinical staff", self.wrefused(WS.add_visit, self.user("desk"), c, 120, None, "none", 8000, 0, iso(0)))
+        self.assertIn("clinical staff", self.wrefused(WS.close, self.user("desk"), c, "referred", iso(0)))
 
-    def test_report_counts_conditional_tcd(self):
-        self.tst(2, "SC", -10)
-        self.review(2, "not_taking", "not_offered", 180, on=0)
-        self.assertEqual(SC.report(self.conn, self.clinic, iso(-10), iso(0))["tcd_high"], 1)
+    def test_board_order_and_closed_cases(self):
+        c = self.opened(on=-20)
+        self.conn.execute("UPDATE patients SET dob = '2025-06-08' WHERE id = 1")
+        self.conn.commit()
+        c1 = WS.open_case(self.conn, self.clinic, self.user("asst"), 1, 110, None, "none", 8000, "outpatient", 0, iso(-9), now=day())
+        self.conn.commit()
+        self.assertEqual([x["id"] for x in WS.board(self.conn, self.clinic, now=day())], [c, c1])
+        WS.close(self.conn, self.clinic, self.user(), c1, "referred", now=day())
+        self.conn.commit()
+        self.assertEqual([x["id"] for x in WS.board(self.conn, self.clinic, now=day())], [c])
+
+    def test_struck_cases_not_in_the_report(self):
+        c = self.opened(on=-5)
+        WS.strike_case(self.conn, self.clinic, self.user(), c, "duplicate", now=day())
+        self.conn.commit()
+        self.assertEqual(WS.report(self.conn, self.clinic, iso(-30), iso(0))["opened"], 0)

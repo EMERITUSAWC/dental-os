@@ -1,34 +1,26 @@
-# Changes in 0.151: kangaroo mother care
+# Changes in 0.151: blood charges
 
-Being born early is now the leading cause of death in children under five. In November 2022 WHO advised that every baby born before 37 weeks or
-under 2.5 kg should have skin-to-skin care with a parent straight after birth, with no first period in an incubator, for as many hours a day as
-possible. This version lets a ward see which small babies are getting it and which are not.
+Blood is one of the dearer things a hospital gives, and a unit that never reaches the bill is money lost twice: once for the blood and once for
+the work around it. This version closes the gap left by 0.149.
 
 ## What changes
 
-- **Kangaroo care**, linked from each qualifying baby on the delivery record: spells of skin-to-skin care with their start, end and carer (mother,
-  father, or another family member or carer). The page shows the minutes from birth to the first spell, the hours in the last 24 hours and the
-  spell going on now.
-- **Kangaroo care board** (`/antenatal/kmc`, linked from the maternity board): babies born early or small in the last 28 days, with the first
-  spell and the hours in the last 24 hours, and for any dates how many such babies there were, how many had any kangaroo care and the median
-  minutes from birth to the first spell.
+- **Prices** on the blood fridge page: a manager sets the price of one unit of each product (red cells, whole blood, fresh frozen plasma,
+  platelets, cryoprecipitate). Everyone can see the prices; only a manager can change them.
+- **A unit given is charged**: when a transfusion ends, given in full or stopped after the start (for a reaction or another reason), the price of
+  the product goes on the person's account as finished work called "Blood unit", dated the day the transfusion ended. Balances, invoices,
+  statements and claims see it like any other work. The person's Blood tab shows what was charged.
 
 ## Rules the code keeps
 
-- A baby qualifies when born alive at under 2500 g or under 37 weeks (259 days) of gestation.
-- One spell can be open at a time, a spell cannot start before the birth or overlap the one before it, and an end comes after its start. The
-  database refuses a second open spell too.
-- Striking out a spell needs a dentist or a manager; front desk staff cannot record anything here.
-- WHO sets no minimum number of hours, so none is enforced; the hours are shown so that teams can push them up.
-
-## Source
-
-- WHO, WHO advises immediate skin to skin care for survival of small and preterm babies (news release, 15 November 2022), on the WHO
-  recommendations for care of the preterm or low birth weight infant.
+- One charge per unit, made when the transfusion ends; a unit marked as not used is not charged.
+- A product with no price, or a price of zero, makes no charge.
+- A closed accounting period refuses the charge, and then the transfusion cannot be ended with that date either; the books must be opened first.
+- The audit trail records that a price was set and for which product.
 
 ## Not in this version
 
-- No feeding, weight gain or discharge criteria for small babies yet.
-- A baby's own record is not linked to the birth, so kangaroo care sits on the mother's record with the baby's number.
+- No charge for the grouping, the crossmatch or the bedside work; a clinic that charges for those can add them as treatment as before.
+- No payer price lists for blood beyond the usual treatment price lists.
 
-Tests: `tests/test_v151.py` (13). Of 34 deliberate breaks of the new code, all 34 are caught.
+Tests: `tests/test_v151.py` (5). All 14 deliberate breaks of the new code are caught (four only after tests were added: who last set a price, the audit detail, the date of a charge recorded the next day, and who made it).

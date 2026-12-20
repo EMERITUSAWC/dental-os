@@ -1,195 +1,92 @@
-"""v0.151: kangaroo mother care for babies born before 37 weeks or under 2.5 kg (WHO, 2022): spells of skin-to-skin care with the carer, one open
-at a time; the minutes from birth to the first spell and the hours in the last 24 hours; a board and a report. All data here is made up."""
-import datetime
-
+"""v0.151: blood charges. A manager sets a price for each blood product; a unit given, in full or stopped after the start, puts its price on the
+person's account as finished work, once; a unit not used is not charged; a closed accounting period refuses the charge. All data here is made up."""
 from tests.test_v149 import Svc as Base, at, hm
-from tests.test_v116 import baby
 from tests.test_v115 import day, iso
-from dental_os.services import kmc as KMC, maternity as M, privacy
+from dental_os.services import bloodbank as BB, periodlock, transfusion as TR
 
 
 class Svc(Base):
-    def small(self, weight=1900, weeks=38):
-        self.book(weeks=weeks, at=-1)
-        self.deliver(babies=[baby(weight_g=weight), baby(weight_g=3300)], at=iso(0) + " 06:00")
-        rows = self.conn.execute("SELECT id FROM births ORDER BY baby_order").fetchall()
-        return rows[0][0], rows[1][0]
-
-    def spell(self, b, start, end=None, carer="mother"):
-        s = KMC.start(self.conn, self.clinic, self.user("asst"), b, carer, hm(start), now=at(start + 1))
-        if end is not None:
-            KMC.end(self.conn, self.clinic, self.user("asst"), s, hm(end), now=at(end + 1))
+    def price(self, product="red_cells", text="250.00", user="mgr"):
+        BB.set_price(self.conn, self.clinic, self.user(user), product, text)
         self.conn.commit()
-        return s
-
-    def krefused(self, fn, *a, **kw):
-        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM kmc_sessions ORDER BY id")]
-        kw.setdefault("now", at(600))
-        with self.assertRaises(M.MaternityError) as cm:
-            fn(self.conn, self.clinic, *a, **kw)
-        self.conn.rollback()
-        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM kmc_sessions ORDER BY id")], snap)
-        return str(cm.exception)
 
 
-class Who(Svc):
-    def test_qualifies(self):
-        self.assertEqual([KMC.qualifies(w, g) for w, g in ((2499, 280), (2500, 280), (2500, 258), (2500, 259))], [True, False, True, False])
-
-    def test_only_babies_born_early_or_small(self):
-        small, big = self.small()
-        a = self.user("asst")
-        self.assertIn("born early or small", self.krefused(KMC.start, a, big, "mother", hm(10)))
-        self.assertIn("born early or small", self.krefused(KMC.start, a, 9999, "mother", hm(10)))
-        self.conn.execute("UPDATE births SET outcome = 'stillbirth', apgar1 = NULL, apgar5 = NULL WHERE id = ?", (small,))
+class Prices(Svc):
+    def test_set_prices(self):
+        self.assertEqual(BB.prices(self.conn, 1), {p: 0 for p in BB.PRODUCTS})
+        self.price()
+        self.price("plasma", "80")
+        self.price("red_cells", "300")
+        self.assertEqual((BB.prices(self.conn, 1)["red_cells"], BB.prices(self.conn, 1)["plasma"], BB.prices(self.conn, 2)["red_cells"]), (30000, 8000, 0))
+        self.assertEqual(self.conn.execute("SELECT updated_by FROM blood_prices WHERE product = 'red_cells'").fetchone()[0], self.user("mgr")["id"])
+        self.conn.execute("UPDATE blood_prices SET updated_by = NULL")
         self.conn.commit()
-        self.assertIn("born early or small", self.krefused(KMC.start, a, small, "mother", hm(10)))
-
-    def test_preterm_of_normal_weight(self):
-        self.book(weeks=34, at=-1)
-        self.deliver(babies=[baby(weight_g=2600)], at=iso(0) + " 06:00")
-        b = self.conn.execute("SELECT id FROM births").fetchone()[0]
-        self.spell(b, 5)
-        self.assertEqual(KMC.for_baby(self.conn, self.clinic, b, now=at(10))["first_minutes"], 5)
-
-
-class Spells(Svc):
-    def test_start_and_end(self):
-        b, _ = self.small()
-        a = self.user("asst")
-        for args, kw, words in (((a, b, "aunt", hm(5)), {}, "who is giving"), ((a, b, "mother", hm(-1)), {}, "before the birth"),
-                                ((a, b, "mother", hm(601)), {}, "future"), ((a, b, "mother", "now"), {}, "2026-12-31"),
-                                ((self.user("desk"), b, "mother", hm(5)), {}, "clinical staff")):
-            self.assertIn(words, self.krefused(KMC.start, *args, **kw), (args[2:], kw))
-        s = self.spell(b, 0)
-        self.assertEqual(self.conn.execute("SELECT started_at, ended_at, carer, recorded_by FROM kmc_sessions WHERE id = ?", (s,)).fetchone()[:],
-                         (hm(0), None, "mother", a["id"]))
-        self.assertIn("already going on", self.krefused(KMC.start, a, b, "father", hm(30)))
-        for args, words in (((a, s, hm(0)), "after the start"), ((a, 9999, hm(60)), "not found"), ((self.user("desk"), s, hm(60)), "clinical staff"),
-                            ((a, s, hm(601)), "future")):
-            self.assertIn(words, self.krefused(KMC.end, *args), args[2:])
-        KMC.end(self.conn, self.clinic, a, s, hm(120), now=at(130))
-        self.conn.commit()
-        self.assertIn("already ended", self.krefused(KMC.end, a, s, hm(140)))
-        self.assertIn("overlap", self.krefused(KMC.start, a, b, "father", hm(119)))
-        self.spell(b, 120, 180, carer="father")
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'kmc.start' ORDER BY id DESC").fetchone()[0], "father")
-        self.assertEqual(self.conn.execute("SELECT carer FROM kmc_sessions ORDER BY id DESC").fetchone()[0], "father")
-
-    def test_strike(self):
-        b, _ = self.small()
-        s = self.spell(b, 30)
-        self.assertIn("dentist or a manager", self.krefused(KMC.strike, self.user("asst"), s, "duplicate"))
-        self.assertIn("from the list", self.krefused(KMC.strike, self.user(), s, "x"))
-        KMC.strike(self.conn, self.clinic, self.user(), s, "wrong_person", now=at(40))
-        self.conn.commit()
-        self.assertIn("not found", self.krefused(KMC.strike, self.user(), s, "duplicate"))
-        self.assertIn("not found", self.krefused(KMC.end, self.user(), s, hm(50)))
-        s2 = self.spell(b, 20, 60)                                  # the struck open spell no longer blocks or overlaps
-        c = KMC.for_baby(self.conn, self.clinic, b, now=at(70))
-        self.assertEqual((c["first_minutes"], [x["id"] for x in c["sessions"]], c["ongoing"]), (20, [s2, s], None))
-
-
-class Hours(Svc):
-    def test_hours_and_board(self):
-        b, big = self.small()
-        self.spell(b, 15, 135)                                       # 2 hours
-        self.spell(b, 200)                                           # still going
-        c = KMC.for_baby(self.conn, self.clinic, b, now=at(260))
-        self.assertEqual((c["first_minutes"], c["hours_24"], c["ongoing"]["started_at"], c["age_days"]), (15, 3.0, hm(200), 0))
-        later = KMC.for_baby(self.conn, self.clinic, b, now=at(24 * 60 + 75))      # the first spell is half outside the last 24 hours
-        self.assertEqual(later["hours_24"], round((60 + 24 * 60 + 75 - 200) / 60, 1))
-        rows = KMC.board(self.conn, self.clinic, now=at(260))
-        self.assertEqual([(r["id"], r["mother"], r["hours_24"]) for r in rows], [(b, "Ama Mensah", 3.0)])
-        self.assertEqual(KMC.board(self.conn, self.clinic, now=at(28 * 24 * 60 - 400))[0]["id"], b)
-        self.assertEqual(KMC.board(self.conn, self.clinic, now=at(28 * 24 * 60 + 1)), [])
-        self.assertEqual(KMC.board(self.conn, self.other, now=at(260)), [])
-
-    def test_report(self):
-        b, big = self.small()
-        r = KMC.report(self.conn, self.clinic, iso(0), iso(0))
-        self.assertEqual((r["babies"], r["with_care"], r["median_first"]), (1, 0, None))
-        self.spell(b, 40, 100)
-        self.spell(b, 120, 130)
-        self.assertEqual(KMC.report(self.conn, self.clinic, iso(0), iso(0))["median_first"], 40)
-        self.conn.execute("UPDATE patients SET gender = 'Female', dob = '1995-01-01' WHERE id = 2")
-        self.conn.commit()
-        self.book(weeks=33, at=-1, pid=2)
-        self.deliver(babies=[baby(weight_g=1500)], at=iso(0) + " 06:00", pid=2)
-        b2 = self.conn.execute("SELECT b.id FROM births b WHERE b.patient_id = 2").fetchone()[0]
-        self.spell(b2, 10, 20)
-        r = KMC.report(self.conn, self.clinic, iso(0), iso(0))
-        self.assertEqual((r["babies"], r["with_care"], r["median_first"]), (2, 2, 25))
-        self.assertEqual(KMC.report(self.conn, self.clinic, iso(1), iso(1))["babies"], 0)
-        for s_, e_, words in (("x", iso(0), "2026-12-31"), (iso(0), iso(-1), "before the start"), (iso(-732), iso(0), "two years")):
-            with self.assertRaises(M.MaternityError) as cm:
-                KMC.report(self.conn, self.clinic, s_, e_)
-            self.assertIn(words, str(cm.exception))
-
-
-class Database(Svc):
-    def test_checks(self):
-        b, _ = self.small()
-        self.spell(b, 10)
-        u = self.user()["id"]
-        for sql, args in (("INSERT INTO kmc_sessions(clinic_id, birth_id, started_at, carer, recorded_by) VALUES (1, ?, ?, 'mother', ?)", (b, hm(20), u)),
-                          ("INSERT INTO kmc_sessions(clinic_id, birth_id, started_at, ended_at, carer, recorded_by) VALUES (1, ?, ?, ?, 'mother', ?)", (b, hm(30), hm(30), u)),
-                          ("UPDATE kmc_sessions SET carer = 'aunt'", ())):
-            with self.assertRaises(Exception, msg=sql):
-                self.conn.execute(sql, args)
+        self.price("red_cells", "300")
+        self.assertEqual(self.conn.execute("SELECT updated_by FROM blood_prices WHERE product = 'red_cells'").fetchone()[0], self.user("mgr")["id"])
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'blood_price.set' ORDER BY id").fetchone()[0], "red_cells")
+        for args, words in ((("dent", "red_cells", "10"), "manager"), (("mgr", "blood", "10"), "product"), (("mgr", "red_cells", "abc"), "numbers"),
+                            (("mgr", "red_cells", "-5"), "more than zero")):
+            with self.assertRaises(BB.BloodError) as cm:
+                BB.set_price(self.conn, self.clinic, self.user(args[0]), args[1], args[2])
             self.conn.rollback()
-        self.assertEqual(privacy.CHILD["kmc_sessions"], ("birth_id", "births"))
+            self.assertIn(words, str(cm.exception), args)
+        self.price("red_cells", "0")
+        self.assertEqual(BB.prices(self.conn, 1)["red_cells"], 0)
+
+
+class Charging(Svc):
+    def test_given_is_charged_once(self):
+        self.price()
+        t, u = self.running()
+        TR.finish(self.conn, self.clinic, self.user("asst"), t, "given", ended_at=hm(130), now=at(130 + 24 * 60))      # recorded the next day
+        self.conn.commit()
+        row = self.conn.execute("SELECT procedure_id, amount_p FROM transfusions WHERE id = ?", (t,)).fetchone()
+        p = self.conn.execute("SELECT patient_id, status, fee_p, done_on, code_id, created_by FROM procedures WHERE id = ?", (row["procedure_id"],)).fetchone()
+        self.assertEqual(p["created_by"], self.user("asst")["id"])
+        code = self.conn.execute("SELECT code, name FROM procedure_codes WHERE id = ?", (p["code_id"],)).fetchone()
+        self.assertEqual((row["amount_p"], tuple(p)[:4], tuple(code)), (25000, (1, "done", 25000, iso(0)), ("BLOOD", "Blood unit")))
+        t2, u2 = self.issued(number="U-2", minute=150)
+        self.check(t2, 152, number="U-2")
+        self.obs(t2, 153)
+        TR.start(self.conn, self.clinic, self.user("asst"), t2, hm(155), now=at(155))
+        TR.finish(self.conn, self.clinic, self.user("asst"), t2, "stopped_reaction", ["fever"], hm(160), now=at(160))
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM procedures WHERE code_id = ?", (p["code_id"],)).fetchone()[0], 2)
+
+    def test_not_used_and_free_units(self):
+        self.price("plasma", "80")
+        t, u = self.running()                                           # red cells, no price set
+        TR.finish(self.conn, self.clinic, self.user("asst"), t, "given", ended_at=hm(60), now=at(60))
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT procedure_id, amount_p FROM transfusions WHERE id = ?", (t,)).fetchone()[:], (None, 0))
+        self.price()
+        t2, u2 = self.issued(number="U-2", minute=70)
+        TR.not_used(self.conn, self.clinic, self.user("asst"), t2, now=at(80))
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT procedure_id, amount_p FROM transfusions WHERE id = ?", (t2,)).fetchone()[:], (None, 0))
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM procedures").fetchone()[0], 0)
+
+    def test_closed_period(self):
+        self.price()
+        t, u = self.running()
+        periodlock.set_lock(self.conn, self.clinic, self.user("mgr")["id"], iso(0), today=day(1).date())
+        self.conn.commit()
+        words = self.trefused(TR.finish, self.user("asst"), t, "given", ended_at=hm(60), now=at(60))
+        self.assertTrue(words)
+        self.assertEqual(self.conn.execute("SELECT outcome FROM transfusions WHERE id = ?", (t,)).fetchone()[0], "")
 
 
 class Pages(Svc):
     def test_pages(self):
-        b, big = self.small()
-        asst = self.login("asst")
-        page = self.page(asst, "/antenatal/patient/1")
-        self.assertIn(f"/antenatal/kmc/baby/{b}", page)
-        self.assertNotIn(f"/antenatal/kmc/baby/{big}", page)
-        self.assertIn("/antenatal/kmc", self.page(asst, "/antenatal"))
-        self.assertIn("No kangaroo care yet", self.page(asst, f"/antenatal/kmc/baby/{b}"))
-        self.post(asst, f"/antenatal/kmc/baby/{b}/start", {"carer": "father"})
-        s = self.conn.execute("SELECT id FROM kmc_sessions").fetchone()[0]
-        self.assertIn("Going on since", self.page(asst, f"/antenatal/kmc/baby/{b}"))
-        bad = self.post(asst, f"/antenatal/kmc/baby/{b}/start", {"carer": "mother"}, follow_redirects=True)
-        self.assertIn("already going on", bad.get_data(as_text=True))
-        self.post(self.login("dent"), f"/antenatal/kmc/spell/{s}/strike", {"reason": "duplicate"})
-        self.assertEqual(self.conn.execute("SELECT void_reason FROM kmc_sessions").fetchone()[0], "duplicate")
-        self.assertIn("Babies born early or small", self.page(asst, "/antenatal/kmc"))
-        for url in (f"/antenatal/kmc/baby/{big}/start", "/antenatal/kmc/baby/9999/start", "/antenatal/kmc/spell/9999/end", "/antenatal/kmc/spell/9999/strike"):
-            self.assertEqual(self.post(asst, url, {"carer": "mother", "reason": "duplicate"}).status_code, 404, url)
-        self.assertEqual(asst.get(f"/antenatal/kmc/baby/{big}").status_code, 404)
-        self.assertNotEqual(self.login("desk").get("/antenatal/kmc").status_code, 200)
-
-
-class Gaps(Svc):
-    def test_struck_spells_are_left_out(self):
-        b, _ = self.small()
-        s = self.spell(b, 100, 200)
-        KMC.strike(self.conn, self.clinic, self.user(), s, "wrong_value", now=at(210))
+        mgr = self.login("mgr")
+        self.post(mgr, "/blood/prices", {"product": "red_cells", "price": "250"})
+        self.assertEqual(BB.prices(self.conn, 1)["red_cells"], 25000)
+        page = self.page(mgr, "/blood")
+        self.assertIn("Save the price", page)
+        self.assertNotIn("Save the price", self.page(self.login("dent"), "/blood"))
+        bad = self.post(self.login("dent"), "/blood/prices", {"product": "red_cells", "price": "1"}, follow_redirects=True)
+        self.assertIn("Only a manager can set blood prices.", bad.get_data(as_text=True))
+        t, u = self.running()
+        TR.finish(self.conn, self.clinic, self.user("asst"), t, "given", ended_at=hm(60), now=at(60))
         self.conn.commit()
-        self.spell(b, 50, 80)                                       # a struck later spell does not block an earlier one
-        self.assertEqual(KMC.report(self.conn, self.clinic, iso(0), iso(0))["median_first"], 50)
-        s2 = self.spell(b, 90, 95)
-        self.assertTrue(s2)
-
-    def test_struck_first_spell_not_in_the_median(self):
-        b, _ = self.small()
-        s = self.spell(b, 10, 20)
-        KMC.strike(self.conn, self.clinic, self.user(), s, "wrong_value", now=at(30))
-        self.conn.commit()
-        self.spell(b, 40, 50)
-        self.assertEqual(KMC.report(self.conn, self.clinic, iso(0), iso(0))["median_first"], 40)
-
-    def test_old_spells_give_no_hours(self):
-        b, _ = self.small()
-        self.spell(b, 15, 135)
-        self.assertEqual(KMC.for_baby(self.conn, self.clinic, b, now=at(3 * 24 * 60))["hours_24"], 0.0)
-
-    def test_stillborn_babies_left_out(self):
-        self.book(weeks=33, at=-1)
-        self.deliver(babies=[baby(outcome="stillbirth", apgar1=None, apgar5=None, weight_g=1200)], at=iso(0) + " 06:00")
-        self.assertEqual(KMC.board(self.conn, self.clinic, now=at(60)), [])
-        self.assertEqual(KMC.report(self.conn, self.clinic, iso(0), iso(0))["babies"], 0)
+        self.assertIn("Charged", self.page(mgr, "/blood/patient/1"))

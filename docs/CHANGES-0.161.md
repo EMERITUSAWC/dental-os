@@ -1,43 +1,45 @@
-# Changes in 0.161: blood clot (VTE) risk assessment on admission
+# Changes in 0.161: screens for suspected sepsis in people aged 16 or over
 
-Blood clots in the legs or lungs (venous thromboembolism, VTE) that start in hospital are a common, often preventable cause of harm. Wards (0.81)
-and ward medicines (0.106) had no VTE assessment. This version adds one, built on NICE guideline NG89 (VTE in over 16s: reducing the risk of
-hospital-acquired deep vein thrombosis or pulmonary embolism).
+Sepsis kills when antibiotics come late. The emergency board (0.137) shows NEWS2 scores, but nothing timed the steps that follow a suspicion of
+sepsis. This version adds sepsis screens built on the NICE guidance for suspected sepsis in people aged 16 or over in acute hospital settings
+(NG253; its recommendations are dated 2024 and 2025).
 
 ## What changes
 
-- **VTE assessment** page for each inpatient stay or day case going on, for people aged 16 or over: a clinician records the result of the
-  clinic's chosen published tool (VTE risk increased or not, bleeding risk increased or not), the plan (drug prophylaxis, mechanical, both, or
-  none) and whether spoken and written information was given. The first is the assessment on admission; later ones are reassessments.
-- The first dose of drug prophylaxis is recorded with its time.
-- The decision to admit is the emergency department's decision time when the stay began there, otherwise the start of the stay.
-- **VTE assessments** list (`/vte`, linked from the wards page): stays with no assessment yet, with the hours since the decision to admit, and
-  stays where drug prophylaxis is planned but not given 14 hours after it.
-- **VTE report** for up to a year: stays started for people 16 or over, the share assessed and assessed within 24 hours, how many were at
-  increased risk and the share of those given information, and the share of drug prophylaxis planned at admission that started within 14 hours,
-  with the median hours.
+- On a person's **sepsis screens** page (linked from their emergency page), a clinician records a screen on the visit going on: the NEWS2 score
+  and whether there is another high-risk criterion (or a single parameter scoring 3 caused by the infection), another moderate-risk criterion,
+  or clinical concern. The band is worked out from these:
+  - high risk: NEWS2 7 or more, or a high-risk criterion: antibiotics within 1 hour;
+  - moderate risk: NEWS2 5 or 6, or a moderate-risk criterion: a review with the lactate result within 1 hour;
+  - low risk: NEWS2 1 to 4, or 0 with concern: a review within 1 hour, and antibiotics may be held back for up to 6 hours;
+  - very low risk: NEWS2 0 with no concern: no set times.
+- The steps are recorded with their times: the clinical review, the lactate and the antibiotics. The screen is closed as treated for sepsis or as
+  not sepsis.
+- **Sepsis screens** board (`/sepsis`, linked from the emergency board): open screens, high risk first, with the minutes since the screen and
+  what is overdue. **Sepsis report** for up to a year: screens by band and outcome, still open, the share of high-risk screens with antibiotics
+  within 1 hour, the median minutes to antibiotics, and the share of moderate and low-risk screens reviewed within 1 hour.
 
 ## Rules the code keeps
 
-- Only clinical staff; only on an inpatient stay or day case going on; only for a person with a date of birth who is 16 or over.
-- Prophylaxis is planned only when the VTE risk is increased, and then only after the information is given.
-- An assessment cannot be before the stay began or before the last assessment. One assessment on admission per stay.
-- The first dose needs a plan with drug prophylaxis, cannot be before that assessment, and is recorded once.
-- The database refuses prophylaxis without increased risk, prophylaxis without information, a second assessment on admission and a second first
-  dose.
-- The activity log gives the result and the plan, never a note.
+- Only clinical staff; only on a visit that is going on; only for a person with a date of birth who is 16 or over on the day of the screen.
+- One open screen per visit. Each step once, not before the screen and not in the future.
+- A screen is closed only after the review; closed as treated only after the antibiotics; not before its last step.
+- The database refuses a band that does not match the score and criteria, a step before the screen, an outcome without a closing time (or the
+  other way round), a closed screen without a review, and a treated screen without antibiotics.
+- The code does not read observations or decide that someone has sepsis: the score and the criteria are the clinician's.
+- The activity log gives the band and the outcome, nothing else.
 
 ## Sources
 
-- NICE NG89, recommendations 1.1.2 and 1.1.5: assess all medical, surgical and trauma patients for VTE and bleeding risk as soon as possible after
-  admission or by the time of the first consultant review, using a published tool; 1.1.3 and 1.1.6: weigh VTE risk against bleeding risk; 1.1.4:
-  for medical patients start drug prophylaxis as soon as possible and within 14 hours of a decision to admit; 1.1.8: reassess at consultant
-  review or if the condition changes; 1.2.2: give spoken and written information before prophylaxis is offered.
-- The 24 hour figure in the report is a measure for the clinic's own review, not a NICE rule.
+- NICE, suspected sepsis in people aged 16 or over, "Managing suspected sepsis" (NG253), recommendations 1.8: high risk (NEWS2 7 or above, or
+  below 7 with other high-risk criteria) needs broad-spectrum antibiotics within 1 hour of calculating the NEWS2 score; moderate risk (NEWS2 5 or
+  6) needs a review with venous lactate results within 1 hour; low risk (NEWS2 1 to 4, or 0 with clinical concern) needs a review within 1 hour
+  and antibiotics may be deferred for up to 6 hours after the first score.
 
 ## Not in this version
 
-- The tool's questions are not built in (each clinic records the result of the tool it has chosen); no drug, dose or stocking type; no link to
-  ward medicine rounds; no reminder at consultant review; no children's assessment.
+- The NEWS2 score is typed in, not taken from the readings on the nursing page; no list of the high and moderate-risk criteria themselves (the
+  clinician ticks that one applies); no children's screen; no separate screen for pregnancy (the maternity early warning chart is 0.141); no
+  fluids, blood cultures or senior review times; no alert to a manager when a step is overdue.
 
-Tests: `tests/test_v161.py` (11). 57 deliberate breaks of the new code: 56 caught after 4 tests were added for 16 that first got through. The one left drops the filter for the assessment on admission in the report, which changes nothing, because the first assessment on a stay is always the one on admission.
+Tests: `tests/test_v161.py` (10). 66 deliberate breaks of the new code: all caught, after 3 tests were added for the 8 that first got through.

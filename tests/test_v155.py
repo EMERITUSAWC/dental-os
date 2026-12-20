@@ -1,263 +1,357 @@
-"""v0.155: cervical cancer screening register: HPV DNA, VIA or cytology; first screen from 30 (25 on the HIV register); routine intervals
-(HPV 5 years, 3 for a woman living with HIV, VIA or cytology 3); treatment after a positive screen, retest 12 months after treatment, 24 months
-after a negative triage (12 on the HIV register); stop after 50 with two negatives in a row (WHO, 2021). Board, report, merge, pages. All data
-here is made up."""
+"""v0.155: HIV care and treatment register: one case going on per person; the start of ART is due until recorded; viral loads due at 6 and 12
+months after the start and every 12 months after; over 1,000 copies a millilitre, counselling is due and a repeat after 3 months; two high
+results at least three months apart with counselling between are treatment failure (WHO/HIV/2017.22). Board, report, privacy, merge, pages.
+All data here is made up."""
+from datetime import timedelta
+
 from tests.test_v154 import Svc as Base
 from tests.test_v115 import day, iso
-from dental_os.services import cervical as CV, hiv as H, merge
+from dental_os.services import hiv as H, merge, privacy
 
 
 class Svc(Base):
-    def setUp(self):
-        super().setUp()
-        self.conn.execute("UPDATE patients SET dob = '1990-06-01', gender = 'Female' WHERE id = 1")      # 36 on the test day
+    def case(self, pid=1, diag=-400, art=-380, regimen="TLD"):
+        c = H.open_case(self.conn, self.clinic, self.user("asst"), pid, iso(diag), None if art is None else iso(art), regimen, now=day())
         self.conn.commit()
+        return c
 
-    def scr(self, result="negative", on=0, method="hpv_dna", pid=1, triage=""):
-        s = CV.add_screen(self.conn, self.clinic, self.user("asst"), pid, method, result, iso(on), triage, now=day())
+    def vl(self, c, copies, on):
+        v = H.add_viral_load(self.conn, self.clinic, self.user("asst"), c, copies, iso(on), now=day())
+        self.conn.commit()
+        return v
+
+    def eac(self, c, on, note=""):
+        s = H.add_counselling(self.conn, self.clinic, self.user("asst"), c, iso(on), note, now=day())
         self.conn.commit()
         return s
 
-    def nxt(self, pid=1):
-        c = CV.for_patient(self.conn, self.clinic, pid, now=day())
-        return c["next"], c["next_on"].isoformat() if c["next_on"] else None
+    def show(self, pid=1, now=None):
+        return H.for_patient(self.conn, self.clinic, pid, now=now or day())["open"]
 
-    def crefused(self, fn, *a, **kw):
-        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM cervical_screens ORDER BY id")]
+    def hrefused(self, fn, *a, **kw):
+        tabs = ("hiv_cases", "hiv_viral_loads", "hiv_counselling")
+        snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
         kw.setdefault("now", day())
-        with self.assertRaises(CV.CervicalError) as cm:
+        with self.assertRaises(H.HivError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
-        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM cervical_screens ORDER BY id")], snap)
+        self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
         return str(cm.exception)
 
 
 class Schedule(Svc):
-    def test_first_screen(self):
-        self.assertEqual(self.nxt(), ("first", "2020-06-01"))
-        self.conn.execute("UPDATE patients SET dob = '2001-06-01' WHERE id = 1")
+    def test_start_art_is_due(self):
+        c = self.case(art=None, regimen="")
+        self.assertEqual((self.show()["due"], self.show()["next_vl"]), (["start_art"], None))
+        H.start_art(self.conn, self.clinic, self.user("asst"), c, iso(-10), "TLD", now=day())
         self.conn.commit()
-        self.assertEqual(self.nxt(), ("first", "2031-06-01"))
-        H.open_case(self.conn, self.clinic, self.user("asst"), 1, iso(-30), None, "", now=day())
-        self.conn.commit()
-        self.assertEqual(self.nxt(), ("first", "2026-06-01"))
-        self.assertTrue(CV.for_patient(self.conn, self.clinic, 1, now=day())["now"])
-        self.conn.execute("UPDATE patients SET dob = NULL WHERE id = 1")
-        self.conn.commit()
-        self.assertEqual(self.nxt(), (None, None))
+        s = self.show()
+        self.assertEqual((s["art_started_on"], s["regimen"], s["due"], s["next_vl"].isoformat()), (iso(-10), "TLD", [], iso(172)))
 
-    def test_routine_intervals(self):
-        s = self.scr("negative", -10, "hpv_dna")
-        self.assertEqual(self.nxt(), ("routine", "2031-11-28"))
-        self.assertFalse(CV.for_patient(self.conn, self.clinic, 1, now=day())["now"])
-        self.scr("negative", -5, "via")
-        self.assertEqual(self.nxt(), ("routine", "2029-12-03"))
-        self.scr("negative", -1, "cytology")
-        self.assertEqual(self.nxt(), ("routine", "2029-12-07"))
-        H.open_case(self.conn, self.clinic, self.user("asst"), 1, iso(-30), None, "", now=day())
-        self.conn.commit()
-        self.scr("negative", 0, "hpv_dna")
-        self.assertEqual(self.nxt(), ("routine", "2029-12-08"))
-        self.assertTrue(s)
+    def test_routine_schedule(self):
+        c = self.case(art=-181)
+        self.assertEqual(self.show()["due"], [])
+        self.assertEqual(self.show()["next_vl"].isoformat(), iso(1))
+        c2 = self.case(pid=2, art=-182, diag=-200)
+        self.assertEqual(self.show(2)["due"], ["viral_load"])
+        self.vl(c2, 40, -1)                                          # the 6-month test
+        self.assertEqual((self.show(2)["due"], self.show(2)["next_vl"].isoformat()), ([], iso(-182 + 365)))
+        self.vl(c, 0, -2)
+        self.vl(c, 0, -1)
+        self.assertEqual(self.show()["next_vl"].isoformat(), iso(364))  # two tests: then a year after the last
 
-    def test_positive_treatment_and_retest(self):
-        s = self.scr("positive", -20, "via")
-        self.assertEqual(self.nxt(), ("treat", iso(-20)))
-        CV.treat(self.conn, self.clinic, self.user("asst"), s, "thermal_ablation", iso(-20), now=day())
-        self.conn.commit()
-        self.assertEqual(self.nxt(), ("retest_treated", "2027-11-18"))
-        s2 = self.scr("suspected_cancer", -2, "via")
-        self.assertEqual(self.nxt(), ("refer", iso(-2)))
-        CV.treat(self.conn, self.clinic, self.user("asst"), s2, "referred", iso(0), now=day())
-        self.conn.commit()
-        self.assertEqual(self.nxt(), ("retest_treated", "2027-12-08"))
+    def test_late_first_test_counts_as_the_year_test(self):
+        c = self.case(art=-380)
+        self.vl(c, 0, -60)                                           # 320 days after the start: within 60 days of the 12-month mark
+        self.assertEqual(self.show()["next_vl"].isoformat(), iso(305))
+        c2 = self.case(pid=2, art=-380, diag=-390)
+        self.vl(c2, 0, -76)                                          # 304 days after the start: still the 6-month test, done late
+        self.assertEqual(self.show(2)["next_vl"].isoformat(), iso(-380 + 365))
+        self.assertEqual(self.show(2)["due"], ["viral_load"])
 
-    def test_triage(self):
-        self.scr("positive", -10, "hpv_dna", triage="negative")
-        self.assertEqual(self.nxt(), ("retest_triage", "2028-11-28"))
-        H.open_case(self.conn, self.clinic, self.user("asst"), 1, iso(-30), None, "", now=day())
+    def test_high_viral_load_and_failure(self):
+        c = self.case(art=-400)
+        self.vl(c, 1000, -300)
+        self.assertEqual(self.show()["due"], ["viral_load"])          # 1,000 is suppressed; a year after it is due
+        self.vl(c, 1001, -100)
+        s = self.show()
+        self.assertEqual((s["due"], s["next_vl"].isoformat(), s["overdue"]), (["counselling", "repeat_vl"], iso(-9), False))
+        self.assertEqual(self.show(now=day() - timedelta(days=12))["due"], ["counselling"])
+        self.eac(c, -95)
+        self.assertEqual(self.show()["due"], ["repeat_vl"])
+        self.vl(c, 5000, -15)                                         # 85 days later: too soon to call it failure
+        self.assertEqual(self.show()["due"], ["counselling"])
+        H.strike_viral_load(self.conn, self.clinic, self.user("dent"), self.conn.execute("SELECT id FROM hiv_viral_loads ORDER BY id DESC").fetchone()[0], "wrong_value", now=day())
         self.conn.commit()
-        self.assertEqual(self.nxt(), ("retest_triage", "2027-11-28"))
-        self.scr("positive", -1, "hpv_dna", triage="positive")
-        self.assertEqual(self.nxt(), ("treat", iso(-1)))
-        self.scr("positive", 0, "hpv_dna")
-        self.assertEqual(self.nxt(), ("treat", iso(0)))
+        self.vl(c, 5000, -5)                                          # 95 days later, counselling between: failure
+        self.assertEqual(self.show()["due"], ["review_switch", "counselling"])
+        self.eac(c, 0)
+        self.assertEqual(self.show()["due"], ["review_switch"])
+        self.vl(c, 0, 0)
+        self.assertEqual(self.show()["due"], [])
 
-    def test_stop_after_fifty(self):
-        self.conn.execute("UPDATE patients SET dob = '1975-01-01' WHERE id = 1")       # 51
-        self.conn.commit()
-        self.scr("negative", -400, "via")
-        self.assertEqual(self.nxt()[0], "routine")
-        self.scr("negative", -10, "via")
-        self.assertEqual(self.nxt(), (None, None))
-        self.conn.execute("UPDATE patients SET dob = '1976-12-08' WHERE id = 1")       # exactly 50
-        self.conn.commit()
-        self.assertEqual(self.nxt()[0], "routine")
-        self.conn.execute("UPDATE patients SET dob = '1975-01-01' WHERE id = 1")
-        self.conn.commit()
-        s = self.scr("positive", -5, "via")
-        CV.treat(self.conn, self.clinic, self.user("asst"), s, "cryotherapy", iso(-5), now=day())
-        self.scr("negative", 0, "via")
-        self.assertEqual(self.nxt()[0], "routine")                       # the one before the last was treated, not negative
-        self.conn.execute("UPDATE cervical_screens SET void_reason = 'duplicate', voided_at = '2026-12-08' WHERE id = ?", (s,))
-        self.conn.commit()
-        self.assertEqual(self.nxt(), (None, None))                        # struck screens are left out
+    def test_failure_needs_counselling_between(self):
+        c = self.case(art=-400)
+        self.vl(c, 2000, -200)
+        self.eac(c, -201)
+        self.vl(c, 3000, -50)
+        self.assertNotIn("review_switch", self.show()["due"])
+        c2 = self.case(pid=2, art=-400, diag=-410)
+        self.vl(c2, 2000, -200)
+        self.eac(c2, -200)
+        self.vl(c2, 3000, -110)
+        self.assertIn("review_switch", self.show(2)["due"])
 
-    def test_struck_and_triage_negative_before(self):
-        self.conn.execute("UPDATE patients SET dob = '1975-01-01' WHERE id = 1")
+    def test_overdue_repeat(self):
+        c = self.case(art=-400)
+        self.vl(c, 5000, -182)
+        self.assertFalse(self.show()["overdue"])
+        c2 = self.case(pid=2, art=-400, diag=-410)
+        self.vl(c2, 5000, -183)
+        self.assertTrue(self.show(2)["overdue"])
+        self.assertEqual(H.suppressed(1000), True)
+        self.assertEqual(H.suppressed(1001), False)
+
+    def test_closed_cases_owe_nothing(self):
+        c = self.case(art=None)
+        H.close(self.conn, self.clinic, self.user("asst"), c, "transferred_out", iso(0), now=day())
         self.conn.commit()
-        self.scr("positive", -30, "hpv_dna", triage="negative")
-        self.scr("negative", -1, "hpv_dna")
-        self.assertEqual(self.nxt(), ("routine", "2031-12-07"))
+        h = H.for_patient(self.conn, self.clinic, 1, now=day())
+        self.assertEqual((h["open"], h["cases"][0]["due"]), (None, []))
 
 
 class Checks(Svc):
-    def test_screen_checks(self):
+    def test_open_checks(self):
         asst = self.user("asst")
-        self.assertIn("clinical staff", self.crefused(CV.add_screen, self.user("desk"), 1, "via", "negative", iso(0)))
-        for args, words in (((9999, "via", "negative", iso(0)), "not found"), ((3, "via", "negative", iso(0)), "not found"),
-                            ((2, "via", "negative", iso(0)), "for women"), ((1, "pap", "negative", iso(0)), "screening test"),
-                            ((1, "via", "unclear", iso(0)), "the result"), ((1, "via", "negative", iso(1)), "future"),
-                            ((1, "via", "negative", "8 Dec"), "2026-12-31"), ((1, "via", "negative", "1990-05-31"), "before the date of birth"),
-                            ((1, "via", "positive", iso(0), "negative"), "triage"), ((1, "hpv_dna", "negative", iso(0), "negative"), "triage"),
-                            ((1, "hpv_dna", "positive", iso(0), "maybe"), "triage"), ((1, "hpv_dna", "suspected_cancer", iso(0)), "positive or negative")):
-            self.assertIn(words, self.crefused(CV.add_screen, asst, *args))
-        self.scr(on=0)
-        self.assertIn("already a screen", self.crefused(CV.add_screen, asst, 1, "via", "negative", iso(0)))
-        CV.add_screen(self.conn, self.clinic, asst, 1, "via", "negative", None, None, now=day() - __import__("datetime").timedelta(days=1))
-        self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT screened_on, triage FROM cervical_screens ORDER BY id DESC").fetchone()[:], (iso(-1), ""))
-        self.conn.execute("UPDATE patients SET anonymised_on = '2026-12-01' WHERE id = 1")
-        self.assertIn("anonymised", self.crefused(CV.add_screen, asst, 1, "via", "negative", iso(-3)))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'cervical.screen' ORDER BY id DESC").fetchone()[0], "via")
+        self.assertIn("clinical staff", self.hrefused(H.open_case, self.user("desk"), 1, iso(0)))
+        for args, words in (((9999, iso(0)), "not found"), ((3, iso(0)), "not found"), ((1, "x"), "2026-12-31"), ((1, iso(1)), "future"),
+                            ((1, iso(-50 * 366 - 1)), "too long ago"), ((1, iso(-5), iso(-6)), "before the diagnosis"),
+                            ((1, iso(-5), iso(1)), "future"), ((1, iso(-5), None, "x" * 61), "60 characters")):
+            self.assertIn(words, self.hrefused(H.open_case, asst, *args))
+        c = self.case(regimen="  TLD  ")
+        self.assertEqual(self.conn.execute("SELECT regimen FROM hiv_cases").fetchone()[0], "TLD")
+        self.assertIn("already on the register", self.hrefused(H.open_case, asst, 1, iso(0)))
+        self.conn.execute("UPDATE patients SET anonymised_on = '2026-12-01' WHERE id = 2")
+        self.assertIn("anonymised", self.hrefused(H.open_case, asst, 2, iso(0)))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'hiv.open'").fetchone()[0], "")
+        self.assertTrue(c)
 
-    def test_treat_and_strike_checks(self):
+    def test_art_and_regimen_checks(self):
+        asst = self.user("asst")
+        c = self.case(art=None, regimen="")
+        self.assertIn("clinical staff", self.hrefused(H.start_art, self.user("desk"), c, iso(0)))
+        self.assertIn("before the diagnosis", self.hrefused(H.start_art, asst, c, iso(-401)))
+        self.assertIn("not found", self.hrefused(H.start_art, asst, 9999, iso(0)))
+        self.assertIn("start of ART first", self.hrefused(H.set_regimen, asst, c, "TLD"))
+        self.assertIn("start of ART first", self.hrefused(H.add_viral_load, asst, c, 10, iso(0)))
+        H.start_art(self.conn, self.clinic, asst, c, None, "", now=day())
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT art_started_on FROM hiv_cases").fetchone()[0], iso(0))
+        self.assertIn("already started", self.hrefused(H.start_art, asst, c, iso(0)))
+        self.assertIn("Give the regimen", self.hrefused(H.set_regimen, asst, c, "  "))
+        self.assertIn("60 characters", self.hrefused(H.set_regimen, asst, c, "x" * 61))
+        self.assertIn("clinical staff", self.hrefused(H.set_regimen, self.user("desk"), c, "TLD"))
+        H.set_regimen(self.conn, self.clinic, asst, c, "TLD", now=day())
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT regimen FROM hiv_cases").fetchone()[0], "TLD")
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM audit_log WHERE action IN ('hiv.art_start', 'hiv.regimen') AND detail = ''").fetchone()[0], 2)
+
+    def test_viral_load_and_counselling_checks(self):
+        asst = self.user("asst")
+        c = self.case(art=-100)
+        self.assertIn("clinical staff", self.hrefused(H.add_viral_load, self.user("desk"), c, 10, iso(0)))
+        for args, words in (((c, -1, iso(0)), "whole number"), ((c, 10_000_001, iso(0)), "whole number"), ((c, "10", iso(0)), "whole number"),
+                            ((c, 10, iso(-101)), "before the start of ART"), ((c, 10, iso(1)), "future"), ((9999, 10, iso(0)), "not found")):
+            self.assertIn(words, self.hrefused(H.add_viral_load, asst, *args))
+        self.vl(c, 0, 0)
+        self.vl(c, 10_000_000, -100)
+        self.assertIn("already a viral load", self.hrefused(H.add_viral_load, asst, c, 10, iso(0)))
+        self.assertIn("clinical staff", self.hrefused(H.add_counselling, self.user("desk"), c, iso(0)))
+        self.assertIn("300 characters", self.hrefused(H.add_counselling, asst, c, iso(0), "x" * 301))
+        self.assertIn("future", self.hrefused(H.add_counselling, asst, c, iso(1)))
+        self.eac(c, 0, "  Spoke about doses  ")
+        self.assertEqual(self.conn.execute("SELECT note FROM hiv_counselling").fetchone()[0], "Spoke about doses")
+        self.assertIn("already a counselling", self.hrefused(H.add_counselling, asst, c, iso(0)))
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM audit_log WHERE action IN ('hiv.viral_load', 'hiv.counselling') AND detail = ''").fetchone()[0], 3)
+
+    def test_close_and_strike(self):
         asst, dent = self.user("asst"), self.user("dent")
-        neg = self.scr("negative", -10)
-        tri = self.scr("positive", -9, triage="negative")
-        pos = self.scr("positive", -5, "via")
-        self.assertIn("clinical staff", self.crefused(CV.treat, self.user("desk"), pos, "cryotherapy", iso(0)))
-        for sid, args, words in ((neg, ("cryotherapy", iso(0)), "positive screen"), (tri, ("cryotherapy", iso(0)), "positive screen"),
-                                 (pos, ("burn", iso(0)), "from the list"), (pos, ("cryotherapy", iso(-6)), "before the screen"),
-                                 (pos, ("cryotherapy", iso(1)), "future"), (9999, ("cryotherapy", iso(0)), "not found")):
-            self.assertIn(words, self.crefused(CV.treat, asst, sid, *args))
-        CV.treat(self.conn, self.clinic, asst, pos, "leep", None, now=day())
+        c = self.case()
+        v = self.vl(c, 50, -10)
+        s = self.eac(c, -5)
+        self.assertIn("clinical staff", self.hrefused(H.close, self.user("desk"), c, "died", iso(0)))
+        self.assertIn("from the list", self.hrefused(H.close, asst, c, "cured", iso(0)))
+        self.assertIn("before the diagnosis", self.hrefused(H.close, asst, c, "died", iso(-401)))
+        for fn, rid in ((H.strike_viral_load, v), (H.strike_counselling, s)):
+            self.assertIn("dentist or a manager", self.hrefused(fn, asst, rid, "duplicate"))
+            self.assertIn("not found", self.hrefused(fn, dent, 9999, "duplicate"))
+            self.assertIn("from the list", self.hrefused(fn, dent, rid, "oops"))
+            fn(self.conn, self.clinic, dent, rid, "duplicate", now=day())
+            self.conn.commit()
+            self.assertIn("not found", self.hrefused(fn, dent, rid, "duplicate"))
+        self.assertEqual(self.conn.execute("SELECT void_reason, voided_at FROM hiv_viral_loads").fetchone()[:], ("duplicate", iso(0)))
+        H.close(self.conn, self.clinic, asst, c, "lost", None, now=day())
         self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT treatment, treated_on FROM cervical_screens WHERE id = ?", (pos,)).fetchone()[:], ("leep", iso(0)))
-        self.assertIn("already recorded", self.crefused(CV.treat, asst, pos, "leep", iso(0)))
-        self.assertIn("dentist or a manager", self.crefused(CV.strike, asst, pos, "duplicate"))
-        self.assertIn("from the list", self.crefused(CV.strike, dent, pos, "oops"))
-        self.assertIn("not found", self.crefused(CV.strike, dent, 9999, "duplicate"))
-        CV.strike(self.conn, self.clinic, dent, pos, "duplicate", now=day())
+        self.assertEqual(self.conn.execute("SELECT outcome, closed_on FROM hiv_cases").fetchone()[:], ("lost", iso(0)))
+        for fn, a in ((H.close, ("died", iso(0))), (H.add_viral_load, (10, iso(0))), (H.add_counselling, (iso(0),)), (H.start_art, (iso(0),))):
+            self.assertIn("closed", self.hrefused(fn, asst, c, *a))
+        self.assertIn("dentist or a manager", self.hrefused(H.strike_case, asst, c, "duplicate"))
+        H.strike_case(self.conn, self.clinic, dent, c, "wrong_person", now=day())
         self.conn.commit()
-        self.assertIn("not found", self.crefused(CV.strike, dent, pos, "duplicate"))
-        self.assertIn("not found", self.crefused(CV.treat, asst, pos, "leep", iso(0)))
-        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action IN ('cervical.treat', 'cervical.strike') ORDER BY id")],
-                         ["leep", "duplicate"])
+        self.assertIn("not found", self.hrefused(H.strike_case, dent, c, "duplicate"))
+        self.assertIn("not found", self.hrefused(H.add_counselling, asst, c, iso(0)))
+        self.case()                                                   # a struck case leaves room for a new one
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'hiv.close'").fetchone()[0], "lost")
 
 
 class Register(Svc):
     def test_board_and_report(self):
-        e = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, phone, dob, gender) VALUES (1,'Esi','Four','+233201112299','1985-01-01','Female')").lastrowid
-        f = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, phone, dob) VALUES (1,'Afua','Five','+233201112298','2010-01-01')").lastrowid
+        c1 = self.case(pid=1, art=-400)
+        self.vl(c1, 20, -30)
+        c2 = self.case(pid=2, art=None, diag=-10)
+        b = H.board(self.conn, self.clinic, now=day())
+        self.assertEqual([(r["id"], r["name"], r["due"]) for r in b["rows"]], [(c2, "Kofi Young", ["start_art"]), (c1, "Ama Mensah", [])])
+        self.assertEqual(b["measures"], {"open": 2, "on_art": 1, "tested": 1, "suppressed": 1})
+        self.vl(c1, 4000, 0)
+        b = H.board(self.conn, self.clinic, now=day())
+        self.assertEqual([r["id"] for r in b["rows"]], [c1, c2])
+        self.assertEqual(b["measures"]["suppressed"], 0)
+        self.conn.execute("UPDATE hiv_viral_loads SET sampled_on = ? WHERE copies = 4000", (iso(-366),))
+        self.conn.execute("UPDATE hiv_viral_loads SET sampled_on = ? WHERE copies = 20", (iso(-367),))
         self.conn.commit()
-        b = CV.board(self.conn, self.clinic, now=day())
-        self.assertEqual([(r["id"], r["due"]) for r in b["rows"]], [(e, "first"), (1, "first")])
-        self.assertEqual((b["aged"], b["covered"]), (2, 0))
-        s = self.scr("positive", -3, "via", pid=e)
-        self.scr("negative", -2, "via")
-        b = CV.board(self.conn, self.clinic, now=day())
-        self.assertEqual([(r["id"], r["due"], r["days"]) for r in b["rows"]], [(e, "treat", 3)])
-        self.assertEqual((b["aged"], b["covered"]), (2, 2))
-        self.conn.execute("UPDATE cervical_screens SET screened_on = '2021-12-08' WHERE patient_id = 1")
+        self.assertEqual(H.board(self.conn, self.clinic, now=day())["measures"]["tested"], 0)
+        H.close(self.conn, self.clinic, self.user("asst"), c2, "died", iso(0), now=day())
         self.conn.commit()
-        b = CV.board(self.conn, self.clinic, now=day())
-        self.assertEqual(b["covered"], 1)
-        self.assertEqual([r["id"] for r in b["rows"]], [e, 1])
-        self.conn.execute("UPDATE patients SET anonymised_on = '2026-12-01' WHERE id = ?", (e,))
-        self.assertEqual([r["id"] for r in CV.board(self.conn, self.clinic, now=day())["rows"]], [1])
-        self.conn.rollback()
-        self.assertEqual(CV.board(self.conn, self.other, now=day()), {"rows": [], "aged": 0, "covered": 0})
-        CV.treat(self.conn, self.clinic, self.user("asst"), s, "thermal_ablation", iso(-3), now=day())
-        self.scr("positive", -1, "hpv_dna", pid=e, triage="negative")
+        self.assertEqual([r["id"] for r in H.board(self.conn, self.clinic, now=day())["rows"]], [c1])
+        self.assertEqual(H.board(self.conn, self.other, now=day()), {"rows": [], "measures": {"open": 0, "on_art": 0, "tested": 0, "suppressed": 0}})
+        r = H.report(self.conn, self.clinic, iso(-400), iso(0))
+        self.assertEqual((r["diagnosed"], r["started"], r["loads"], r["suppressed"], r["closed"], r["outcomes"]["died"]), (2, 1, 2, 1, 1, 1))
+        self.assertEqual(H.report(self.conn, self.clinic, iso(-9), iso(0))["diagnosed"], 0)
+        self.assertEqual(H.report(self.conn, self.clinic, iso(-10), iso(-10))["diagnosed"], 1)
+        H.strike_case(self.conn, self.clinic, self.user("dent"), c1, "duplicate", now=day())
         self.conn.commit()
-        r = CV.report(self.conn, self.clinic, iso(-10), iso(0))
-        self.assertEqual((r["screens"], r["methods"]["via"], r["methods"]["hpv_dna"], r["results"]["positive"], r["needing"], r["treated"], r["same_day"],
-                          r["treatments"]["thermal_ablation"]), (2, 1, 1, 2, 1, 1, 1, 1))
-        self.assertEqual(CV.report(self.conn, self.clinic, "2021-12-08", "2021-12-08")["screens"], 1)
+        r = H.report(self.conn, self.clinic, iso(-400), iso(0))
+        self.assertEqual((r["diagnosed"], r["started"], r["loads"]), (1, 0, 0))
         for s_, e_, words in (("x", iso(0), "2026-12-31"), (iso(0), iso(-1), "before the start"), (iso(-732), iso(0), "two years")):
-            with self.assertRaises(CV.CervicalError) as cm:
-                CV.report(self.conn, self.clinic, s_, e_)
+            with self.assertRaises(H.HivError) as cm:
+                H.report(self.conn, self.clinic, s_, e_)
             self.assertIn(words, str(cm.exception))
-        self.assertTrue(f)
 
 
 class Database(Svc):
-    def test_checks_and_merge(self):
-        self.scr("negative", 0, "via")
-        for sql in ("UPDATE cervical_screens SET triage = 'negative'", "UPDATE cervical_screens SET treatment = 'leep'",
-                    "UPDATE cervical_screens SET treatment = 'leep', treated_on = '2026-12-08'", "UPDATE cervical_screens SET method = 'pap'",
-                    "INSERT INTO cervical_screens(clinic_id, patient_id, screened_on, method, result, recorded_by) VALUES (1, 1, '2026-12-08', 'via', 'negative', 1)"):
+    def test_checks_privacy_merge(self):
+        c = self.case(regimen="TLD")
+        self.vl(c, 10, -5)
+        self.eac(c, -5, "Private words")
+        for sql in ("UPDATE hiv_cases SET outcome = 'cured'", "UPDATE hiv_cases SET outcome = 'died'", "UPDATE hiv_cases SET art_started_on = '2020-01-01'",
+                    "UPDATE hiv_viral_loads SET copies = -1", "UPDATE hiv_counselling SET void_reason = 'duplicate'",
+                    "INSERT INTO hiv_cases(clinic_id, patient_id, diagnosed_on, recorded_by) VALUES (1, 1, '2026-12-08', 1)"):
             with self.assertRaises(Exception, msg=sql):
                 self.conn.execute(sql)
             self.conn.rollback()
-        e = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, phone, dob, gender) VALUES (1,'Esi','Four','+233201112299','1985-01-01','Female')").lastrowid
-        self.conn.commit()
-        self.scr("negative", 0, "via", pid=e)
+        self.assertIn("hiv_cases", privacy.DIRECT)
+        self.assertEqual((privacy.CHILD["hiv_viral_loads"], privacy.CHILD["hiv_counselling"]), (("case_id", "hiv_cases"), ("case_id", "hiv_cases")))
+        c2 = self.case(pid=2)
         with self.assertRaises(merge.MergeError) as cm:
-            merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, e, confirm=True)
-        self.assertIn("cervical screen", str(cm.exception))
+            merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
+        self.assertIn("HIV case", str(cm.exception))
         self.conn.rollback()
-        self.conn.execute("UPDATE cervical_screens SET screened_on = ? WHERE patient_id = ?", (iso(-1), e))
+        H.close(self.conn, self.clinic, self.user("asst"), c2, "transferred_out", iso(0), now=day())
         self.conn.commit()
-        merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, e, confirm=True)
+        merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
         self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM cervical_screens WHERE patient_id = 1").fetchone()[0], 2)
+
+    def test_anonymise_clears(self):
+        c = self.case(regimen="TLD")
+        self.eac(c, -5, "Private words")
+        c2 = self.case(pid=2, regimen="Kept")
+        self.eac(c2, -5, "Kept too")
+        privacy.anonymise(self.conn, self.clinic, self.user("mgr")["id"], 1, "Asked to be forgotten", privacy.ANONYMISE_WORD)
+        self.conn.commit()
+        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT patient_id, regimen FROM hiv_cases ORDER BY patient_id")], [(1, ""), (2, "Kept")])
+        self.assertEqual([r[0] for r in self.conn.execute("SELECT note FROM hiv_counselling ORDER BY id")], ["", "Kept too"])
 
 
 class Pages(Svc):
     def test_pages(self):
         asst = self.login("asst")
-        self.assertIn("/cervical/patient/1", self.page(asst, "/patients/1"))
-        self.assertNotIn("/cervical/patient/2", self.page(asst, "/patients/2"))
-        self.assertIn("/cervical", self.page(asst, "/registers"))
-        page = self.page(asst, "/cervical/patient/1")
-        self.assertIn("First screen", page)
-        bad = self.post(asst, "/cervical/patient/1", {"method": "via", "result": "positive", "screened_on": iso(0), "triage": "negative"}, follow_redirects=True)
-        self.assertIn("triage", bad.get_data(as_text=True))
-        self.post(asst, "/cervical/patient/1", {"method": "via", "result": "positive", "screened_on": iso(0), "triage": ""})
-        s = self.conn.execute("SELECT id FROM cervical_screens").fetchone()[0]
-        page = self.page(asst, "/cervical/patient/1")
-        for word in ("Treatment after a positive screen", "Record the treatment"):
+        self.assertIn("/hiv/patient/2", self.page(asst, "/patients/2"))
+        self.assertIn("/hiv", self.page(asst, "/registers"))
+        self.assertIn("Add to the register", self.page(asst, "/hiv/patient/2"))
+        bad = self.post(asst, "/hiv/patient/2", {"diagnosed_on": "2099-01-01"}, follow_redirects=True)
+        self.assertIn("future", bad.get_data(as_text=True))
+        self.post(asst, "/hiv/patient/2", {"diagnosed_on": iso(0), "art_started_on": "", "regimen": ""})
+        c = self.conn.execute("SELECT id FROM hiv_cases").fetchone()[0]
+        page = self.page(asst, "/hiv/patient/2")
+        for word in ("Record the start of ART", "Start ART"):
             self.assertIn(word, page)
-        self.assertIn("Ama Mensah", self.page(asst, "/cervical"))
-        self.post(asst, f"/cervical/screen/{s}/treat", {"treatment": "thermal_ablation", "treated_on": iso(0)})
-        self.assertEqual(self.conn.execute("SELECT treatment FROM cervical_screens").fetchone()[0], "thermal_ablation")
-        self.assertIn("Retest 12 months after treatment", self.page(asst, "/cervical/patient/1"))
-        self.assertIn("Treated on the day of the screen", self.page(asst, f"/cervical?start={iso(-10)}&end={iso(0)}"))
-        self.assertIn("Pick at most two years", self.page(asst, f"/cervical?start={iso(-800)}&end={iso(0)}"))
-        self.post(self.login("dent"), f"/cervical/screen/{s}/strike", {"reason": "duplicate"})
-        self.assertEqual(self.conn.execute("SELECT void_reason FROM cervical_screens").fetchone()[0], "duplicate")
-        for url in ("/cervical/patient/3", "/cervical/screen/9999/treat", "/cervical/screen/9999/strike"):
+        self.post(asst, f"/hiv/case/{c}/art", {"started_on": iso(0), "regimen": "<b>TLD</b>"})
+        self.assertIn("&lt;b&gt;TLD&lt;/b&gt;", self.page(asst, "/hiv/patient/2"))
+        bad = self.post(asst, f"/hiv/case/{c}/viral-load", {"sampled_on": iso(0), "copies": ""}, follow_redirects=True)
+        self.assertIn("whole number", bad.get_data(as_text=True))
+        self.post(asst, f"/hiv/case/{c}/viral-load", {"sampled_on": iso(0), "copies": "12,000"})
+        self.assertEqual(self.conn.execute("SELECT copies FROM hiv_viral_loads").fetchone()[0], 12000)
+        self.post(asst, f"/hiv/case/{c}/counselling", {"held_on": iso(0), "note": "<i>x</i>"})
+        self.post(asst, f"/hiv/case/{c}/regimen", {"regimen": "TLD"})
+        page = self.page(asst, "/hiv/patient/2")
+        for word in ("Not suppressed (over 1,000 copies/ml)", "&lt;i&gt;x&lt;/i&gt;", "Next viral load from"):
+            self.assertIn(word, page)
+        board = self.page(asst, "/hiv")
+        for word in ("Kofi Young", "Over a period", "On ART"):
+            self.assertIn(word, board)
+        self.assertIn("Pick at most two years", self.page(asst, f"/hiv?start={iso(-800)}&end={iso(0)}"))
+        dent = self.login("dent")
+        v = self.conn.execute("SELECT id FROM hiv_viral_loads").fetchone()[0]
+        s = self.conn.execute("SELECT id FROM hiv_counselling").fetchone()[0]
+        self.post(dent, f"/hiv/viral-load/{v}/strike", {"reason": "duplicate"})
+        self.post(dent, f"/hiv/counselling/{s}/strike", {"reason": "duplicate"})
+        self.post(asst, f"/hiv/case/{c}/close", {"outcome": "transferred_out", "closed_on": iso(0)})
+        self.assertEqual(self.conn.execute("SELECT outcome FROM hiv_cases").fetchone()[0], "transferred_out")
+        self.post(dent, f"/hiv/case/{c}/strike", {"reason": "duplicate"})
+        self.assertEqual(self.conn.execute("SELECT void_reason FROM hiv_cases").fetchone()[0], "duplicate")
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM hiv_viral_loads WHERE void_reason = ''").fetchone()[0], 0)
+        for url in ("/hiv/patient/3", "/hiv/case/9999/art", "/hiv/case/9999/regimen", "/hiv/case/9999/viral-load", "/hiv/case/9999/counselling",
+                    "/hiv/case/9999/close", "/hiv/case/9999/strike", "/hiv/viral-load/9999/strike", "/hiv/counselling/9999/strike"):
             self.assertEqual(self.post(asst, url, {"reason": "duplicate"}).status_code, 404, url)
-        self.assertEqual(asst.get("/cervical/patient/3").status_code, 404)
-        self.assertNotEqual(self.login("desk").get("/cervical").status_code, 200)
+        self.assertEqual(asst.get("/hiv/patient/3").status_code, 404)
+        self.assertNotEqual(self.login("desk").get("/hiv").status_code, 200)
+        self.assertNotEqual(self.login("desk").get("/hiv/patient/2").status_code, 200)
 
 
 class Gaps(Svc):
-    def test_untreated_positive_before_is_not_a_negative(self):
-        self.conn.execute("UPDATE patients SET dob = '1975-01-01' WHERE id = 1")
+    def test_struck_counselling_does_not_count(self):
+        c = self.case(art=-400)
+        self.vl(c, 5000, -10)
+        s = self.eac(c, -5)
+        self.assertEqual(self.show()["due"], [])
+        H.strike_counselling(self.conn, self.clinic, self.user("dent"), s, "wrong_value", now=day())
         self.conn.commit()
-        self.scr("positive", -400, "via")
-        self.scr("negative", -10, "via")
-        self.assertEqual(self.nxt()[0], "routine")
+        self.assertEqual(self.show()["due"], ["counselling"])
 
-    def test_struck_hiv_case_does_not_count(self):
-        self.conn.execute("UPDATE patients SET dob = '2001-06-01' WHERE id = 1")
-        self.conn.commit()
-        c = H.open_case(self.conn, self.clinic, self.user("asst"), 1, iso(-30), None, "", now=day())
-        self.conn.commit()
-        self.assertEqual(self.nxt(), ("first", "2026-06-01"))
-        H.strike_case(self.conn, self.clinic, self.user("dent"), c, "wrong_person", now=day())
-        self.conn.commit()
-        self.assertEqual(self.nxt(), ("first", "2031-06-01"))
+    def test_same_day_counselling_counts(self):
+        c = self.case(art=-400)
+        self.vl(c, 5000, -10)
+        self.eac(c, -10)
+        self.assertEqual(self.show()["due"], [])
+
+    def test_suppressed_before_is_no_failure(self):
+        c = self.case(art=-400)
+        self.vl(c, 500, -200)
+        self.eac(c, -150)
+        self.vl(c, 5000, -50)
+        self.assertEqual(self.show()["due"], ["counselling"])
+
+    def test_repeat_due_on_the_day(self):
+        c = self.case(art=-400)
+        self.vl(c, 5000, -91)
+        self.eac(c, -90)
+        self.assertEqual(self.show()["due"], ["repeat_vl"])
+        c2 = self.case(pid=2, art=-400, diag=-410)
+        self.vl(c2, 5000, -90)
+        self.eac(c2, -90)
+        self.assertEqual(self.show(2)["due"], [])
+
+    def test_first_test_on_the_early_line(self):
+        c = self.case(art=-400)
+        self.vl(c, 0, -400 + 305)                                     # exactly 60 days before the 12-month mark: counts as the year test
+        self.assertEqual(self.show()["next_vl"].isoformat(), iso(-400 + 305 + 365))

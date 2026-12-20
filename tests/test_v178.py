@@ -1,226 +1,283 @@
-"""v0.178: theatre sessions and how much of them was used. A manager plans sessions (a theatre, a day, a start, an end and the surgeon whose
-list it is), one day or weekly for up to 12 weeks, and can cancel one with a reason from a list. Two planned sessions in one theatre cannot
-overlap. Each session shows capped utilisation (touch time inside the session, as a share of its planned time), the uncapped figure, late
-starts, early finishes and overruns (Anaesthesiology and Perioperative Science, 2024). All data here is made up."""
-from tests.test_v177 import Svc as Base
-from tests.test_v87 import DAY, mins
-from dental_os.services import theatre as T, theatresessions as TS
+"""v0.178: surgeon preference cards. A dentist or manager keeps a card of the consumables usually opened for an operation, for one surgeon or
+for any surgeon, each marked "open for every case" or "hold, open if needed" (American College of Surgeons, "7 steps to optimize a
+preference card"). In theatre, the card fills the quantities and the items are recorded in one go, through the 0.176 item uses. The card page
+shows how often each item was used in the last cases of that operation, so a rarely used item can be moved to hold. All data here is made up."""
+import datetime
+
+from tests.test_v176 import Svc as Base, mins
+from dental_os.services import prefcards as PC, stock as ST, theatre as T, theatreitems as TI
 
 
 class Svc(Base):
-    def srefused(self, fn, *a, **kw):
+    def setUp(self):
+        super().setUp()
+        self.suture = ST.save_item(self.conn, self.clinic, 1, None, "Suture 2-0", unit="each")
+        self.drape = ST.save_item(self.conn, self.clinic, 1, None, "Drape pack", unit="pack")
+        ST.move(self.conn, self.clinic, 1, self.suture, "receive", 40, unit_cost_p=10, batch_no="S1")
+        ST.move(self.conn, self.clinic, 1, self.drape, "receive", 20, unit_cost_p=20, batch_no="D1")
+        TI.set_price(self.conn, self.clinic, self.user("mgr"), self.suture, "consumable", "3")
+        TI.set_price(self.conn, self.clinic, self.user("mgr"), self.drape, "consumable", "0")
         self.conn.commit()
-        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM theatre_sessions ORDER BY id")]
+
+    def prefused(self, fn, *a, **kw):
+        self.conn.commit()
+        tabs = ("theatre_pref_cards", "theatre_pref_items", "theatre_item_uses", "theatre_use_batches", "stock_moves", "procedures")
+        snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
         with self.assertRaises(T.TheatreError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
-        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM theatre_sessions ORDER BY id")], snap)
+        self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
         return str(cm.exception)
 
-    def session(self, starts="10:00", ends="12:00", day=DAY, theatre=None, weeks=1, surgeon=None):
-        ids = TS.add(self.conn, self.clinic, self.user("mgr"), theatre or self.t1, day, starts, ends, surgeon, weeks)
-        self.conn.commit()
-        return ids[0] if weeks == 1 else ids
-
-    def done_case(self, pid, start, base, theatre=None):
-        cid = self.book(pid=pid, theatre=theatre, start=start)
-        self.here(pid, at=base - 5)
-        self.run_to(cid, "patient_out", base=base)
+    def card(self, name="Appendicectomy", surgeon=None, who="dent"):
+        cid = PC.save_card(self.conn, self.clinic, self.user(who), name, surgeon)
         self.conn.commit()
         return cid
 
-
-class Planning(Svc):
-    def test_a_session_is_planned(self):
-        m = self.user("mgr")
-        self.assertIn("Only a manager", self.srefused(TS.add, self.user("dent"), self.t1, DAY, "08:30", "13:00"))
-        self.assertIn("theatre in use", self.srefused(TS.add, m, 9999, DAY, "08:30", "13:00"))
-        self.assertIn("theatre in use", self.srefused(TS.add, m, True, DAY, "08:30", "13:00"))
-        theirs = T.add_theatre(self.conn, self.other, self.user("mgr2"), "Their theatre")
-        old = T.add_theatre(self.conn, self.clinic, m, "Old theatre")
-        self.conn.execute("UPDATE theatres SET active = 0 WHERE id = ?", (old,))
+    def put(self, card, item, qty, how="open"):
+        PC.set_item(self.conn, self.clinic, self.user("dent"), card, item, qty, how)
         self.conn.commit()
-        self.assertIn("theatre in use", self.srefused(TS.add, m, theirs, DAY, "08:30", "13:00"))
-        self.assertIn("theatre in use", self.srefused(TS.add, m, old, DAY, "08:30", "13:00"))
-        for bad in ("2026-12-32", "08/12/2026", None):
-            self.assertIn("day as", self.srefused(TS.add, m, self.t1, bad, "08:30", "13:00"))
-        for bad in ("8:30", "25:00", "0830", None, " 08:30x"):
-            self.assertIn("08:30", self.srefused(TS.add, m, self.t1, DAY, bad, "13:00"))
-        self.assertIn("end after", self.srefused(TS.add, m, self.t1, DAY, "13:00", "13:00"))
-        self.assertIn("end after", self.srefused(TS.add, m, self.t1, DAY, "13:00", "08:30"))
-        self.assertIn("surgeon", self.srefused(TS.add, m, self.t1, DAY, "08:30", "13:00", self.foreign_doc))
-        self.assertIn("surgeon", self.srefused(TS.add, m, self.t1, DAY, "08:30", "13:00", "1"))
-        for bad in (0, 13, "2", True):
-            self.assertIn("1 to 12 weeks", self.srefused(TS.add, m, self.t1, DAY, "08:30", "13:00", None, bad))
-        sid = self.session(" 08:30 ".strip(), "13:00", surgeon=self.surgeon)
-        row = TS.get(self.conn, 1, sid)
-        self.assertEqual((row["theatre_id"], row["day"], row["starts"], row["ends"], row["surgeon_provider_id"], row["status"]),
-                         (self.t1, DAY, "08:30", "13:00", self.surgeon, "planned"))
-        self.assertIsNone(TS.get(self.conn, 2, sid))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'theatre.session_add'").fetchone()[0], "1 sessions")
 
-    def test_no_overlap_in_one_theatre(self):
-        m = self.user("mgr")
-        self.session("08:30", "13:00")
-        self.assertIn("already has a session at that time", self.srefused(TS.add, m, self.t1, DAY, "12:00", "17:00"))
-        self.assertIn("already has a session at that time", self.srefused(TS.add, m, self.t1, DAY, "08:00", "09:00"))
-        self.assertIn("already has a session at that time", self.srefused(TS.add, m, self.t1, DAY, "09:00", "10:00"))
-        self.session("13:00", "17:00")
-        self.session("13:00", "17:00", theatre=self.t2)
-        self.session("08:30", "13:00", theatre=self.t2)
-        self.session("08:30", "13:00", day="2026-12-09")
 
-    def test_weekly(self):
-        m = self.user("mgr")
-        self.session("08:30", "13:00", day="2026-12-22")
-        self.assertIn("one of those days", self.srefused(TS.add, m, self.t1, DAY, "09:00", "10:00", None, 4))
-        ids = self.session("08:30", "13:00", weeks=2)
-        days = [TS.get(self.conn, 1, i)["day"] for i in ids]
-        self.assertEqual(days, ["2026-12-08", "2026-12-15"])
-
-    def test_cancel(self):
-        m = self.user("mgr")
-        sid = self.session()
-        self.assertIn("Only a manager", self.srefused(TS.cancel, self.user("dent"), sid, "no_surgeon"))
-        self.assertIn("from the list", self.srefused(TS.cancel, m, sid, "bored"))
-        self.assertIn("not found", self.srefused(TS.cancel, m, sid + 50, "no_surgeon"))
-        TS.cancel(self.conn, self.clinic, m, sid, "no_surgeon")
+class Cards(Svc):
+    def test_a_card_for_an_operation(self):
+        d = self.user("dent")
+        self.assertIn("dentist or a manager", self.prefused(PC.save_card, self.user("asst"), "Appendicectomy"))
+        self.assertIn("operation", self.prefused(PC.save_card, d, "  "))
+        self.assertIn("operation", self.prefused(PC.save_card, d, "A"))
+        self.assertIn("120", self.prefused(PC.save_card, d, "x" * 121))
+        self.assertIn("surgeon", self.prefused(PC.save_card, d, "Appendicectomy", 999))
+        self.assertIn("surgeon", self.prefused(PC.save_card, d, "Appendicectomy", True))
+        self.assertIn("surgeon", self.prefused(PC.save_card, d, "Appendicectomy", "1"))
+        anyone = self.card("  Appendicectomy  ")
+        mine = self.card("APPENDICECTOMY", self.surgeon, who="mgr")
+        row = self.conn.execute("SELECT clinic_id, procedure_name, procedure_key, surgeon_provider_id, active FROM theatre_pref_cards WHERE id = ?",
+                                (anyone,)).fetchone()
+        self.assertEqual(tuple(row), (1, "Appendicectomy", "appendicectomy", None, 1))
+        self.assertEqual(self.conn.execute("SELECT surgeon_provider_id FROM theatre_pref_cards WHERE id = ?", (mine,)).fetchone()[0], self.surgeon)
+        self.assertIn("already a card", self.prefused(PC.save_card, d, "appendicectomy"))
+        self.assertIn("already a card", self.prefused(PC.save_card, d, "Appendicectomy ", self.surgeon))
+        self.assertEqual(self.card("Appendicectomy", self.second), mine + 1)
+        self.assertIsNone(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'theatre.pref_card' ORDER BY id").fetchall()[0][0])
+        self.assertEqual([c["id"] for c in PC.cards(self.conn, 1)], [anyone, mine, mine + 1])
+        off = PC.save_card(self.conn, self.clinic, d, "Tonsillectomy", active=False)
         self.conn.commit()
-        row = TS.get(self.conn, 1, sid)
-        self.assertEqual((row["status"], row["cancel_reason"]), ("cancelled", "no_surgeon"))
-        self.assertIsNotNone(row["cancelled_at"])
-        self.assertIn("already cancelled", self.srefused(TS.cancel, m, sid, "other"))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'theatre.session_cancel'").fetchone()[0], "no_surgeon")
-        self.session()                       # a cancelled session leaves the time free
-        self.assertEqual(TS.for_day(self.conn, 1, DAY)[0]["status"], "planned")
-        self.assertEqual(len(TS.for_day(self.conn, 1, DAY)), 1)
+        self.assertEqual(PC.get(self.conn, 1, off)["active"], 0)
+        self.assertEqual((PC.key("  Hip   Replacement "), PC.key(None)), ("hip replacement", ""))
 
-
-class Use(Svc):
-    def test_capped_and_uncapped(self):
-        sid = self.session("10:00", "12:00")
-        empty = TS.use(self.conn, 1, TS.get(self.conn, 1, sid))
-        self.assertEqual((empty["cases"], empty["capped_minutes"], empty["capped_pct"], empty["late_start"], empty["late_start_minutes"]),
-                         (0, 0, 0.0, False, None))
-        self.done_case(1, 60, 10)            # in at 10:10, out at 11:10
-        u = TS.use(self.conn, 1, TS.get(self.conn, 1, sid))
-        self.assertEqual((u["planned_minutes"], u["cases"], u["capped_minutes"], u["uncapped_minutes"], u["capped_pct"]), (120, 1, 60, 60, 50.0))
-        self.assertEqual((u["late_start_minutes"], u["late_start"], u["early_finish_minutes"], u["early_finish"], u["overrun"]), (10, False, 50, True, False))
-        self.done_case(2, 130, 100)          # in at 11:40, out at 12:40
-        u = TS.use(self.conn, 1, TS.get(self.conn, 1, sid))
-        self.assertEqual((u["cases"], u["capped_minutes"], u["uncapped_minutes"], u["capped_pct"], u["uncapped_pct"]), (2, 80, 120, 66.7, 100.0))
-        self.assertEqual((u["early_finish_minutes"], u["early_finish"], u["overrun_minutes"], u["overrun"]), (0, False, 40, True))
-        self.assertEqual(u["late_start_minutes"], 10)
-
-    def test_the_15_minute_limits(self):
-        sid = self.session("10:00", "11:20")
-        self.done_case(1, 60, 15)            # in at 10:15, out at 11:15
-        u = TS.use(self.conn, 1, TS.get(self.conn, 1, sid))
-        self.assertEqual((u["late_start_minutes"], u["late_start"], u["early_finish_minutes"], u["early_finish"]), (15, False, 5, False))
-
-    def test_only_done_cases_in_that_theatre(self):
-        sid = self.session("10:00", "12:00")
-        self.done_case(1, 60, 10, theatre=self.t2)
-        live = self.book(pid=2, start=30)
-        self.here(2, at=20)
-        self.step("bring_in", live, 25)
+    def test_a_card_can_be_changed_and_stopped(self):
+        d = self.user("dent")
+        c = self.card("Hernia repair")
+        other = self.card("Appendicectomy")
+        PC.save_card(self.conn, self.clinic, d, "Inguinal hernia repair", self.surgeon, card_id=c, active=False)
         self.conn.commit()
-        self.assertEqual(TS.use(self.conn, 1, TS.get(self.conn, 1, sid))["cases"], 0)
-        before = self.session("07:00", "09:00")
-        self.assertEqual(TS.use(self.conn, 1, TS.get(self.conn, 1, before))["cases"], 0)
-        for starts, ends in (("09:00", "10:10"), ("11:10", "12:00")):          # touching the case's ends, not overlapping
-            touch = self.session(starts, ends, theatre=self.t2)
-            self.assertEqual(TS.use(self.conn, 1, TS.get(self.conn, 1, touch))["cases"], 0)
-
-    def test_a_late_start(self):
-        sid = self.session("09:00", "12:00")
-        self.done_case(1, 60, 10)            # in at 10:10: 70 minutes late
-        u = TS.use(self.conn, 1, TS.get(self.conn, 1, sid))
-        self.assertEqual((u["late_start_minutes"], u["late_start"]), (70, True))
-        early = self.session("10:00", "10:30", theatre=self.t2)
-        self.done_case(2, 60, 3, theatre=self.t2)     # in at 10:03, out at 11:03
-        u = TS.use(self.conn, 1, TS.get(self.conn, 1, early))
-        self.assertEqual((u["late_start_minutes"], u["late_start"], u["capped_minutes"], u["uncapped_minutes"]), (3, False, 27, 60))
+        row = PC.get(self.conn, 1, c)
+        self.assertEqual((row["procedure_name"], row["procedure_key"], row["surgeon_provider_id"], row["active"]),
+                         ("Inguinal hernia repair", "inguinal hernia repair", self.surgeon, 0))
+        self.assertIn("already a card", self.prefused(PC.save_card, d, "appendicectomy", card_id=c))
+        self.assertIn("not found", self.prefused(PC.save_card, d, "Other", card_id=other + 50))
+        self.assertIn("not found", self.prefused(PC.save_card, d, "Other", card_id="1"))
+        self.assertIn("dentist or a manager", self.prefused(PC.save_card, self.user("asst"), "Other", card_id=c))
+        self.assertIsNone(PC.get(self.conn, 2, c))
+        self.assertIn("surgeon", self.prefused(PC.save_card, d, "Other", self.foreign_doc))
 
 
-class Week(Svc):
-    def test_the_week(self):
-        monday = self.session("08:00", "09:00", day="2026-12-07")
-        sunday = self.session("08:00", "09:00", day="2026-12-13")
-        self.session("08:00", "09:00", day="2026-12-14")
-        gone = self.session("10:00", "11:00")
-        TS.cancel(self.conn, self.clinic, self.user("mgr"), gone, "closed")
+class Items(Svc):
+    def test_items_on_a_card(self):
+        c = self.card()
+        d = self.user("dent")
+        self.put(c, self.suture, 2)
+        self.put(c, self.drape, 1, "hold")
+        self.put(c, self.gauze, 5)
+        rows = PC.items(self.conn, 1, c)
+        self.assertEqual([(r["name"], r["qty"], r["open_how"], r["unit_price_p"]) for r in rows],
+                         [("Drape pack", 1, "hold", 0), ("Gauze swab pack", 5, "open", self.p("2")), ("Suture 2-0", 2, "open", self.p("3"))])
+        self.put(c, self.suture, 4, "hold")
+        self.assertEqual([(r["qty"], r["open_how"]) for r in PC.items(self.conn, 1, c) if r["item_id"] == self.suture], [(4, "hold")])
+        self.put(c, self.gauze, 0)
+        self.assertEqual([r["item_id"] for r in PC.items(self.conn, 1, c)], [self.drape, self.suture])
+        self.assertIn("dentist or a manager", self.prefused(PC.set_item, self.user("asst"), c, self.gauze, 1, "open"))
+        self.assertIn("implant", self.prefused(PC.set_item, d, c, self.hip, 1, "open"))
+        self.assertIn("price list", self.prefused(PC.set_item, d, c, self.hip + 999, 1, "open"))
+        self.assertIn("opened for every case or held", self.prefused(PC.set_item, d, c, self.gauze, 1, "maybe"))
+        for bad in (-1, 1000, "2", True, 2.0, None):
+            self.assertIn("0 to 999", self.prefused(PC.set_item, d, c, self.gauze, bad, "open"))
+        self.assertIn("not found", self.prefused(PC.set_item, d, c + 50, self.gauze, 1, "open"))
+        self.assertIn("not on the card", self.prefused(PC.set_item, d, c, self.gauze, 0, "open"))
+        TI.set_price(self.conn, self.clinic, self.user("mgr"), self.gauze, "consumable", "2", active=False)
         self.conn.commit()
-        w = TS.week(self.conn, self.clinic, DAY)
-        self.assertEqual((w["monday"], w["sunday"], w["previous"], w["next"]), ("2026-12-07", "2026-12-13", "2026-11-30", "2026-12-14"))
-        self.assertEqual([r["id"] for r in w["sessions"]], [monday, gone, sunday])
-        self.assertIsNone([r for r in w["sessions"] if r["id"] == gone][0]["use"])
-        self.assertEqual([r for r in w["sessions"] if r["id"] == monday][0]["use"]["planned_minutes"], 60)
-        self.assertIn("date as", self.srefused(TS.week, "2026-13-01"))
+        self.assertIn("price list", self.prefused(PC.set_item, d, c, self.gauze, 1, "open"))
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'theatre.pref_item'").fetchone()[0], 5)
 
 
-class Report(Svc):
-    def test_report(self):
-        a = self.session("10:00", "12:00")
-        self.session("13:00", "15:00")
-        c = self.session("08:00", "09:00", theatre=self.t2)
-        TS.cancel(self.conn, self.clinic, self.user("mgr"), c, "no_cases")
-        self.session("08:00", "09:00", day="2026-12-09")
+class InTheatre(Svc):
+    def test_the_surgeons_own_card_comes_first(self):
+        cid = self.in_theatre()
+        case = self.case(cid)
+        self.assertIsNone(PC.card_for_case(self.conn, 1, case))
+        anyone = self.card(" appendicectomy ")
+        self.assertEqual(PC.card_for_case(self.conn, 1, case)["id"], anyone)
+        other = self.card("Appendicectomy", self.second)
+        self.assertEqual(PC.card_for_case(self.conn, 1, case)["id"], anyone)
+        mine = self.card("Appendicectomy", self.surgeon)
+        self.assertEqual(PC.card_for_case(self.conn, 1, case)["id"], mine)
+        PC.save_card(self.conn, self.clinic, self.user("dent"), "Appendicectomy", self.surgeon, card_id=mine, active=False)
         self.conn.commit()
-        self.done_case(1, 60, 10)
-        r = TS.report(self.conn, self.clinic, DAY, DAY)
-        self.assertEqual((r["sessions"], r["cancelled"], r["planned_minutes"], r["capped_minutes"], r["capped_pct"], r["empty"]), (2, 1, 240, 60, 25.0, 1))
-        self.assertEqual((r["late_starts"], r["early_finishes"], r["overruns"], r["cancel_reasons"]["no_cases"]), (0, 1, 0, 1))
-        self.assertEqual(TS.report(self.conn, self.clinic, DAY, "2026-12-09")["sessions"], 3)
-        self.assertEqual(TS.report(self.conn, self.other, DAY, DAY)["sessions"], 0)
-        self.assertIn("comes after", self.srefused(TS.report, "2026-12-09", DAY))
-        self.assertIn("one year", self.srefused(TS.report, "2025-01-01", DAY))
-        self.assertNotEqual(a, c)
+        self.assertEqual(PC.card_for_case(self.conn, 1, case)["id"], anyone)
+        PC.save_card(self.conn, self.clinic, self.user("dent"), "Appendicectomy", card_id=anyone, active=False)
+        self.conn.commit()
+        self.assertIsNone(PC.card_for_case(self.conn, 1, case))
+        self.assertNotEqual(other, anyone)
+
+    def test_recording_from_the_card(self):
+        c = self.card()
+        self.put(c, self.suture, 2)
+        self.put(c, self.gauze, 5)
+        self.put(c, self.drape, 1, "hold")
+        cid = self.in_theatre()
+        a = self.user("asst")
+        before = self.balance()
+        ids = PC.use_card(self.conn, self.clinic, a, cid, c, {self.suture: 3, self.gauze: 5, self.drape: 0}, now=mins(70))
+        self.conn.commit()
+        rows = TI.for_case(self.conn, 1, cid)
+        self.assertEqual([r["id"] for r in rows], ids)
+        self.assertEqual(sorted((r["item_id"], r["qty"], r["amount_p"]) for r in rows),
+                         sorted([(self.suture, 3, self.p("9")), (self.gauze, 5, self.p("10"))]))
+        self.assertEqual(self.balance() - before, self.p("19"))
+        self.assertEqual(ST.level(self.conn, 1, self.suture), 37)
+        self.assertEqual(ST.level(self.conn, 1, self.drape), 20)
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'theatre.pref_card_use'").fetchone()[0], "2 items")
+
+    def test_one_refusal_records_nothing(self):
+        c = self.card()
+        self.put(c, self.suture, 2)
+        self.put(c, self.gauze, 5)
+        cid = self.in_theatre()
+        a = self.user("asst")
+        self.assertIn("Only clinical staff", self.prefused(PC.use_card, self.user("desk"), cid, c, {self.suture: 1}))
+        self.assertIn("Give at least one", self.prefused(PC.use_card, a, cid, c, {self.suture: 0, self.gauze: 0}))
+        self.assertIn("Give at least one", self.prefused(PC.use_card, a, cid, c, {}))
+        self.assertIn("Give at least one", self.prefused(PC.use_card, a, cid, c, None))
+        self.assertIn("not on the card", self.prefused(PC.use_card, a, cid, c, {self.drape: 1}))
+        self.assertEqual(self.prefused(PC.use_card, a, cid, c, {self.suture: 1, self.gauze: 1000}),
+                         "Give each quantity as a whole number from 1 to 999, or 0 when it was not opened.")
+        theirs = self.card("Appendicectomy", self.second)
+        self.put(theirs, self.suture, 1)
+        self.assertIn("not for this operation", self.prefused(PC.use_card, a, cid, theirs, {self.suture: 1}))
+        self.assertIn("1 to 999", self.prefused(PC.use_card, a, cid, c, {self.suture: "2"}))
+        self.assertIn("not found", self.prefused(PC.use_card, a, cid, c + 50, {self.suture: 1}))
+        self.assertIn("stock", self.prefused(PC.use_card, a, cid, c, {self.suture: 2, self.gauze: 999}))
+        other = self.card("Hernia repair")
+        self.put(other, self.suture, 1)
+        self.assertIn("not for this operation", self.prefused(PC.use_card, a, cid, other, {self.suture: 1}))
+        PC.save_card(self.conn, self.clinic, self.user("dent"), "Appendicectomy", card_id=c, active=False)
+        self.conn.commit()
+        self.assertIn("no longer in use", self.prefused(PC.use_card, a, cid, c, {self.suture: 1}))
+        self.assertEqual(self.count("theatre_item_uses"), 0)
+
+    def test_not_before_or_after_theatre(self):
+        c = self.card()
+        self.put(c, self.suture, 2)
+        booked = self.book(start=300)
+        self.conn.commit()
+        self.assertIn("in theatre", self.prefused(PC.use_card, self.user("asst"), booked, c, {self.suture: 1}))
+
+
+class Usage(Svc):
+    def test_how_often_each_item_was_used(self):
+        c = self.card()
+        self.put(c, self.suture, 2)
+        self.put(c, self.gauze, 5)
+        a = self.user("asst")
+        cid = self.in_theatre()
+        PC.use_card(self.conn, self.clinic, a, cid, c, {self.suture: 2, self.gauze: 5}, now=mins(70))
+        TI.use(self.conn, self.clinic, a, cid, self.suture, 1, now=mins(75))
+        self.conn.commit()
+        self.run_to(cid, "patient_out", skip=1)
+        self.conn.commit()
+        self.assertEqual(PC.usage(self.conn, 1, c), {"cases": 1, "used": {self.suture: 1, self.gauze: 1}})
+        second = self.book(start=300)
+        self.step("bring_in", second, 290)
+        TI.use(self.conn, self.clinic, a, second, self.suture, 1, now=mins(300))
+        gone = TI.use(self.conn, self.clinic, a, second, self.gauze, 1, now=mins(301))
+        TI.take_back(self.conn, self.clinic, self.user("mgr"), gone, "Recorded in error")
+        self.conn.commit()
+        self.assertEqual(PC.usage(self.conn, 1, c)["cases"], 1)
+        self.run_to(second, "patient_out", base=300, skip=1)
+        other = self.book(procedure="Hernia repair", start=500)
+        self.step("bring_in", other, 490)
+        TI.use(self.conn, self.clinic, a, other, self.gauze, 1, now=mins(500))
+        self.run_to(other, "patient_out", base=500, skip=1)
+        self.conn.commit()
+        self.assertEqual(PC.usage(self.conn, 1, c), {"cases": 2, "used": {self.suture: 2, self.gauze: 1}})
+        mine = self.card("Appendicectomy", self.second)
+        self.assertEqual(PC.usage(self.conn, 1, mine), {"cases": 0, "used": {}})
 
 
 class DatabaseRules(Svc):
     def test_database_rules(self):
-        sid = self.session()
-        mgr = self.user("mgr")["id"]
-        bad = [("UPDATE theatre_sessions SET ends = '09:00' WHERE id = ?", (sid,)),
-               ("UPDATE theatre_sessions SET status = 'cancelled' WHERE id = ?", (sid,)),
-               ("UPDATE theatre_sessions SET cancel_reason = 'other' WHERE id = ?", (sid,)),
-               ("UPDATE theatre_sessions SET status = 'gone', cancel_reason = 'other', cancelled_at = '2026-12-08' WHERE id = ?", (sid,)),
-               ("UPDATE theatre_sessions SET status = 'cancelled', cancel_reason = 'bored', cancelled_at = '2026-12-08' WHERE id = ?", (sid,)),
-               ("UPDATE theatre_sessions SET day = '2026-1-8' WHERE id = ?", (sid,)),
-               ("UPDATE theatre_sessions SET starts = '10:0' WHERE id = ?", (sid,)),
-               ("UPDATE theatre_sessions SET ends = '12:0' WHERE id = ?", (sid,))]
+        c = self.card()
+        self.put(c, self.suture, 2)
+        d = self.user("dent")["id"]
+        bad = [("UPDATE theatre_pref_items SET qty = 0 WHERE card_id = ?", (c,)),
+               ("UPDATE theatre_pref_items SET qty = 1000 WHERE card_id = ?", (c,)),
+               ("UPDATE theatre_pref_items SET open_how = 'maybe' WHERE card_id = ?", (c,)),
+               ("INSERT INTO theatre_pref_items(clinic_id, card_id, item_id, qty, open_how) VALUES (1, ?, ?, 1, 'open')", (c, self.suture)),
+               ("INSERT INTO theatre_pref_cards(clinic_id, procedure_name, procedure_key, created_by) VALUES (1, 'Appendicectomy', 'appendicectomy', ?)", (d,)),
+               ("INSERT INTO theatre_pref_cards(clinic_id, procedure_name, procedure_key, created_by) VALUES (1, 'A', 'a', ?)", (d,)),
+               ("INSERT INTO theatre_pref_cards(clinic_id, procedure_name, procedure_key, created_by) VALUES (1, 'Other', '', ?)", (d,)),
+               ("UPDATE theatre_pref_cards SET active = 2 WHERE id = ?", (c,))]
+        mine = self.card("Appendicectomy", self.surgeon)
+        bad.append(("INSERT INTO theatre_pref_cards(clinic_id, procedure_name, procedure_key, surgeon_provider_id, created_by) VALUES (1, 'Appendix', 'appendicectomy', ?, ?)",
+                    (self.surgeon, d)))
         for sql, args in bad:
             with self.assertRaises(Exception, msg=sql):
                 self.conn.execute(sql, args)
             self.conn.rollback()
-        self.conn.execute("UPDATE theatre_sessions SET status = 'cancelled', cancel_reason = 'other', cancelled_at = '2026-12-08', cancelled_by = ? WHERE id = ?", (mgr, sid))
-        self.conn.rollback()
+        self.assertNotEqual(mine, c)
 
 
 class Pages(Svc):
     def test_pages(self):
-        mgr, dent = self.login("mgr"), self.login("dent")
-        self.assertIn("/theatre/sessions", self.page(dent, "/theatre?date=" + DAY))
-        self.assertNotIn("Plan the sessions", self.page(dent, "/theatre/sessions?date=" + DAY))
-        self.assertEqual(self.post(dent, "/theatre/sessions", {"theatre_id": str(self.t1), "day": DAY, "starts": "08:30", "ends": "13:00"}).status_code, 403)
-        self.post(mgr, "/theatre/sessions", {"theatre_id": str(self.t1), "day": DAY, "starts": "08:30", "ends": "13:00", "surgeon_id": str(self.surgeon), "weeks": "2"})
-        self.assertEqual(self.count("theatre_sessions"), 2)
-        out = self.post(mgr, "/theatre/sessions", {"theatre_id": str(self.t1), "day": DAY, "starts": "09:00", "ends": "10:00", "weeks": "x"},
+        from dental_os.services import visits as V
+        from dental_os.services.timeutil import now_local
+        now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
+        start = (now - datetime.timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M")
+        cid = T.book(self.conn, self.clinic, self.user(), 1, self.t1, "Hip replacement", "elective", self.surgeon, start, 60, now=now - datetime.timedelta(minutes=60))
+        V.arrive(self.conn, self.clinic, 1, 1, "day_case", now=now - datetime.timedelta(minutes=50))
+        T.bring_in(self.conn, self.clinic, self.user(), cid, now=now - datetime.timedelta(minutes=10))
+        self.conn.commit()
+        asst, dent = self.login("asst"), self.login("dent")
+        self.assertIn("/theatre/cards", self.page(asst, f"/theatre/case/{cid}/items"))
+        self.assertIn("/theatre/cards", self.page(asst, "/theatre?date=" + start[:10]))
+        self.assertNotIn("Save the card", self.page(asst, "/theatre/cards"))
+        self.post(asst, "/theatre/cards", {"procedure_name": "Hip replacement"})
+        self.assertEqual(self.count("theatre_pref_cards"), 0)
+        self.post(dent, "/theatre/cards", {"procedure_name": "<b>Hip</b> replacement", "surgeon_id": ""})
+        self.post(dent, "/theatre/cards", {"procedure_name": "Hip replacement", "surgeon_id": str(self.surgeon)})
+        self.assertEqual(self.count("theatre_pref_cards"), 2)
+        mine = self.conn.execute("SELECT id FROM theatre_pref_cards WHERE surgeon_provider_id IS NOT NULL").fetchone()[0]
+        self.assertIn("&lt;b&gt;Hip&lt;/b&gt;", self.page(asst, "/theatre/cards"))
+        self.post(dent, f"/theatre/cards/{mine}/items", {"item_id": str(self.suture), "qty": "2", "open_how": "open"})
+        self.post(dent, f"/theatre/cards/{mine}/items", {"item_id": str(self.drape), "qty": "1", "open_how": "hold"})
+        self.post(asst, f"/theatre/cards/{mine}/items", {"item_id": str(self.gauze), "qty": "1", "open_how": "open"})
+        self.assertEqual(self.count("theatre_pref_items"), 2)
+        self.assertEqual(asst.get("/theatre/cards/9999").status_code, 404)
+        self.assertNotIn("Save the item", self.page(asst, f"/theatre/cards/{mine}"))
+        page = self.page(dent, f"/theatre/cards/{mine}")
+        self.assertIn("Suture 2-0", page)
+        self.assertIn("Hold, open if needed", page)
+        self.assertIn("Used in 0 of the last 0 cases", page)
+        items = self.page(asst, f"/theatre/case/{cid}/items")
+        self.assertIn("From the preference card", items)
+        self.assertIn(f'name="qty_{self.suture}" inputmode="numeric" maxlength="3" value="2"', items)
+        self.assertIn(f'name="qty_{self.drape}" inputmode="numeric" maxlength="3" value="0"', items)
+        out = self.post(asst, f"/theatre/case/{cid}/items/card", {"card_id": str(mine), f"qty_{self.suture}": "2", f"qty_{self.drape}": "x"},
                         follow_redirects=True).get_data(as_text=True)
-        self.assertIn("1 to 12 weeks", out)
-        page = self.page(mgr, "/theatre/sessions?date=" + DAY)
-        self.assertIn("08:30 - 13:00", page)
-        self.assertIn("Plan the sessions", page)
-        self.assertIn("Session 08:30 - 13:00", self.page(dent, "/theatre?date=" + DAY))
-        self.assertNotIn("Cancel the session", self.page(dent, "/theatre/sessions?date=" + DAY))
-        self.assertIn("Cancel the session", page)
-        sid = self.conn.execute("SELECT MIN(id) FROM theatre_sessions").fetchone()[0]
-        self.assertEqual(self.post(dent, f"/theatre/sessions/{sid}/cancel", {"reason": "no_cases"}).status_code, 403)
-        self.post(mgr, f"/theatre/sessions/{sid}/cancel", {"reason": "no_cases"})
-        self.assertIn("No cases to book", self.page(mgr, "/theatre/sessions?date=" + DAY))
-        self.assertEqual(self.post(mgr, "/theatre/sessions/9999/cancel", {"reason": "no_cases"}).status_code, 404)
-        report = self.page(dent, f"/theatre/report?start={DAY}&end={DAY}")
-        self.assertIn("Sessions cancelled", report)
-        self.assertIn("Sessions planned", self.page(dent, f"/theatre/report?start={DAY}&end=2026-12-16"))
-        self.assertIn("Give the date", self.page(dent, "/theatre/sessions?date=bad"))
+        self.assertIn("1 to 999", out)
+        self.assertEqual(self.count("theatre_item_uses"), 0)
+        self.post(asst, f"/theatre/case/{cid}/items/card", {"card_id": str(mine), f"qty_{self.suture}": "2", f"qty_{self.drape}": ""})
+        self.assertEqual(self.count("theatre_item_uses"), 1)
+        self.post(dent, f"/theatre/cards/{mine}", {"procedure_name": "Hip replacement", "surgeon_id": str(self.surgeon), "active": ""})
+        self.assertEqual(self.conn.execute("SELECT active FROM theatre_pref_cards WHERE id = ?", (mine,)).fetchone()[0], 0)
+        self.assertIn("Stopped", self.page(asst, "/theatre/cards"))

@@ -1,34 +1,27 @@
-# Changes in 0.138: malaria prevention in pregnancy (IPTp-SP)
+# Changes in 0.138: four-hour breaches in the emergency department
 
-Malaria in pregnancy harms mothers and babies, and WHO recommends a preventive dose of sulfadoxine-pyrimethamine (SP) at antenatal visits in areas
-where malaria is common, as it is across Ghana. This version adds those doses to antenatal care (0.115).
+**Folded in at the merge (20 December 2026).** This step was first built as 0.131 on its own branch. Main already had another build's 0.130, which gives a reason for a stay over four hours from a fixed list, kept in `ed_milestones`, and counts the reasons in the waiting time report. Two ways to record the same reason would confuse staff, so at the merge this step's reason (the `breach_reason` column on `ed_episodes`, `set_breach` and its form) was taken out and 0.130's is used. The board mark for anyone over four hours, waiting or seen, and its count, are in both and stay. `tests.test_v138` now tests only the board mark. The text below is the step as first built.
+
+The waiting time report (0.86) already gave the share of stays within four hours. Managers also need to know who is over four hours now, and why
+past stays went over, so they can fix the cause. This version adds both.
 
 ## What a clinic can do
 
-- **Record an SP dose** on an ongoing pregnancy, on the pregnancy page (today if no date is given). The weeks of pregnancy on the day are kept.
-- **Mark a woman as on co-trimoxazole prophylaxis** (and take the mark off): no SP is then given, and none is offered.
-- **See whether a dose can be given at this visit**: on the pregnancy page and on the antenatal list, when the pregnancy has reached 13 weeks, she is
-  not on co-trimoxazole, and the last dose was at least a month ago (or there is none). Otherwise the page shows the first day the next dose can be given.
-- **See the figures** on the Mother and child summary: SP doses given in the dates, and women who delivered in the dates by how many doses they
-  received in that pregnancy (0, 1, 2, 3 or more).
-- Strike out a wrong dose with a reason, kept.
+- **See who is over four hours** on the emergency board: each person in the department for more than four hours is marked, waiting or seen, and
+  the board counts them.
+- **Record why a stay went past four hours**, on the board or on the person's emergency page, from the clinic's list: waiting for a bed, for a
+  specialist, for test results, for transport or a transfer, kept for a clinical reason, or other. The reason can be changed.
+- **See the reasons in the waiting time report**: finished stays over four hours, by reason, and how many have no reason recorded yet.
 
 ## Rules the code keeps
 
-- No dose before 13 weeks (the first trimester), in the future, before the pregnancy was booked, past 45 weeks, in a pregnancy that has ended, or
-  for a woman marked as on co-trimoxazole.
-- Doses at least one calendar month apart, whichever order they are recorded in. Struck-out doses do not count.
-- No number of doses is built in as a target, because the WHO brief deliberately sets none.
-- The activity log says a dose was given and whether co-trimoxazole was turned on or off, nothing else.
+- A reason is only for an emergency visit that has gone past four hours: to its end once finished, or to now while the person is here. A visit
+  that is not an emergency visit, or not going on or finished, is refused.
+- The activity log says a reason was recorded and its code.
+- The reasons are this clinic's own list, for its own reviews. They are not a national list.
 
 ## Not in this version
 
-- No stock link for SP tablets, no check that a malaria test was negative, and no insecticide-treated net record.
+- No clock that pauses, no senior review or bed request time, and no target other than four hours.
 
-Source read on 19 December 2026: WHO policy brief for the implementation of IPTp-SP (WHO/HTM/GMP/2014.4, April 2013, revised January 2014)
-(https://www.afro.who.int/sites/default/files/2017-06/iptp-sp-updated-policy-brief-24jan2014.pdf): "Starting as early as possible in the second
-trimester, IPTp-SP is recommended for all pregnant women at each scheduled antenatal care (ANC) visit until the time of delivery, provided that the
-doses are given at least one month apart"; "SP should not be given during the first trimester of pregnancy"; "SP should not be administered to
-women receiving co-trimoxazole prophylaxis". The second trimester is taken here as from 13 weeks.
-
-Tests: `tests/test_v138.py` (12). Of 26 deliberate breaks of the new service, 25 are caught; the one that gets through drops the 13-week floor from the next dose date, which a dose already given always passes.
+Tests: `tests/test_v138.py` (7). Of 13 deliberate breaks of the new code, 12 are caught; the one that gets through drops the check that a visit is finished before its end time is used, and an emergency visit that has arrived can only be going on or finished.

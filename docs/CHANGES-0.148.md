@@ -1,43 +1,38 @@
-# Changes in 0.148: transfusions
+# Changes in 0.148: blood groups and the blood fridge
 
-The second part of the blood bank (0.147). A wrong unit given to the wrong person is one of the oldest and most avoidable deaths in hospital
-care; most of them start at the bedside, when the bag and the person are not checked against each other. This version puts the checks in the
-system's way.
+The first part of safe transfusion. Before a hospital can give blood it needs to know the person's group for certain and what is in its fridge.
+Heavy bleeding after birth is a leading cause of maternal death, so this sits next to the maternity work of the last few versions.
 
 ## What changes
 
-- **Issue a unit** from the person's Blood tab: only units in stock, in date and suited to their confirmed group are offered, and issuing takes
-  the unit out of stock.
-- **Bedside check** by two staff together: the unit number is typed from the bag's own label and must match the unit issued, the second checker
-  is another clinical member of staff, and the person's group and the unit are checked again.
-- **Observations**: temperature, pulse, blood pressure and breathing rate. The transfusion can start only after a set taken within the hour
-  before. The record marks a missing set at about 15 minutes (10 to 30 minutes in), a missing set within the hour after the end, and a unit
-  running more than four hours after it left the fridge.
-- **The end**: given in full, stopped for a suspected reaction (with at least one sign from the list), or stopped for another reason (with a
-  note). A unit issued and not started is marked as not used and discarded.
-- **Transfusions list** (`/blood/transfusions`, linked from the blood fridge): units issued and not finished, and transfusions ended in the last
-  day that are missing observations.
+- **Blood tab** on each person's record: every grouping sample with its ABO group, RhD type, date and sample reference. The page says whether the
+  group is confirmed, from one sample only, or in conflict, and when it is confirmed it lists the units in stock that suit the person for each
+  product, best choice first.
+- **Blood fridge** (`/blood`, linked from Registers): units in stock with their unit number, product, group and expiry, soonest expiry first;
+  expired units still in stock and units expiring within three days are marked. Units are taken into stock with one form and discarded with a
+  reason (expired, damaged, out of the cold chain, returned too late, other).
 
 ## Rules the code keeps
 
-- The database refuses a start without a bedside check, an end without a start, the same unit in two transfusions, one person as both checkers,
-  and signs of a reaction on a transfusion that was not stopped for one.
-- A unit that has left the fridge never goes back into stock. Local rules on reuse vary, and this is the safe default.
-- Front desk staff cannot issue, check, observe, start or end.
-- The system marks missing observations and the four-hour limit. It does not judge whether readings mean a reaction: that stays with the
-  clinician.
-- The audit trail records the steps and the product, never the note. Anonymising clears the note.
+- A group is confirmed only when two standing groupings from samples taken on different days agree. Two results from the same day count as one
+  sample. If any two standing groupings disagree, no unit is matched until the wrong one is struck out (by a dentist or a manager).
+- Matching follows Australian Red Cross Lifeblood's component compatibility tables. Red cells: O gets O; A gets A then O; B gets B then O; AB gets
+  AB then O, A or B. Plasma and cryoprecipitate: O gets O, A, B or AB; A gets A then AB; B gets B then AB; AB gets AB. Platelets: any ABO group,
+  the same group first. Whole blood: the same ABO group only. An RhD negative person gets RhD negative red cells, whole blood and platelets only.
+  Lifeblood allows RhD positive red cells for some RhD negative patients; this version leaves that decision outside the system, so it never
+  offers them.
+- Expired units are never offered. A unit number is used once per clinic.
+- Merging two records with different blood groups is refused until the wrong grouping is struck out.
+- The audit trail records what happened, never the sample reference. Anonymising clears the sample reference.
 
 ## Source
 
-- NHS Lothian, Monitoring of patient during and following transfusion (2023): observations no more than 60 minutes before the start of each unit,
-  at 15 minutes, and within 60 minutes of the end; every unit completed within four hours of removal from temperature-controlled storage; the
-  signs of a reaction listed.
+- Australian Red Cross Lifeblood, Component compatibility (lifeblood.com.au, health professionals, products).
 
 ## Not in this version
 
-- No reaction investigation, haemovigilance report or link to the lab's antibody work.
-- No emergency release before the group is confirmed, and no massive transfusion pack.
-- No charges: a transfusion does not reach an invoice yet.
+- Issuing a unit, the bedside check, observations during the transfusion and reactions come in 0.149.
+- No antibody screen or crossmatch result, Kell status, irradiated or CMV-negative flags, or low-titre group A plasma.
+- No emergency O RhD negative release before the group is known.
 
-Tests: `tests/test_v148.py` (11). All 58 deliberate breaks of the new code are caught (eight only after tests were added: the top temperature, front desk at start, end and not used, a set taken after the start, the 10-minute and 60-minute edges, a transfusion ended before 15 minutes, and the four-hour mark on a unit not used).
+Tests: `tests/test_v148.py` (8). All 50 deliberate breaks of the new code are caught (six only after tests were added for the edges: a sample on the day of birth, a unit expiring today, the three-day mark, a unit no longer in stock, and two records with the same ABO but different RhD).

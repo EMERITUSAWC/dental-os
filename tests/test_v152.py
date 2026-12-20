@@ -1,235 +1,195 @@
-"""v0.152: treatment for wasting and nutritional oedema in children of 6 to 59 months: severe and moderate from MUAC, any z-score and oedema; visits
-with the therapeutic food given; recovery only after two visits in a row with MUAC 125 mm or more, no oedema and any z-score -2 or more (WHO, 2023);
-other outcomes; board and report. All data here is made up."""
-from tests.test_v151 import Svc as Base
+"""v0.152: kangaroo mother care for babies born before 37 weeks or under 2.5 kg (WHO, 2022): spells of skin-to-skin care with the carer, one open
+at a time; the minutes from birth to the first spell and the hours in the last 24 hours; a board and a report. All data here is made up."""
+import datetime
+
+from tests.test_v150 import Svc as Base, at, hm
+from tests.test_v116 import baby
 from tests.test_v115 import day, iso
-from dental_os.services import maternity as M, merge, privacy, wasting as WS
+from dental_os.services import kmc as KMC, maternity as M, privacy
 
 
 class Svc(Base):
-    def setUp(self):
-        super().setUp()
-        self.conn.execute("UPDATE patients SET dob = '2025-06-08', gender = 'Male' WHERE id = 2")      # 18 months on the test day
-        self.conn.commit()
+    def small(self, weight=1900, weeks=38):
+        self.book(weeks=weeks, at=-1)
+        self.deliver(babies=[baby(weight_g=weight), baby(weight_g=3300)], at=iso(0) + " 06:00")
+        rows = self.conn.execute("SELECT id FROM births ORDER BY baby_order").fetchall()
+        return rows[0][0], rows[1][0]
 
-    def opened(self, muac=110, whz=None, oedema="none", on=-14, care="outpatient", rutf=14):
-        c = WS.open_case(self.conn, self.clinic, self.user("asst"), 2, muac, whz, oedema, 8000, care, rutf, iso(on), now=day())
+    def spell(self, b, start, end=None, carer="mother"):
+        s = KMC.start(self.conn, self.clinic, self.user("asst"), b, carer, hm(start), now=at(start + 1))
+        if end is not None:
+            KMC.end(self.conn, self.clinic, self.user("asst"), s, hm(end), now=at(end + 1))
         self.conn.commit()
-        return c
+        return s
 
-    def visit(self, c, muac, on, whz=None, oedema="none", rutf=14):
-        v = WS.add_visit(self.conn, self.clinic, self.user("asst"), c, muac, whz, oedema, 8200, rutf, iso(on), now=day())
-        self.conn.commit()
-        return v
-
-    def wrefused(self, fn, *a, **kw):
-        tabs = ("wasting_cases", "wasting_visits")
-        snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
-        kw.setdefault("now", day())
+    def krefused(self, fn, *a, **kw):
+        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM kmc_sessions ORDER BY id")]
+        kw.setdefault("now", at(600))
         with self.assertRaises(M.MaternityError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
-        self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
+        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM kmc_sessions ORDER BY id")], snap)
         return str(cm.exception)
 
 
-class Classify(Svc):
-    def test_classify(self):
-        cases = ((114, None, "none"), (115, None, "none"), (124, None, "none"), (125, None, "none"), (130, -3.1, "none"), (130, -3.0, "none"),
-                 (130, -2.1, "none"), (130, -2.0, "none"), (140, None, "+"))
-        self.assertEqual([WS.classify(*c) for c in cases], ["severe", "moderate", "moderate", None, "severe", "moderate", "moderate", None, "severe"])
-        self.assertEqual([WS.well(v) for v in ({"muac_mm": 125, "oedema": "none", "whz": None}, {"muac_mm": 124, "oedema": "none", "whz": None},
-                                                 {"muac_mm": 130, "oedema": "+", "whz": None}, {"muac_mm": 130, "oedema": "none", "whz": -2.0},
-                                                 {"muac_mm": 130, "oedema": "none", "whz": -2.1})], [True, False, False, True, False])
+class Who(Svc):
+    def test_qualifies(self):
+        self.assertEqual([KMC.qualifies(w, g) for w, g in ((2499, 280), (2500, 280), (2500, 258), (2500, 259))], [True, False, True, False])
 
-
-class Cases(Svc):
-    def test_open(self):
-        c = self.opened(whz="-3.24")
-        row = self.conn.execute("SELECT patient_id, opened_on, category, care, recorded_by FROM wasting_cases WHERE id = ?", (c,)).fetchone()
-        self.assertEqual(tuple(row), (2, iso(-14), "severe", "outpatient", self.user("asst")["id"]))
-        self.assertEqual(self.conn.execute("SELECT seen_on, muac_mm, whz, oedema, weight_g, rutf_sachets FROM wasting_visits").fetchone()[:],
-                         (iso(-14), 110, -3.2, "none", 8000, 14))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'wasting.open'").fetchone()[0], "severe")
-        self.assertIn("already has a case", self.wrefused(WS.open_case, self.user("asst"), 2, 110, None, "none", 8000, "outpatient"))
-
-    def test_open_rules(self):
+    def test_only_babies_born_early_or_small(self):
+        small, big = self.small()
         a = self.user("asst")
-        for args, kw, words in (((a, 2, 130, None, "none", 8000, "outpatient"), {}, "do not show wasting"),
-                                ((a, 2, 49, None, "none", 8000, "outpatient"), {}, "millimetres"), ((a, 2, 251, None, "none", 8000, "outpatient"), {}, "millimetres"),
-                                ((a, 2, 110, "low", "none", 8000, "outpatient"), {}, "z-score"), ((a, 2, 110, "6.1", "none", 8000, "outpatient"), {}, "z-score"),
-                                ((a, 2, 110, None, "big", 8000, "outpatient"), {}, "oedema"), ((a, 2, 110, None, "none", 999, "outpatient"), {}, "grams"),
-                                ((a, 2, 110, None, "none", 40001, "outpatient"), {}, "grams"), ((a, 2, 110, None, "none", 8000, "outpatient", 401), {}, "sachets"),
-                                ((a, 2, 110, None, "none", 8000, "home"), {}, "outpatient or inpatient"), ((a, 2, 110, None, "none", 8000, "outpatient", 0, iso(1)), {}, "future"),
-                                ((a, 1, 110, None, "none", 8000, "outpatient"), {}, "6 to 59 months"), ((a, 3, 110, None, "none", 8000, "outpatient"), {}, "not found"),
-                                ((self.user("desk"), 2, 110, None, "none", 8000, "outpatient"), {}, "clinical staff")):
-            self.assertIn(words, self.wrefused(WS.open_case, *args, **kw), (args[2:], kw))
-        self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-179),))        # under 6 months (180 days)
+        self.assertIn("born early or small", self.krefused(KMC.start, a, big, "mother", hm(10)))
+        self.assertIn("born early or small", self.krefused(KMC.start, a, 9999, "mother", hm(10)))
+        self.conn.execute("UPDATE births SET outcome = 'stillbirth', apgar1 = NULL, apgar5 = NULL WHERE id = ?", (small,))
         self.conn.commit()
-        self.assertIn("6 to 59 months", self.wrefused(WS.open_case, a, 2, 110, None, "none", 8000, "outpatient"))
-        self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-180),))
-        self.conn.commit()
-        self.opened(on=0)
+        self.assertIn("born early or small", self.krefused(KMC.start, a, small, "mother", hm(10)))
 
-    def test_oldest_age(self):
-        self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-1799),))       # 1799 days: the last day of 59 months
-        self.conn.commit()
-        self.opened(on=0)
-        self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-1800),))
-        self.conn.commit()
-        self.assertIn("6 to 59 months", self.wrefused(WS.open_case, self.user("asst"), 2, 110, None, "none", 8000, "outpatient"))
+    def test_preterm_of_normal_weight(self):
+        self.book(weeks=34, at=-1)
+        self.deliver(babies=[baby(weight_g=2600)], at=iso(0) + " 06:00")
+        b = self.conn.execute("SELECT id FROM births").fetchone()[0]
+        self.spell(b, 5)
+        self.assertEqual(KMC.for_baby(self.conn, self.clinic, b, now=at(10))["first_minutes"], 5)
 
 
-class Visits(Svc):
-    def test_visits_and_recovery(self):
-        c = self.opened(on=-28)
+class Spells(Svc):
+    def test_start_and_end(self):
+        b, _ = self.small()
         a = self.user("asst")
-        self.assertIn("Recovery needs", self.wrefused(WS.close, a, c, "recovered"))
-        self.visit(c, 118, -21)
-        self.visit(c, 126, -14)
-        self.assertIn("Recovery needs", self.wrefused(WS.close, a, c, "recovered"))
-        self.assertIn("already a visit", self.wrefused(WS.add_visit, a, c, 127, None, "none", 8300, 14, iso(-14)))
-        self.assertIn("before the last", self.wrefused(WS.add_visit, a, c, 127, None, "none", 8300, 14, iso(-15)))
-        self.assertIn("clinical staff", self.wrefused(WS.add_visit, self.user("desk"), c, 127, None, "none", 8300, 14, iso(-7)))
-        v = self.visit(c, 127, -7, whz="-2.1")
-        self.assertIn("Recovery needs", self.wrefused(WS.close, a, c, "recovered"))
-        WS.strike_visit(self.conn, self.clinic, self.user(), v, "wrong_value", now=day())
+        for args, kw, words in (((a, b, "aunt", hm(5)), {}, "who is giving"), ((a, b, "mother", hm(-1)), {}, "before the birth"),
+                                ((a, b, "mother", hm(601)), {}, "future"), ((a, b, "mother", "now"), {}, "2026-12-31"),
+                                ((self.user("desk"), b, "mother", hm(5)), {}, "clinical staff")):
+            self.assertIn(words, self.krefused(KMC.start, *args, **kw), (args[2:], kw))
+        s = self.spell(b, 0)
+        self.assertEqual(self.conn.execute("SELECT started_at, ended_at, carer, recorded_by FROM kmc_sessions WHERE id = ?", (s,)).fetchone()[:],
+                         (hm(0), None, "mother", a["id"]))
+        self.assertIn("already going on", self.krefused(KMC.start, a, b, "father", hm(30)))
+        for args, words in (((a, s, hm(0)), "after the start"), ((a, 9999, hm(60)), "not found"), ((self.user("desk"), s, hm(60)), "clinical staff"),
+                            ((a, s, hm(601)), "future")):
+            self.assertIn(words, self.krefused(KMC.end, *args), args[2:])
+        KMC.end(self.conn, self.clinic, a, s, hm(120), now=at(130))
         self.conn.commit()
-        self.visit(c, 127, -7, whz="-1.5")
-        r = WS.for_patient(self.conn, self.clinic, 2, now=day())["open"]
-        self.assertEqual((r["ready"], r["rutf"], r["days_since"], [x["well"] for x in r["visits"]]), (True, 56, 7, [False, False, True, False, True]))
-        self.assertIn("before its last visit", self.wrefused(WS.close, a, c, "recovered", iso(-8)))
-        self.assertIn("outcome", self.wrefused(WS.close, a, c, "cured"))
-        WS.close(self.conn, self.clinic, a, c, "recovered", iso(-7), now=day())
-        self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT outcome, closed_on FROM wasting_cases").fetchone()[:], ("recovered", iso(-7)))
-        self.assertIn("closed", self.wrefused(WS.add_visit, a, c, 130, None, "none", 8300))
-        self.assertIn("closed", self.wrefused(WS.close, a, c, "died"))
-        self.opened(on=0)                                                 # a new case after a closed one
+        self.assertIn("already ended", self.krefused(KMC.end, a, s, hm(140)))
+        self.assertIn("overlap", self.krefused(KMC.start, a, b, "father", hm(119)))
+        self.spell(b, 120, 180, carer="father")
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'kmc.start' ORDER BY id DESC").fetchone()[0], "father")
+        self.assertEqual(self.conn.execute("SELECT carer FROM kmc_sessions ORDER BY id DESC").fetchone()[0], "father")
 
-    def test_oedema_blocks_recovery_and_other_outcomes(self):
-        c = self.opened(muac=128, oedema="++", on=-14)
-        self.visit(c, 130, -7, oedema="+")
-        self.visit(c, 130, 0)
-        self.assertIn("Recovery needs", self.wrefused(WS.close, self.user("asst"), c, "recovered"))
-        WS.close(self.conn, self.clinic, self.user("asst"), c, "defaulted", now=day())
+    def test_strike(self):
+        b, _ = self.small()
+        s = self.spell(b, 30)
+        self.assertIn("dentist or a manager", self.krefused(KMC.strike, self.user("asst"), s, "duplicate"))
+        self.assertIn("from the list", self.krefused(KMC.strike, self.user(), s, "x"))
+        KMC.strike(self.conn, self.clinic, self.user(), s, "wrong_person", now=at(40))
         self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT category, outcome FROM wasting_cases").fetchone()[:], ("severe", "defaulted"))
-
-    def test_strikes(self):
-        c = self.opened()
-        v = self.conn.execute("SELECT id FROM wasting_visits").fetchone()[0]
-        self.assertIn("dentist or a manager", self.wrefused(WS.strike_visit, self.user("asst"), v, "duplicate"))
-        self.assertIn("from the list", self.wrefused(WS.strike_visit, self.user(), v, "x"))
-        self.assertIn("dentist or a manager", self.wrefused(WS.strike_case, self.user("asst"), c, "duplicate"))
-        self.assertIn("from the list", self.wrefused(WS.strike_case, self.user(), c, "x"))
-        WS.strike_visit(self.conn, self.clinic, self.user(), v, "duplicate", now=day())
-        self.conn.commit()
-        self.assertIn("not found", self.wrefused(WS.strike_visit, self.user(), v, "duplicate"))
-        WS.strike_case(self.conn, self.clinic, self.user(), c, "wrong_person", now=day())
-        self.conn.commit()
-        self.assertIn("not found", self.wrefused(WS.strike_case, self.user(), c, "duplicate"))
-        self.assertIn("not found", self.wrefused(WS.add_visit, self.user(), c, 110, None, "none", 8000))
-        self.assertEqual(WS.for_patient(self.conn, self.clinic, 2, now=day())["open"], None)
-        self.opened(on=0)
+        self.assertIn("not found", self.krefused(KMC.strike, self.user(), s, "duplicate"))
+        self.assertIn("not found", self.krefused(KMC.end, self.user(), s, hm(50)))
+        s2 = self.spell(b, 20, 60)                                  # the struck open spell no longer blocks or overlaps
+        c = KMC.for_baby(self.conn, self.clinic, b, now=at(70))
+        self.assertEqual((c["first_minutes"], [x["id"] for x in c["sessions"]], c["ongoing"]), (20, [s2, s], None))
 
 
-class Lists(Svc):
-    def test_board_and_report(self):
-        c = self.opened(on=-20)
-        self.visit(c, 120, -10)
-        b = WS.board(self.conn, self.clinic, now=day())
-        self.assertEqual([(x["id"], x["name"], x["days_since"], x["ready"]) for x in b], [(c, "Kofi Young", 10, False)])
-        self.assertEqual(WS.board(self.conn, self.other, now=day()), [])
-        r = WS.report(self.conn, self.clinic, iso(-30), iso(0))
-        self.assertEqual((r["opened"], r["categories"], r["care"], r["closed"], r["recovered_share"]),
-                         (1, {"severe": 1, "moderate": 0}, {"outpatient": 1, "inpatient": 0}, 0, None))
-        WS.close(self.conn, self.clinic, self.user(), c, "referred", now=day())
+class Hours(Svc):
+    def test_hours_and_board(self):
+        b, big = self.small()
+        self.spell(b, 15, 135)                                       # 2 hours
+        self.spell(b, 200)                                           # still going
+        c = KMC.for_baby(self.conn, self.clinic, b, now=at(260))
+        self.assertEqual((c["first_minutes"], c["hours_24"], c["ongoing"]["started_at"], c["age_days"]), (15, 3.0, hm(200), 0))
+        later = KMC.for_baby(self.conn, self.clinic, b, now=at(24 * 60 + 75))      # the first spell is half outside the last 24 hours
+        self.assertEqual(later["hours_24"], round((60 + 24 * 60 + 75 - 200) / 60, 1))
+        rows = KMC.board(self.conn, self.clinic, now=at(260))
+        self.assertEqual([(r["id"], r["mother"], r["hours_24"]) for r in rows], [(b, "Ama Mensah", 3.0)])
+        self.assertEqual(KMC.board(self.conn, self.clinic, now=at(28 * 24 * 60 - 400))[0]["id"], b)
+        self.assertEqual(KMC.board(self.conn, self.clinic, now=at(28 * 24 * 60 + 1)), [])
+        self.assertEqual(KMC.board(self.conn, self.other, now=at(260)), [])
+
+    def test_report(self):
+        b, big = self.small()
+        r = KMC.report(self.conn, self.clinic, iso(0), iso(0))
+        self.assertEqual((r["babies"], r["with_care"], r["median_first"]), (1, 0, None))
+        self.spell(b, 40, 100)
+        self.spell(b, 120, 130)
+        self.assertEqual(KMC.report(self.conn, self.clinic, iso(0), iso(0))["median_first"], 40)
+        self.conn.execute("UPDATE patients SET gender = 'Female', dob = '1995-01-01' WHERE id = 2")
         self.conn.commit()
-        c2 = self.opened(muac=120, on=0, care="inpatient")
-        r = WS.report(self.conn, self.clinic, iso(-30), iso(0))
-        self.assertEqual((r["opened"], r["categories"]["moderate"], r["care"]["inpatient"], r["closed"], r["outcomes"]["referred"], r["recovered_share"]),
-                         (2, 1, 1, 1, 1, 0))
-        self.assertEqual(WS.report(self.conn, self.clinic, iso(-30), iso(-21))["opened"], 0)
-        self.assertEqual(WS.report(self.conn, self.clinic, iso(-20), iso(-20))["opened"], 1)
+        self.book(weeks=33, at=-1, pid=2)
+        self.deliver(babies=[baby(weight_g=1500)], at=iso(0) + " 06:00", pid=2)
+        b2 = self.conn.execute("SELECT b.id FROM births b WHERE b.patient_id = 2").fetchone()[0]
+        self.spell(b2, 10, 20)
+        r = KMC.report(self.conn, self.clinic, iso(0), iso(0))
+        self.assertEqual((r["babies"], r["with_care"], r["median_first"]), (2, 2, 25))
+        self.assertEqual(KMC.report(self.conn, self.clinic, iso(1), iso(1))["babies"], 0)
         for s_, e_, words in (("x", iso(0), "2026-12-31"), (iso(0), iso(-1), "before the start"), (iso(-732), iso(0), "two years")):
             with self.assertRaises(M.MaternityError) as cm:
-                WS.report(self.conn, self.clinic, s_, e_)
+                KMC.report(self.conn, self.clinic, s_, e_)
             self.assertIn(words, str(cm.exception))
-        self.assertTrue(c2)
 
 
 class Database(Svc):
-    def test_checks_privacy_merge(self):
-        c = self.opened()
-        for sql in ("UPDATE wasting_cases SET outcome = 'died'", "UPDATE wasting_cases SET category = 'mild'",
-                    "UPDATE wasting_visits SET oedema = 'some'", "UPDATE wasting_visits SET muac_mm = 10",
-                    "INSERT INTO wasting_cases(clinic_id, patient_id, opened_on, category, care, recorded_by) VALUES (1, 2, '2026-12-08', 'severe', 'outpatient', 1)"):
+    def test_checks(self):
+        b, _ = self.small()
+        self.spell(b, 10)
+        u = self.user()["id"]
+        for sql, args in (("INSERT INTO kmc_sessions(clinic_id, birth_id, started_at, carer, recorded_by) VALUES (1, ?, ?, 'mother', ?)", (b, hm(20), u)),
+                          ("INSERT INTO kmc_sessions(clinic_id, birth_id, started_at, ended_at, carer, recorded_by) VALUES (1, ?, ?, ?, 'mother', ?)", (b, hm(30), hm(30), u)),
+                          ("UPDATE kmc_sessions SET carer = 'aunt'", ())):
             with self.assertRaises(Exception, msg=sql):
-                self.conn.execute(sql)
+                self.conn.execute(sql, args)
             self.conn.rollback()
-        self.assertIn("wasting_cases", privacy.DIRECT)
-        self.assertEqual(privacy.CHILD["wasting_visits"], ("case_id", "wasting_cases"))
-        self.conn.execute("UPDATE patients SET dob = '2025-06-08' WHERE id = 1")
-        self.conn.commit()
-        WS.open_case(self.conn, self.clinic, self.user(), 1, 110, None, "none", 8000, "outpatient", now=day())
-        self.conn.commit()
-        with self.assertRaises(merge.MergeError) as cm:
-            merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
-        self.assertIn("wasting case", str(cm.exception))
-        self.conn.rollback()
-        WS.close(self.conn, self.clinic, self.user(), c, "defaulted", now=day())
-        self.conn.commit()
-        merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
-        self.conn.commit()
+        self.assertEqual(privacy.CHILD["kmc_sessions"], ("birth_id", "births"))
 
 
 class Pages(Svc):
     def test_pages(self):
+        b, big = self.small()
         asst = self.login("asst")
-        self.assertIn("/child-welfare/wasting/patient/2", self.page(asst, "/child-welfare/patient/2"))
-        self.assertIn("/child-welfare/wasting", self.page(asst, "/child-welfare"))
-        self.assertIn("Open the case", self.page(asst, "/child-welfare/wasting/patient/2"))
-        bad = self.post(asst, "/child-welfare/wasting/patient/2", {"muac_mm": "130", "oedema": "none", "weight_g": "8000", "care": "outpatient", "seen_on": iso(0)},
-                        follow_redirects=True)
-        self.assertIn("do not show wasting", bad.get_data(as_text=True))
-        self.post(asst, "/child-welfare/wasting/patient/2", {"muac_mm": "112", "whz": "", "oedema": "none", "weight_g": "8000", "care": "outpatient", "rutf": "14", "seen_on": iso(0)})
-        c = self.conn.execute("SELECT id FROM wasting_cases").fetchone()[0]
-        page = self.page(asst, "/child-welfare/wasting/patient/2")
-        for word in ("Severe wasting or oedema", "Record the visit", "Close the case"):
-            self.assertIn(word, page)
-        self.post(asst, f"/child-welfare/wasting/case/{c}/visit", {"muac_mm": "126", "oedema": "none", "weight_g": "8100", "seen_on": iso(1)})
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM wasting_visits").fetchone()[0], 2)
-        self.assertIn("Kofi Young", self.page(asst, "/child-welfare/wasting"))
-        v = self.conn.execute("SELECT id FROM wasting_visits ORDER BY id DESC").fetchone()[0]
-        self.post(self.login("dent"), f"/child-welfare/wasting/visit/{v}/strike", {"reason": "duplicate"})
-        self.post(asst, f"/child-welfare/wasting/case/{c}/close", {"outcome": "referred", "closed_on": iso(1)})
-        self.assertEqual(self.conn.execute("SELECT outcome FROM wasting_cases").fetchone()[0], "referred")
-        for url in ("/child-welfare/wasting/patient/3", "/child-welfare/wasting/case/9999/visit", "/child-welfare/wasting/case/9999/close",
-                    "/child-welfare/wasting/case/9999/strike", "/child-welfare/wasting/visit/9999/strike"):
-            self.assertEqual(self.post(asst, url, {"reason": "duplicate"}).status_code, 404, url)
-        self.assertNotEqual(self.login("desk").get("/child-welfare/wasting").status_code, 200)
+        page = self.page(asst, "/antenatal/patient/1")
+        self.assertIn(f"/antenatal/kmc/baby/{b}", page)
+        self.assertNotIn(f"/antenatal/kmc/baby/{big}", page)
+        self.assertIn("/antenatal/kmc", self.page(asst, "/antenatal"))
+        self.assertIn("No kangaroo care yet", self.page(asst, f"/antenatal/kmc/baby/{b}"))
+        self.post(asst, f"/antenatal/kmc/baby/{b}/start", {"carer": "father"})
+        s = self.conn.execute("SELECT id FROM kmc_sessions").fetchone()[0]
+        self.assertIn("Going on since", self.page(asst, f"/antenatal/kmc/baby/{b}"))
+        bad = self.post(asst, f"/antenatal/kmc/baby/{b}/start", {"carer": "mother"}, follow_redirects=True)
+        self.assertIn("already going on", bad.get_data(as_text=True))
+        self.post(self.login("dent"), f"/antenatal/kmc/spell/{s}/strike", {"reason": "duplicate"})
+        self.assertEqual(self.conn.execute("SELECT void_reason FROM kmc_sessions").fetchone()[0], "duplicate")
+        self.assertIn("Babies born early or small", self.page(asst, "/antenatal/kmc"))
+        for url in (f"/antenatal/kmc/baby/{big}/start", "/antenatal/kmc/baby/9999/start", "/antenatal/kmc/spell/9999/end", "/antenatal/kmc/spell/9999/strike"):
+            self.assertEqual(self.post(asst, url, {"carer": "mother", "reason": "duplicate"}).status_code, 404, url)
+        self.assertEqual(asst.get(f"/antenatal/kmc/baby/{big}").status_code, 404)
+        self.assertNotEqual(self.login("desk").get("/antenatal/kmc").status_code, 200)
 
 
 class Gaps(Svc):
-    def test_front_desk_cannot_add_a_visit(self):
-        c = self.opened()
-        self.assertIn("clinical staff", self.wrefused(WS.add_visit, self.user("desk"), c, 120, None, "none", 8000, 0, iso(0)))
-        self.assertIn("clinical staff", self.wrefused(WS.close, self.user("desk"), c, "referred", iso(0)))
+    def test_struck_spells_are_left_out(self):
+        b, _ = self.small()
+        s = self.spell(b, 100, 200)
+        KMC.strike(self.conn, self.clinic, self.user(), s, "wrong_value", now=at(210))
+        self.conn.commit()
+        self.spell(b, 50, 80)                                       # a struck later spell does not block an earlier one
+        self.assertEqual(KMC.report(self.conn, self.clinic, iso(0), iso(0))["median_first"], 50)
+        s2 = self.spell(b, 90, 95)
+        self.assertTrue(s2)
 
-    def test_board_order_and_closed_cases(self):
-        c = self.opened(on=-20)
-        self.conn.execute("UPDATE patients SET dob = '2025-06-08' WHERE id = 1")
+    def test_struck_first_spell_not_in_the_median(self):
+        b, _ = self.small()
+        s = self.spell(b, 10, 20)
+        KMC.strike(self.conn, self.clinic, self.user(), s, "wrong_value", now=at(30))
         self.conn.commit()
-        c1 = WS.open_case(self.conn, self.clinic, self.user("asst"), 1, 110, None, "none", 8000, "outpatient", 0, iso(-9), now=day())
-        self.conn.commit()
-        self.assertEqual([x["id"] for x in WS.board(self.conn, self.clinic, now=day())], [c, c1])
-        WS.close(self.conn, self.clinic, self.user(), c1, "referred", now=day())
-        self.conn.commit()
-        self.assertEqual([x["id"] for x in WS.board(self.conn, self.clinic, now=day())], [c])
+        self.spell(b, 40, 50)
+        self.assertEqual(KMC.report(self.conn, self.clinic, iso(0), iso(0))["median_first"], 40)
 
-    def test_struck_cases_not_in_the_report(self):
-        c = self.opened(on=-5)
-        WS.strike_case(self.conn, self.clinic, self.user(), c, "duplicate", now=day())
-        self.conn.commit()
-        self.assertEqual(WS.report(self.conn, self.clinic, iso(-30), iso(0))["opened"], 0)
+    def test_old_spells_give_no_hours(self):
+        b, _ = self.small()
+        self.spell(b, 15, 135)
+        self.assertEqual(KMC.for_baby(self.conn, self.clinic, b, now=at(3 * 24 * 60))["hours_24"], 0.0)
+
+    def test_stillborn_babies_left_out(self):
+        self.book(weeks=33, at=-1)
+        self.deliver(babies=[baby(outcome="stillbirth", apgar1=None, apgar5=None, weight_g=1200)], at=iso(0) + " 06:00")
+        self.assertEqual(KMC.board(self.conn, self.clinic, now=at(60)), [])
+        self.assertEqual(KMC.report(self.conn, self.clinic, iso(0), iso(0))["babies"], 0)

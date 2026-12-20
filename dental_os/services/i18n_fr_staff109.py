@@ -1,4 +1,4 @@
-"""French for version 0.158: alerts for critical, urgent and significant unexpected imaging findings."""
+"""French for version 0.159: alerts for critical, urgent and significant unexpected imaging findings."""
 
 STAFF109 = {
     '%(h)s hours ago': 'il y a %(h)s heures',

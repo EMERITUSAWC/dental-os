@@ -1,7 +1,7 @@
-"""The theatre team for a case (version 0.179).
+"""The theatre team for a case (version 0.180).
 
 Since 0.87 a case names its surgeon and, if any, its anaesthetist. The rest of the team in the room were not recorded, though the WHO Surgical
-Safety Checklist's time out asks that "all team members introduced by name and role" (0.176), and the surgical counts (0.174) are done by two of
+Safety Checklist's time out asks that "all team members introduced by name and role" (0.177), and the surgical counts (0.175) are done by two of
 them. Here clinical staff record who else was in the team for a case and in which role: scrub practitioner, circulating practitioner,
 anaesthetic practitioner, surgical assistant, recovery practitioner, or a student or observer, from when, and when each left.
 

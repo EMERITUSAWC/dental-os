@@ -1,4 +1,4 @@
-"""French for version 0.168: food and drink chart."""
+"""French for version 0.169: food and drink chart."""
 
 STAFF119 = {
     '%(ml)s ml to drink': '%(ml)s ml de boisson',

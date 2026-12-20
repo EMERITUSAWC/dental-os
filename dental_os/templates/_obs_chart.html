@@ -1,4 +1,4 @@
-{# Charts of the readings over time (0.167). The table of readings below stays the record. #}
+{# Charts of the readings over time (0.168). The table of readings below stays the record. #}
 <section class="card obs-charts"><h2>{{ _("Charts") }}</h2>
 <p class="small">{% for h, l in chart_windows.items() %}{% if h == chart.hours %}<strong>{{ _(l) }}</strong>{% else %}<a href="{{ url_for('nursing.patient', pid=p.id, hours=h) }}">{{ _(l) }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}
   <span class="muted">{{ _("%(n)s reading sets from %(a)s to %(b)s. The shaded band is where that part of NEWS2 scores 0.", n=chart.count, a=chart.start, b=chart.end) }}</span></p>

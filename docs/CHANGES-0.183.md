@@ -1,31 +1,34 @@
-# Dental OS 0.183: a sepsis screen from the nursing readings
+# Dental OS 0.183: making room for an urgent operation
 
-The sepsis screen (0.160) asked the clinician to type the NEWS2 score, though the nurses had usually just worked it out from a set of readings (0.90). Typing it again is slower and can go wrong. This step lets the screen take the score from the readings.
+0.182 records how urgent an operation is. When an immediate or urgent operation needs a theatre that a planned case holds, staff had to move the planned case by hand and then move the urgent one, and nothing showed that a person's operation had been pushed back for someone else. This step does both moves in one go and keeps a record of it.
 
 ## What it does
 
-- On the person's Sepsis screens page, when the visit going on has nursing readings, a list offers the sets not struck out, newest first, with their time and NEWS2. Picking one fills the score from it; the score box can be left blank.
-- The set must be from the same visit, not struck out, and taken at or before the time of the screen. If a score is typed as well, it must be the same as the set's.
-- The set is kept with the screen. The screen then shows "From the readings taken at" with the time, and a "Scored 3" mark naming any single reading that scored 3 (breathing rate, oxygen level, top blood pressure, pulse, consciousness, temperature).
-- NICE NG253 counts a single parameter scoring 3 among the high-risk criteria when the infection causes it. Whether it does stays the clinician's call, so the high-risk box is not ticked for them; the mark is there so it is not missed.
-- If the set is struck out later, the screen says so and keeps the score it was made with.
-- A screen with a typed score works as before.
+- On the Urgency page of a booked case in NCEPOD category 1 (Immediate) or 2 (Urgent), a dentist or a manager sees a Make room section. It lists the booked cases from today on that are less urgent, soonest first, with their theatre, operation, person and category.
+- Picking one and giving it a new start moves that case to the new start, in its own theatre and length, and gives the urgent case that case's theatre and start, keeping the urgent case's own length. If that start has already gone, the urgent case starts now. Both moves happen, or neither does.
+- An Immediate case can move an Urgent, Expedited or Elective one. An Urgent case can move an Expedited or Elective one. A case with no urgency recorded counts as Elective. Both cases must still be booked.
+- The usual booking checks hold for both moves: no time that has gone, and no clash of theatre, surgeon, anaesthetist or person.
+- Every move is kept: which case, for which case, the old and new start, the urgent case's category, when and by whom. The theatre list marks a moved case with "Moved for an urgent case", and its Urgency page lists the moves.
+- The theatre report adds the moves made in the range, how many cases and people were moved, and how many were for each category.
+- The audit trail says `theatre.make_room` with the urgent case's category, and the two `theatre.reschedule` lines, and nothing typed.
 
 ## Database
 
-- `sepsis_screen_readings`: one row per screen made from readings, with the set's id. One per screen (the database enforces it). It follows the screen (privacy.CHILD).
+- `theatre_bumps`: one row per move. The database refuses a move of a case for itself, a blank start and a category other than immediate or urgent. The rows follow the moved case (privacy.CHILD).
 
 ## Not built
 
-- The screen does not start by itself from a high NEWS2 on the nursing page.
-- No link the other way: the nursing page does not show that a set was used for a screen.
+- The person whose case was moved is not sent a message. The front desk can use the usual messages.
+- The new start is typed by staff; the system does not suggest the next free slot.
+- No limit on how many times one case can be moved.
 
 ## Tests
 
-`tests.test_v183` (10 tests). The 0.160 tests still pass.
+`tests.test_v183` (9 tests).
 
 What was run:
 
-- SQLite: `tests.test_v09 tests.test_v57 tests.test_v90 tests.test_v160 tests.test_v183`, 305 tests, OK (2 skipped).
-- Deliberate breaks: 25 changes to the new code, one at a time. 23 are caught. The two left change nothing a user can see: dropping the clinic check on the set of readings (a set from another clinic is on another visit, which is refused anyway), and keeping a typed score that equals the set's score.
-- PostgreSQL 16: not yet run for this step. The whole suite has not been run for this step yet. It has not been tried in a real browser.
+- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v182 tests.test_v183`, 264 tests, OK (2 skipped). `tests.test_v183` was run again alone after the last test changes: OK.
+- Deliberate breaks: 39 changes to the new code, one at a time. 37 are caught. The two left change nothing a user can see: one drops this step's own clinic check on the case (the move itself still refuses another clinic's case), and one counts a case with no urgency as Expedited instead of Elective (no rule tells the two apart here).
+- PostgreSQL 16: see below once run.
+- The whole suite has not been run for this step yet. It has not been tried in a real browser.

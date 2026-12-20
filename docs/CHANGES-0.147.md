@@ -1,38 +1,38 @@
-# Changes in 0.147: blood groups and the blood fridge
+# Changes in 0.147: birth and death notices to the registry
 
-The first part of safe transfusion. Before a hospital can give blood it needs to know the person's group for certain and what is in its fridge.
-Heavy bleeding after birth is a leading cause of maternal death, so this sits next to the maternity work of the last few versions.
+Ghana's Registration of Births and Deaths Act, 2020 (Act 1027) puts a duty on the person in charge of a health facility: notify the District
+Registrar of each birth in the facility within seven days (section 16), and record each death and notify the District Registrar within seven days
+(section 23). A stillbirth is not a birth under the Act; it is registered as a foetal death on a certificate signed by a doctor or midwife (sections
+24 and 25). Until now Dental OS recorded the births and deaths but did not track whether the registry had been told.
 
 ## What changes
 
-- **Blood tab** on each person's record: every grouping sample with its ABO group, RhD type, date and sample reference. The page says whether the
-  group is confirmed, from one sample only, or in conflict, and when it is confirmed it lists the units in stock that suit the person for each
-  product, best choice first.
-- **Blood fridge** (`/blood`, linked from Registers): units in stock with their unit number, product, group and expiry, soonest expiry first;
-  expired units still in stock and units expiring within three days are marked. Units are taken into stock with one form and discarded with a
-  reason (expired, damaged, out of the cold chain, returned too late, other).
+- **Birth and death notices** (`/registers/civil`, linked from Registers and the death register): every live birth and stillbirth recorded with a
+  delivery, and every death recorded as at this facility, with the date the notice is due (seven days after the event). The ones still to notify
+  are listed oldest first, with the overdue ones marked, and each has a short form: the registry office, the date notified and the registry's
+  reference if one was given.
+- **Notices given** for any dates up to two years: for births, stillbirths and deaths, how many were notified on time, late, or not yet, and the
+  list of notices, with a way to strike a wrong one out.
 
 ## Rules the code keeps
 
-- A group is confirmed only when two standing groupings from samples taken on different days agree. Two results from the same day count as one
-  sample. If any two standing groupings disagree, no unit is matched until the wrong one is struck out (by a dentist or a manager).
-- Matching follows Australian Red Cross Lifeblood's component compatibility tables. Red cells: O gets O; A gets A then O; B gets B then O; AB gets
-  AB then O, A or B. Plasma and cryoprecipitate: O gets O, A, B or AB; A gets A then AB; B gets B then AB; AB gets AB. Platelets: any ABO group,
-  the same group first. Whole blood: the same ABO group only. An RhD negative person gets RhD negative red cells, whole blood and platelets only.
-  Lifeblood allows RhD positive red cells for some RhD negative patients; this version leaves that decision outside the system, so it never
-  offers them.
-- Expired units are never offered. A unit number is used once per clinic.
-- Merging two records with different blood groups is refused until the wrong grouping is struck out.
-- The audit trail records what happened, never the sample reference. Anonymising clears the sample reference.
+- One standing notice per birth, stillbirth or death; the database refuses a second. A wrong notice is struck out with a reason from the list
+  (by a dentist or a manager) and kept, and the event goes back on the list.
+- A notice cannot be dated in the future or before the event. A birth notice is only for a live birth and a foetal death notice only for a
+  stillbirth. A death notice is only for a standing death recorded at this facility; a death recorded at home or elsewhere is not the facility's
+  to notify and is not listed.
+- A notice on the seventh day after the event counts as on time.
+- Any clinical user can record a notice: in many clinics the records clerk gives it.
+- The audit trail records what kind of notice was given, never the registry's reference. Anonymising clears the reference.
 
 ## Source
 
-- Australian Red Cross Lifeblood, Component compatibility (lifeblood.com.au, health professionals, products).
+- Registration of Births and Deaths Act, 2020 (Act 1027), sections 16, 17, 23 to 26 and 48, as published on GhaLII.
 
 ## Not in this version
 
-- Issuing a unit, the bedside check, observations during the transfusion and reactions come in 0.148.
-- No antibody screen or crossmatch result, Kell status, irradiated or CMV-negative flags, or low-titre group A plasma.
-- No emergency O RhD negative release before the group is known.
+- No electronic link to the Births and Deaths Registry and no printed notification form: the Act leaves the particulars to regulations.
+- The seven days are Ghana's; other countries' limits are not set per clinic yet.
+- Births at home brought in afterwards are not listed, because a delivery recorded here is taken to be a birth in the facility.
 
-Tests: `tests/test_v147.py` (8). All 50 deliberate breaks of the new code are caught (six only after tests were added for the edges: a sample on the day of birth, a unit expiring today, the three-day mark, a unit no longer in stock, and two records with the same ABO but different RhD).
+Tests: `tests/test_v147.py` (6). All 34 deliberate breaks of the new code are caught (two only after a test was added for struck death notices).

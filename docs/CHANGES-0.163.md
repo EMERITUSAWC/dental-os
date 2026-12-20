@@ -1,37 +1,43 @@
-# Changes in 0.163: nursing shift handover
+# Changes in 0.163: pressure ulcer prevention and care
 
-Handover between shifts is where information is most often lost. Nursing (0.90) had readings, notes and care items, but no signed handover. This
-version adds a structured shift handover for each ward.
+Pressure ulcers (bed sores) that start in hospital are a common measure of nursing care. Wards (0.81) and nursing (0.90) had no record of pressure
+ulcer risk, turning or ulcers. This version adds one, built on NICE guideline CG179 (pressure ulcers: prevention and management) and the
+international classification of pressure injuries (NPIAP, EPUAP and PPPIA, 2019).
 
 ## What changes
 
-- **Shift handover** pages (`/handover`, linked from the wards page), for clinical staff:
-  - the person going off shift starts a handover for a ward and writes an entry for everyone in a bed there, in a set order: the person and the
-    bed identify them, then the situation, the background (optional), the assessment and the recommendation for the next shift;
-  - the handover can be given only when everyone in a bed on the ward has an entry;
-  - a different member of clinical staff accepts it, and from then it cannot change;
-  - each ward page shows the handover being written or waiting, and the last one accepted.
-- **Handover report** for up to a year: handovers given, accepted, the median minutes from giving to accepting, and how many still wait.
+- **Pressure ulcer care** page for each inpatient stay or day case going on, for adults aged 18 or over:
+  - risk assessments: not at risk, at risk or high risk, by clinical judgement or with a scale (Braden, Waterlow or Norton) and its score, and
+    whether the skin was assessed by a trained professional; the first is on admission and later ones are reassessments;
+  - each change of position, with the hours since the last one against the limit (at least every 6 hours at risk, every 4 hours at high risk);
+  - pressure ulcers: where (a word or two), the category (1 to 4, unstageable, deep tissue injury, or a mucous membrane ulcer without a
+    category), whether it was there on admission, and whether a medical device caused it; an ulcer can be marked healed.
+- **Pressure ulcer care** board (`/pressure`, linked from the wards page): changes of position overdue, stays not assessed yet, and high risk with
+  no skin assessment.
+- **Pressure ulcer report** for up to a year: stays started for adults, the share assessed, how many were at risk and high risk at their
+  highest, the share of high risk with a skin assessment, and the ulcers by category, present on admission or acquired during the stay.
 
 ## Rules the code keeps
 
-- One open handover per ward at a time: a new one starts only once the last one is accepted, and the database refuses a second. Only the person who started it can write or give it; only someone else can accept it.
-- An entry only for a person in a bed on that ward whose visit is going on; situation, assessment and recommendation are needed, each part up to
-  300 characters; writing an entry again replaces it.
-- The database refuses a second handover being written on a ward, a given or accepted handover without its time, acceptance by the person who
-  started it, times out of order, and an entry without its situation, assessment or recommendation.
-- The activity log says what happened, never the words written. Anonymising a person clears their entries.
+- Only clinical staff; only on an inpatient stay or day case going on; only for adults with a date of birth.
+- A score only with a scale, and a scale always with a score (a whole number from 0 to 99); clinical judgement alone has no score.
+- An assessment cannot be before the stay began or the last assessment; a change of position needs an assessment, cannot be before the last
+  change or the assessment, and only one a minute; an ulcer cannot be found before the stay began, nor heal before it was found.
+- The database refuses a score without a scale (and the other way round), a second assessment on admission, two changes of position at the same
+  minute, an unknown category, an empty site and a healing time before the ulcer was found.
+- The activity log gives the risk and the category, never where the ulcer is. Anonymising a person clears where.
 
 ## Sources
 
-- Eggins S and Slade D, "Communication in clinical handover: improving the safety and quality of the patient experience", Journal of Public
-  Health Research 2015: the World Health Organization lists improved communication in handover among its top five patient safety solutions, and
-  SBAR and its variants (iSBAR, iSoBAR) are the tools most often recommended.
-- Australian Commission on Safety and Quality in Health Care, OSSIE guide to clinical handover improvement.
+- NICE CG179: assess and document pressure ulcer risk for adults admitted to secondary care; consider a validated scale (Braden, Waterlow or
+  Norton) to support clinical judgement; reassess when clinical status changes; offer adults at high risk a skin assessment by a trained
+  healthcare professional; change the position of adults at risk at least every 6 hours and at high risk at least every 4 hours.
+- NPIAP, EPUAP and PPPIA international guideline (2019) classification: category or stage 1 to 4, unstageable, and suspected deep tissue injury;
+  mucosal membrane pressure injuries are recorded but not categorised; device-related injuries are categorised in the same way.
 
 ## Not in this version
 
-- No shift times or rota, no handover for one person moving between wards, no medical handover, no reminder when a handover waits, and no
-  printing.
+- The scales' questions are not built in (each clinic records the result of the scale it uses); no wound photographs, dressings, mattress or
+  equipment record; no children's assessment; no link to the incident reports.
 
-Tests: `tests/test_v163.py` (11). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. Of 59 deliberate breaks of the new code, 58 are caught. The one left changes nothing: with one open handover per ward, the order of the open ones does not matter. Not yet run on PostgreSQL or in a browser.
+Tests: `tests/test_v163.py` (10). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. Of 74 deliberate breaks of the new code, 73 are caught. The one left changes nothing: a blank score already becomes no score. Not yet run on PostgreSQL or in a browser.

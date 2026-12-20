@@ -1,4 +1,4 @@
-"""French for version 0.180: the recovery room and the Aldrete score."""
+"""French for version 0.181: the recovery room and the Aldrete score."""
 
 STAFF136 = {
     'Aldrete scores': 'Scores d’Aldrete',

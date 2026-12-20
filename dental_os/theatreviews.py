@@ -80,9 +80,9 @@ def day():
         flash(str(exc), "error")
         d = T.day(db, g.clinic, None)
     sessions = {}
-    for s in TS.for_day(db, g.clinic["id"], d["date"]):          # 0.178
+    for s in TS.for_day(db, g.clinic["id"], d["date"]):          # 0.179
         sessions.setdefault(s["theatre_id"], []).append(s)
-    moved = MR.moved_ids(db, g.clinic["id"], [c["id"] for t in d["theatres"] for c in t["cases"]])          # 0.182
+    moved = MR.moved_ids(db, g.clinic["id"], [c["id"] for t in d["theatres"] for c in t["cases"]])          # 0.183
     return render_template("theatre_day.html", d=d, theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], sessions=sessions, moved=moved, **_words())
 
 
@@ -95,13 +95,13 @@ def report():
     try:
         data = T.report(get_db(), g.clinic, start, end)
         from .services import surgicalcounts as SC
-        counted = SC.report(get_db(), g.clinic["id"], start, end)                  # 0.174
-        checked = WC.report(get_db(), g.clinic["id"], start, end)                  # 0.176
-        used = TS.report(get_db(), g.clinic, start, end)                          # 0.178
-        team = TT.report(get_db(), g.clinic, start, end)                          # 0.179
-        recov = RC.report(get_db(), g.clinic, start, end)                         # 0.180
-        urgency = SU.report(get_db(), g.clinic, start, end)                       # 0.181
-        moves = MR.report(get_db(), g.clinic, start, end)                         # 0.182
+        counted = SC.report(get_db(), g.clinic["id"], start, end)                  # 0.175
+        checked = WC.report(get_db(), g.clinic["id"], start, end)                  # 0.177
+        used = TS.report(get_db(), g.clinic, start, end)                          # 0.179
+        team = TT.report(get_db(), g.clinic, start, end)                          # 0.180
+        recov = RC.report(get_db(), g.clinic, start, end)                         # 0.181
+        urgency = SU.report(get_db(), g.clinic, start, end)                       # 0.182
+        moves = MR.report(get_db(), g.clinic, start, end)                         # 0.183
     except T.TheatreError as exc:
         flash(str(exc), "error")
     return render_template("theatre_report.html", r=data, start=start, end=end, priorities=T.PRIORITIES, cancel_reasons=T.CANCEL_REASONS, counted=counted,
@@ -185,7 +185,7 @@ def active(tid):
     return _do(lambda: T.set_active(get_db(), g.clinic, g.user, tid, on), "The theatre is back in use." if on else "The theatre is out of use.", url_for("theatre.setup"))
 
 
-# ----------------------------------------------------------------------------------------------------------------------------- anaesthetic record (0.156)
+# ----------------------------------------------------------------------------------------------------------------------------- anaesthetic record (0.157)
 def _awords():
     from .services import anaesthesia as AN
     return {"plans": AN.PLANS, "asa_words": AN.ASA, "missing_words": AN.MISSING}
@@ -344,7 +344,7 @@ def waiting_remove(eid):
                 _back(url_for("theatre.patient", pid=row["patient_id"])))
 
 
-# ----------------------------------------------------------------------------------------------------------------------------- surgical counts (0.174)
+# ----------------------------------------------------------------------------------------------------------------------------- surgical counts (0.175)
 def _cwords():
     from .services import surgicalcounts as SC
     return {"kinds": SC.KINDS, "stages": SC.STAGES, "hows": SC.HOW, "items": SC.ITEMS, "item_words": SC.ITEM_WORDS, "state_words": SC.STATE_WORDS}
@@ -383,7 +383,7 @@ def count_resolve(cid, count_id):
                "The resolution is recorded.", url_for("theatre.counts", cid=cid))
 
 
-# ----------------------------------------------------------------------------------------------------------------- implants and consumables (0.175)
+# ----------------------------------------------------------------------------------------------------------------- implants and consumables (0.176)
 @bp.get("/theatre/case/<int:cid>/items")
 @clinical_required
 def items(cid):
@@ -453,7 +453,7 @@ def implants():
     return render_template("theatre_implants.html", lot=lot, rows=rows)
 
 
-# ----------------------------------------------------------------------------------------------------------------------------- WHO checklist (0.176)
+# ----------------------------------------------------------------------------------------------------------------------------- WHO checklist (0.177)
 @bp.get("/theatre/case/<int:cid>/checklist")
 @clinical_required
 def checklist(cid):
@@ -475,7 +475,7 @@ def checklist_answer(cid, phase):
                                  (f.get("at") or "").strip() or None), "The checklist is answered and the step is done.", url_for("theatre.checklist", cid=cid))
 
 
-# --------------------------------------------------------------------------------------------------------------------- preference cards (0.177)
+# --------------------------------------------------------------------------------------------------------------------- preference cards (0.178)
 @bp.route("/theatre/cards", methods=["GET", "POST"])
 @clinical_required
 def cards():
@@ -511,7 +511,7 @@ def card_item(card_id):
                "The card is saved.", url_for("theatre.card", card_id=card_id))
 
 
-# ------------------------------------------------------------------------------------------------------------------------- sessions (0.178)
+# ------------------------------------------------------------------------------------------------------------------------- sessions (0.179)
 @bp.route("/theatre/sessions", methods=["GET", "POST"])
 @clinical_required
 def sessions():
@@ -542,7 +542,7 @@ def session_cancel(sid):
                url_for("theatre.sessions", date=row["day"]))
 
 
-# ----------------------------------------------------------------------------------------------------------------------------- team (0.179)
+# ----------------------------------------------------------------------------------------------------------------------------- team (0.180)
 @bp.route("/theatre/case/<int:cid>/team", methods=["GET", "POST"])
 @clinical_required
 def team(cid):
@@ -568,7 +568,7 @@ def team_leave(cid, mid):
                url_for("theatre.team", cid=cid))
 
 
-# ------------------------------------------------------------------------------------------------------------------------- recovery (0.180)
+# ------------------------------------------------------------------------------------------------------------------------- recovery (0.181)
 def _scores(f):
     return {k: _whole(f.get(k)) for k, _l, _w in RC.CRITERIA}
 
@@ -628,7 +628,7 @@ def recovery_discharge(sid):
                "The person has left recovery.", url_for("theatre.recovery_stay", sid=sid))
 
 
-# -------------------------------------------------------------------------------------------------------------------------- urgency (0.181)
+# -------------------------------------------------------------------------------------------------------------------------- urgency (0.182)
 @bp.route("/theatre/case/<int:cid>/urgency", methods=["GET", "POST"])
 @clinical_required
 def urgency(cid):

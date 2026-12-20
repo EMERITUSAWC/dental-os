@@ -1,31 +1,36 @@
-# Changes in 0.169: ward safety board
+# Changes in 0.169: food and drink chart
 
-The safety checks built from 0.160 to 0.168 each have their own board. A ward team at its safety huddle needs them together, for the people in
-its beds. This version adds one page for that.
+The 'MUST' screen (0.166) tells staff, for a person at medium risk, to record food intake for 3 days and then decide whether intake is adequate.
+There was nowhere to record it. This version adds the chart and its review.
 
 ## What changes
 
-- **Ward safety board** (`/safety`, linked from the wards page), for clinical staff, for all wards or one: one row per person in a bed, with
-  the bed, the person and their age, and a cell for each check:
-  - NEWS2: the latest score and level, from the readings not struck out;
-  - sepsis: an open screen, red when its band is high or moderate;
-  - VTE: the latest assessment, amber when the risk is increased;
-  - pressure ulcers: the latest risk;
-  - falls: whether assessed, and the falls this stay;
-  - nutrition: the latest 'MUST' risk;
-  - delirium: the latest 4AT band, or the clinical assessment's outcome once recorded.
-- A check is marked missing only where it is due for the person's age: NEWS2 and VTE from 16, pressure ulcers and 'MUST' from 18, falls and
-  delirium from 65. Each ward shows how many people are missing each check.
-- Nothing new is stored; the page reads what the other pages recorded.
+- **Food and drink chart** for each stay (`/food/visit/<id>`, linked from the nutrition pages), for clinical staff:
+  - each meal or snack (breakfast, mid-morning, lunch, afternoon, supper, evening, other) with how much was eaten (none, a quarter, half,
+    three quarters, all), whether a nutritional supplement was taken, and drinks in millilitres;
+  - an entry put in by mistake is struck out with a reason and stays on the chart, crossed out;
+  - the chart by day, newest first, with the drinks total and the share of meals with half or more eaten.
+- **Review after 3 days**: once 3 days have passed since a medium-risk screen, a clinician records whether intake was adequate. The software
+  does not decide that; the clinician does.
+- **Board** (`/food`): people on a 3-day chart, with the day they are on or "review due", and people whose latest review found intake
+  inadequate.
 
-## Sources
+## Rules the code keeps
 
-- The ages follow the guidance behind each check: NICE NG89 and NG253 (16 and over), NICE CG179 and CG32 (adults), NICE NG249 and CG103 (65 and
-  over).
+- A meal needs how much was eaten, and the other way round; a supplement goes with a meal; drinks are whole millilitres from 1 to 3000; an
+  entry needs a meal or a drink; no entry before the stay began; one review per medium-risk screen, not before 3 days have passed.
+- The database refuses a meal without its portion, an empty entry, a supplement with no meal, drinks out of range, a struck entry without its
+  reason, time and person, and a second review of the same screen.
+
+## Source
+
+- BAPEN, 'MUST' flowchart and guide: in hospital, medium risk means observe by documenting dietary intake for 3 days; if adequate, little
+  concern and repeat screening; if inadequate, clinical concern: follow local policy, set goals, improve and increase overall intake.
 
 ## Not in this version
 
-- No safety cross or day-by-day tally, no printing, no huddle notes, and no check for children.
+- No energy or protein counts, no menu or ward kitchen link, no fluid targets (fluid balance is 0.111 and stays separate), and no chart for
+  people who are not on a stay.
 
-Tests: `tests/test_v169.py` (5). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. All 32 deliberate breaks of
-the new code are caught. Not yet run on PostgreSQL or in a browser.
+Tests: `tests/test_v169.py` (8). Run alone, and with `tests.test_v09`, `tests.test_v57` and `tests.test_v166`, on SQLite: all passed. All 65
+deliberate breaks of the new code are caught. Not yet run on PostgreSQL or in a browser.

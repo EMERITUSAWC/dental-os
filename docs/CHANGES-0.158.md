@@ -1,39 +1,38 @@
-# Changes in 0.158: alerts for critical, urgent and significant unexpected imaging findings
+# Changes in 0.158: antibiotic stewardship by WHO AWaRe group
 
-Imaging orders (0.85) keep the report, but a finding that needs someone to act could sit unread in the record. Lab results have had critical
-alerts since 0.95; imaging had none. This version adds fail-safe alerts on imaging reports, built on the Royal College of Radiologists (RCR)
-standards for communicating reports and alert notification (2016), as quoted by the Health Services Safety Investigations Body (HSSIB).
+Prescriptions (0.62) keep every antibiotic a clinic writes, but nothing showed whether the clinic leans on the antibiotics that drive
+resistance. This version adds an antibiotic stewardship page built on the WHO AWaRe classification (Access, Watch, Reserve) and the target that
+world leaders set at the UN General Assembly in September 2024: at least 70% of antibiotics used for human health should come from Access.
 
 ## What changes
 
-- On a person's imaging page, a clinician can raise one alert on a written report (checked or not): **critical or urgent** (action needed at
-  once, or a medical review within 24 hours) or **significant unexpected finding** (the reporter judges it important; no set time).
-- **Imaging alerts** page (`/imagingorders/alerts`, linked from the imaging worklist with the number open): every open alert, critical first,
-  with how long it has been open; a critical or urgent alert open more than 24 hours is marked. A different clinician takes responsibility by
-  saying who told them and how, and what happens next. The last 20 acknowledged alerts are listed.
-- **Alerts report** for up to a year: alerts raised by kind, how many acknowledged, the median hours to acknowledgement, the share of critical or
-  urgent alerts acknowledged within 24 hours, and how many are still open past 24 hours.
+- A manager marks each drug in the clinic's own drug list as Access, Watch, Reserve or not an antibiotic (`/stewardship`, linked from the
+  registers page and the drug list).
+- **Antibiotic stewardship report** for up to a year: antibiotic lines on issued prescriptions by group, the Access share against the 70% line
+  with a mark when it is below, each Reserve line (date, person, prescriber, drug) for review, and how many active drugs nobody has marked yet.
+- The report uses each drug's group as marked now, so marking a drug later also sorts its earlier prescriptions.
 
 ## Rules the code keeps
 
-- Only clinical staff raise or acknowledge alerts; front desk cannot see the page.
-- One alert per exam, and only once a report is written.
-- The person who raised an alert cannot acknowledge it (the RCR asks for a record of who took responsibility for acting on the report).
-- The database refuses a second alert on an exam, another kind of alert, an acknowledgement by the person who raised it, an acknowledgement
-  without who told them or the next step, and an acknowledgement dated before the alert.
-- The activity log says an alert was raised (with its kind) or acknowledged, never the words typed. Anonymising a person clears them.
+- Only a manager marks groups; anyone on the staff who can see clinical records can read the report; front desk cannot.
+- The database refuses any group other than Access, Watch, Reserve, not an antibiotic, or blank (not marked yet).
+- Cancelled prescriptions are left out, and so are drugs marked as not an antibiotic or not marked.
+- The activity log says a group was set and which group, never a person or a medicine name.
 
 ## Sources
 
-- Health Services Safety Investigations Body, "Failures in communication or follow-up of unexpected significant radiological findings",
-  investigation report, quoting the RCR standards for the communication of radiological reports and fail-safe alert notification (2016):
-  critical and urgent findings need emergency action as soon as possible or medical evaluation within 24 hours; significant unexpected
-  findings have no set time frame; IT systems should keep a permanent audit trail of who has read the report and who has taken responsibility
-  for acting upon it.
+- World Health Organization, news release of 26 September 2024 on the UN General Assembly political declaration on antimicrobial resistance:
+  "at least 70% of antibiotics used for human health globally should belong to the WHO Access group".
+- WHO AWaRe classification of antibiotics: Access, Watch and Reserve groups.
 
 ## Not in this version
 
-- No text message, email or page to the referrer; no escalation to a second person when the 24 hours pass; no read receipts (the HSSIB found
-  opening a report is not a reliable acknowledgement); no alert raised by the reporting screen itself; no link to the lab alerts list.
+- No AWaRe list is shipped: WHO updates it, and a group typed from memory would be wrong, so each clinic marks its own list.
+- No days of therapy or defined daily doses, no per-prescriber league table, no ward or diagnosis breakdown, no alerts when a Reserve drug is
+  written, and no link to lab culture results.
 
-Tests: `tests/test_v158.py` (9). Tests near the change (1,490) passed on SQLite. 53 deliberate breaks of the new code: 52 caught after 2 tests were added for 6 that first got through. The one left (dropping the guard for an empty list of exams) changes nothing on SQLite, which accepts an empty `IN ()`; PostgreSQL refuses it, and the test of an empty list covers that there.
+## Tests
+
+`tests.test_v158` (5).
+
+Tests near the change (217) passed on SQLite. 26 deliberate breaks of the new code: all caught, after one test was added for the one that first got through (rounding of the Access share).

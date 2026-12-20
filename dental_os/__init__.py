@@ -469,7 +469,7 @@ def create_app(test_config=None):
     app.register_blueprint(cervicalviews.bp)
     app.register_blueprint(stewardviews.bp)
     app.register_blueprint(sepsisviews.bp)
-    app.register_blueprint(childobsviews.bp)                                   # 0.185
+    app.register_blueprint(childobsviews.bp)                                   # 0.186
     app.register_blueprint(vteviews.bp)
     app.register_blueprint(pressureviews.bp)
     app.register_blueprint(handoverviews.bp)

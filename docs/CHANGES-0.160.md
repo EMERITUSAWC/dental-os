@@ -1,45 +1,43 @@
-# Changes in 0.160: screens for suspected sepsis in people aged 16 or over
+# Changes in 0.160: ambulance pre-alerts and handovers
 
-Sepsis kills when antibiotics come late. The emergency board (0.136) shows NEWS2 scores, but nothing timed the steps that follow a suspicion of
-sepsis. This version adds sepsis screens built on the NICE guidance for suspected sepsis in people aged 16 or over in acute hospital settings
-(NG253; its recommendations are dated 2024 and 2025).
+The emergency department (0.86) records that a person came by ambulance, but not the ambulance itself: when the crew rang ahead, when it arrived
+outside, or how long the crew waited to hand the person over. Long handover waits keep ambulances off the road. This version records each
+ambulance from the pre-alert to the handover and measures the wait against the limits NHS England set in a letter of 15 November 2017.
 
 ## What changes
 
-- On a person's **sepsis screens** page (linked from their emergency page), a clinician records a screen on the visit going on: the NEWS2 score
-  and whether there is another high-risk criterion (or a single parameter scoring 3 caused by the infection), another moderate-risk criterion,
-  or clinical concern. The band is worked out from these:
-  - high risk: NEWS2 7 or more, or a high-risk criterion: antibiotics within 1 hour;
-  - moderate risk: NEWS2 5 or 6, or a moderate-risk criterion: a review with the lactate result within 1 hour;
-  - low risk: NEWS2 1 to 4, or 0 with concern: a review within 1 hour, and antibiotics may be held back for up to 6 hours;
-  - very low risk: NEWS2 0 with no concern: no set times.
-- The steps are recorded with their times: the clinical review, the lactate and the antibiotics. The screen is closed as treated for sepsis or as
-  not sepsis.
-- **Sepsis screens** board (`/sepsis`, linked from the emergency board): open screens, high risk first, with the minutes since the screen and
-  what is overdue. **Sepsis report** for up to a year: screens by band and outcome, still open, the share of high-risk screens with antibiotics
-  within 1 hour, the median minutes to antibiotics, and the share of moderate and low-risk screens reviewed within 1 hour.
+- **Ambulances** page (`/ed/ambulances`, linked from the emergency department board), for clinical staff:
+  - a **pre-alert**: the ambulance service, the call sign, when it is expected and what the crew said (for example age, time, mechanism,
+    injuries, signs and treatment);
+  - the **arrival** outside the department, which starts the clock, for an expected ambulance or for one that came without a pre-alert;
+  - the **handover**: a clinician accepts the person from a named crew member onto the emergency visit of a person registered as arriving by
+    ambulance;
+  - an expected ambulance that does not come is taken off with a reason: taken to another hospital, not brought in, entered twice, other.
+- Ambulances waiting to hand over are shown longest first, with the minutes waited marked within 15 minutes, past 15, past 30 (escalate) and
+  past 60 (serious incident).
+- **Handover report** for up to a year: ambulances arrived, how many had a pre-alert, how many were handed over, the median minutes to
+  handover, the share within 15 minutes, how many went past 30 and past 60, and how many have not been handed over.
 
 ## Rules the code keeps
 
-- Only clinical staff; only on a visit that is going on; only for a person with a date of birth who is 16 or over on the day of the screen.
-- One open screen per visit. Each step once, not before the screen and not in the future.
-- A screen is closed only after the review; closed as treated only after the antibiotics; not before its last step.
-- The database refuses a band that does not match the score and criteria, a step before the screen, an outcome without a closing time (or the
-  other way round), a closed screen without a review, and a treated screen without antibiotics.
-- The code does not read observations or decide that someone has sepsis: the score and the criteria are the clinician's.
-- The activity log gives the band and the outcome, nothing else.
+- An arrival cannot be before its pre-alert, a handover cannot be before the arrival, and no time can be in the future.
+- A handover needs an emergency visit that is going on, for a person registered as arriving by ambulance; each visit takes one ambulance.
+- Only an expected ambulance can arrive from a pre-alert or be cancelled; a handed over ambulance cannot be handed over again.
+- The database refuses the same visit on two ambulances, a handover without a person, a visit, a crew member or an accepting clinician, a
+  handover before the arrival, an arrival before the pre-alert, a pre-alert without an expected time, and a cancel without a reason or after
+  an arrival.
+- The activity log says what happened (and the cancel reason), never the crew's words or the crew member's name. Anonymising a person clears
+  both.
 
 ## Sources
 
-- NICE, suspected sepsis in people aged 16 or over, "Managing suspected sepsis" (NG253), recommendations 1.8: high risk (NEWS2 7 or above, or
-  below 7 with other high-risk criteria) needs broad-spectrum antibiotics within 1 hour of calculating the NEWS2 score; moderate risk (NEWS2 5 or
-  6) needs a review with venous lactate results within 1 hour; low risk (NEWS2 1 to 4, or 0 with clinical concern) needs a review within 1 hour
-  and antibiotics may be deferred for up to 6 hours after the first score.
+- NHS England, letter on ambulance handovers from Professor Keith Willett, Professor Jonathan Benger and Pauline Philip, 15 November 2017:
+  hospitals must always accept handover within 15 minutes of an ambulance arriving at the emergency department, must enact an escalation
+  protocol when handover passes 30 minutes, and must raise a serious incident for any handover longer than 60 minutes.
 
 ## Not in this version
 
-- The NEWS2 score is typed in, not taken from the readings on the nursing page; no list of the high and moderate-risk criteria themselves (the
-  clinician ticks that one applies); no children's screen; no separate screen for pregnancy (the maternity early warning chart is 0.140); no
-  fluids, blood cultures or senior review times; no alert to a manager when a step is overdue.
+- No link to an ambulance service's own system, no automatic arrival time from a vehicle, no escalation message to a manager, no crew
+  turnaround (clear) time, and the limits are the same for every clinic.
 
-Tests: `tests/test_v160.py` (10). 66 deliberate breaks of the new code: all caught, after 3 tests were added for the 8 that first got through.
+Tests: `tests/test_v160.py` (12). 60 deliberate breaks of the new code: all caught, after 2 tests were added for the 7 that first got through.

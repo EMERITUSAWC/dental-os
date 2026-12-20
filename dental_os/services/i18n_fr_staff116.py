@@ -1,4 +1,4 @@
-"""French for version 0.165: nutrition screening with 'MUST'."""
+"""French for version 0.166: nutrition screening with 'MUST'."""
 
 STAFF116 = {
     'Acutely ill, with no intake for more than 5 days (or likely)': 'Malade aigu, sans apport depuis plus de 5 jours (ou probable)',

@@ -1,41 +1,47 @@
-# Dental OS 0.173: part supply and owings
+# Dental OS 0.173: repeat prescriptions
 
-Pharmacy could only hand over a prescription item once, in one go. When the shelf held less than the person needed, the clinic had to either hand over nothing or lose track of what was still owed. This step adds part supply with an owing.
+Pharmacy had no repeats. A person on a long-term medicine needed a new prescription written every month. This step adds repeat prescriptions, laid out like NHS England's electronic repeat dispensing (eRD).
 
 ## What it does
 
-- On the pharmacy page, each dispense takes an optional Owed number. A clinician hands over what there is and records how many are owed. The first part is dispensed and charged as before.
-- Open owings are listed on the pharmacy page, the soonest last day first, with how much in-date stock there is and a mark when there is not enough or the time has passed.
-- Handing over the rest is part of the same dispense: stock comes out of the soonest-expiring batches in date (as since 0.107), each batch is kept on the owing, the dispense's quantity and amount go up, and a separate charge for the rest goes on the account at the unit price the first part was charged at. A later price change does not alter it.
-- The medicines are checked again against the person's allergies and medicines. A stop needs a dentist or a manager to write why. A controlled medicine needs a manager, as for any dispense.
-- An owing can be closed as not needed, with a reason (for example, the person got it elsewhere).
-- Taking the dispense back (a manager, as before) returns every batch of both parts to stock, voids both charges, and closes an open owing.
-- Nothing is handed over for a person with a standing death record, or when the prescription or the dispense is no longer live.
-- Time limits, UK rules as a safe default: a controlled medicine within 28 days of the prescription date, counting the prescription day as day 1 (the stricter reading); any other medicine within six months beginning with the prescription date.
-- The audit trail says `pharmacy.owe`, `pharmacy.owing_supplied` and `pharmacy.owing_closed`, with numbers only.
+- A dentist or a manager opens a written prescription and authorises it as a repeat: the number of issues (2 to 13, this prescription being issue 1) and the days between issues (7 to 91, 28 by default). A repeat covers at most a year (issues times days, 366 at most). NHS England: a batch covers "up to 12 months", at most 13 issues, usually 28 days apart.
+- A prescription with a controlled medicine cannot be repeated. NHS England says eRD "should not be used" for controlled drugs.
+- Before each later issue a clinician asks the person two questions and ticks both: they still take each medicine as written, and there is no reason not to supply it. Without both ticks no issue is made, and the page says to put the repeat on hold for the prescriber instead. NHS England: dispensers "must ask patients if they require all items on their prescription before each issue" and check the medicines are "still safe and appropriate"; Community Pharmacy England asks teams to identify concerns that need referral back to the prescriber.
+- Medicines the person does not need this time can be left out of that issue. The count left out is kept on the issue.
+- Each medicine is checked again against the person's allergies and medicines (the same checks as writing a prescription). A stop warning means no issue is made. A medicine that has left the clinic's list, or has become controlled, also stops the issue.
+- An issue is due one interval after the one before. It can be made from seven days before its due day (the Spine sends the next issue to the pharmacy seven days ahead), and earlier only with a reason, such as a holiday.
+- Each issue is a new prescription, copied from the authorising one, so printing, the pharmacy check code, dispensing, stock and charges work as for any prescription, and the rule of one live dispense per item still holds.
+- A clinician can put a repeat on hold with what the prescriber needs to look at. Only a dentist or a manager can take it off hold or cancel the rest of it, with a reason.
+- Cancelling the authorising prescription cancels the rest of the repeat. Cancelling one issue's prescription does not.
+- No repeat is authorised, and no issue is made, for a person with a standing death record or an archived record.
+- After the last issue the repeat is finished, and the pages say the person needs a new prescription.
+- Pages: Repeats due (`/repeats`, linked from Pharmacy), a person's repeats (`/patients/<id>/repeats`, linked from Prescriptions), one repeat with its issues (`/repeats/<id>`), and the authorise page (`/prescriptions/<id>/repeat`, a Repeat link beside each prescription).
+- The audit trail says `repeat.authorise`, `repeat.issue`, `repeat.hold`, `repeat.resume` and `repeat.cancel` with numbers only, never the words typed.
+
+## A fault fixed on the way
+
+`rx_patient.html` (since 0.58) read `x.items`, which in Jinja is the dictionary's own `items` method, not the list of medicines. So a person's Prescriptions page failed with a server error as soon as they had one prescription. No test opened that page with a prescription on it. It now reads `x['items']`, and `tests.test_v173` opens it with one.
 
 ## Database
 
-- `dispense_owings`: one per dispense (`dispense_id UNIQUE`); owed quantity above 0; status open, supplied or cancelled; a close time exactly when it is not open; a reason when cancelled; a charge only when supplied.
-- `owing_batches`: the batches the rest came from (`UNIQUE (owing_id, batch_move_id)`).
-- The existing rule of one live dispense per item is unchanged.
-- Privacy: `dispense_owings` is in `DIRECT`, `owing_batches` is its child. Anonymising clears the safety reason and replaces the close reason with `[removed]`.
+- `repeat_series`: one per authorising prescription (`UNIQUE (clinic_id, prescription_id)`); issues 2 to 13; interval 7 to 91; issues times interval at most 366; status active, on hold, finished or cancelled; a hold reason exactly when on hold; an end reason when cancelled.
+- `repeat_issues`: one row per issue (`UNIQUE (series_id, issue_no)`), and each issue's prescription belongs to one repeat only (`UNIQUE (prescription_id)`); both questions must be 1.
+- Privacy: `repeat_series` is in `DIRECT`, `repeat_issues` is its child. Merging two records moves the repeat with the person. Anonymising the person replaces the hold reason, the cancel reason and any early reason with `[removed]`.
 
 ## Not built
 
-- The limits are the UK's. A country setting for other limits is not built; Ghana's Pharmacy Council rules on owings were not checked.
-- An owing is handed over in one go; the rest cannot itself be split again.
-- No printed owing slip for the person yet.
-- Repeat issues (0.172) and owings work together only through the pharmacy page; the repeat page does not show owings.
+- No link to a national prescription service: there is no Spine, nomination or electronic claim here.
+- Leaving a medicine out applies to that issue only. In eRD a pharmacy can mark an item "Not dispensed" so that it is cancelled from later issues; here the prescriber cancels the repeat and writes a new one.
+- The prescriber cannot set a different interval per medicine, or specific dates.
+- Two issues cannot be made together; each needs its own step.
 
 ## Sources
 
-- Community Pharmacy England, Dispensing controlled drugs: Schedule 2, 3 and 4 owings "must be dispensed within 28 days of the appropriate date". https://cpe.org.uk/dispensing-supply/dispensing-controlled-drugs/
-- The Human Medicines Regulations 2012, regulation 217: a prescription is not dispensed after "six months beginning with the appropriate date". https://legislation.gov.uk/uksi/2012/1916/regulation/217
-- Irish Pharmacy Union, Managing owings in community pharmacy settings (good practice: tell the person what is owed, review owings, an item with an open owing is not dispensed again until it is supplied). https://ipu.ie/ipu-review-article/managing-owings-in-community-pharmacy-settings/
+- NHS England, Electronic repeat dispensing (eRD): https://england.nhs.uk/long-read/electronic-repeat-dispensing-erd
+- Community Pharmacy England, Repeat Dispensing and eRD: https://cpe.org.uk/services-commissioning/essential-services/repeat-dispensing/
 
 ## Tests
 
-`tests.test_v173` (18 tests). Run on SQLite with the nearby modules (`test_v09`, `test_v83`, `test_v88`, `test_v107`, `test_v172`): 261 tests OK. The same modules on PostgreSQL 16: 261 tests OK.
+`tests.test_v173` (17 tests). Run on SQLite with the nearby modules (`test_v09`, `test_v17`, `test_v83`, `test_v88`, `test_v106`, `test_v145`): 314 tests OK. The same modules on PostgreSQL 16: 314 tests OK.
 
-59 deliberate breaks of the new code were tried. The first round caught 55; tests were added for a closed accounting period, the last day itself and the order of the list, and on the second round 58 of 59 are caught. The one left drops the check that the dispense is still live, which changes nothing: taking a dispense back always closes its open owing first.
+76 deliberate breaks of the new code were tried. The first round caught 66; tests were added for the rest (who made issue 1, the ended message, a held repeat that is not ready, the due day, the first question on the page, the hold button, each unique rule on issues, a held repeat ended by cancelling its prescription), and on the second round 75 of 76 are caught. The one left copies the item's controlled mark as 0, which changes nothing: a repeat cannot hold a controlled item, and an issue is refused if its medicine has become controlled.

@@ -1,38 +1,45 @@
-# Changes in 0.146: birth and death notices to the registry
+# Changes in 0.146: stillbirths and newborn deaths are reviewed
 
-Ghana's Registration of Births and Deaths Act, 2020 (Act 1027) puts a duty on the person in charge of a health facility: notify the District
-Registrar of each birth in the facility within seven days (section 16), and record each death and notify the District Registrar within seven days
-(section 23). A stillbirth is not a birth under the Act; it is registered as a foetal death on a certificate signed by a doctor or midwife (sections
-24 and 25). Until now Dental OS recorded the births and deaths but did not track whether the registry had been told.
+The maternal death review (0.144) asks what went wrong when a mother dies. Far more often it is the baby who dies: before birth, during labour,
+or in the first four weeks. WHO asks every facility to review these deaths the same way, with the cause sorted into ICD-PM groups so that the
+figures can be compared between clinics and countries. Until now Dental OS recorded a stillbirth (0.116) and a newborn's death (0.142) but had
+nowhere to review them.
 
 ## What changes
 
-- **Birth and death notices** (`/registers/civil`, linked from Registers and the death register): every live birth and stillbirth recorded with a
-  delivery, and every death recorded as at this facility, with the date the notice is due (seven days after the event). The ones still to notify
-  are listed oldest first, with the overdue ones marked, and each has a short form: the registry office, the date notified and the registry's
-  reference if one was given.
-- **Notices given** for any dates up to two years: for births, stillbirths and deaths, how many were notified on time, late, or not yet, and the
-  list of notices, with a way to strike a wrong one out.
+- **Perinatal death review**: one review for each stillbirth recorded with a delivery, and for each death in the death register of a baby under
+  28 days old. A review holds the meeting date, a short summary, when the baby died (before labour, during labour, or after birth), the ICD-PM
+  cause group, the mother's condition (M1 to M5), the three delays, whether the death was avoidable, the factors that contributed, and the
+  actions agreed with an owner and a due date.
+- **Perinatal reviews list** (`/antenatal/perinatal`): the stillbirths and newborn deaths waiting for review, the open actions with the overdue
+  ones marked, and a summary of the reviews held between two dates: how many, by timing, by cause group, by mother's condition, the delays and
+  how many were avoidable.
+- **Links**: from a stillbirth on the delivery record, from a newborn death on the Death tab, from the maternity board and from the maternal
+  death reviews page.
 
 ## Rules the code keeps
 
-- One standing notice per birth, stillbirth or death; the database refuses a second. A wrong notice is struck out with a reason from the list
-  (by a dentist or a manager) and kept, and the event goes back on the list.
-- A notice cannot be dated in the future or before the event. A birth notice is only for a live birth and a foetal death notice only for a
-  stillbirth. A death notice is only for a standing death recorded at this facility; a death recorded at home or elsewhere is not the facility's
-  to notify and is not listed.
-- A notice on the seventh day after the event counts as on time.
-- Any clinical user can record a notice: in many clinics the records clerk gives it.
-- The audit trail records what kind of notice was given, never the registry's reference. Anonymising clears the reference.
+- The cause group must belong to the timing: A1 to A6 for a stillbirth before labour, I1 to I7 during labour, N1 to N11 for a newborn death. A
+  stillbirth cannot be given the newborn timing, and a newborn death cannot be given a stillbirth timing. The database refuses a mismatch too.
+- One standing review per stillbirth and per newborn death. A wrong review is struck out with a reason from the list, and the case goes back on
+  the waiting list.
+- A review cannot be dated before the death or in the future.
+- Only a dentist or a manager records, strikes out or closes actions.
+- A newborn death whose only mark is "neonatal" is no longer on the maternal death review list (0.144): it is reviewed here instead. A maternal
+  death still waits on that list.
+- The audit trail records the cause group, never the summary, the factors or an action's words. Anonymising clears the summary and the factors.
 
-## Source
+## Sources
 
-- Registration of Births and Deaths Act, 2020 (Act 1027), sections 16, 17, 23 to 26 and 48, as published on GhaLII.
+- The ICD-PM groups and the mother's conditions as set out by WHO, The WHO application of ICD-10 to deaths during the perinatal period: ICD-PM
+  (2016), and as used in Allanson and others, Applying the international classification of diseases to perinatal mortality data, South Africa,
+  Bulletin of the World Health Organization 2018 (table 2).
+- The three delays: Thaddeus and Maine, Too far to walk, Social Science and Medicine 1994.
 
 ## Not in this version
 
-- No electronic link to the Births and Deaths Registry and no printed notification form: the Act leaves the particulars to regulations.
-- The seven days are Ghana's; other countries' limits are not set per clinic yet.
-- Births at home brought in afterwards are not listed, because a delivery recorded here is taken to be a birth in the facility.
+- No printed review form and no national return.
+- Stillbirth reviews are not part of the record copy (the stillbirth belongs to the mother's delivery record).
+- No link between a stillbirth review and a later death record for a twin; each is reviewed on its own.
 
-Tests: `tests/test_v146.py` (6). All 34 deliberate breaks of the new code are caught (two only after a test was added for struck death notices).
+Tests: `tests/test_v146.py` (9). All 55 deliberate breaks of the new code are caught (four only after tests were added: a struck newborn review done again, an unknown delay, a live birth and an adult death kept off the list).

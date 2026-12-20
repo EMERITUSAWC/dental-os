@@ -1,4 +1,4 @@
-"""French for version 0.183: a sepsis screen that takes its NEWS2 from a set of nursing readings."""
+"""French for version 0.184: a sepsis screen that takes its NEWS2 from a set of nursing readings."""
 
 STAFF139 = {
     'NEWS2 score, blank to take it from the readings': 'Score NEWS2, vide pour le reprendre des relevés',

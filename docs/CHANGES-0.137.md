@@ -1,27 +1,29 @@
-# Changes in 0.137: four-hour breaches in the emergency department
+# Changes in 0.137: readings at emergency triage
 
-**Folded in at the merge (20 December 2026).** This step was first built as 0.131 on its own branch. Main already had another build's 0.130, which gives a reason for a stay over four hours from a fixed list, kept in `ed_milestones`, and counts the reasons in the waiting time report. Two ways to record the same reason would confuse staff, so at the merge this step's reason (the `breach_reason` column on `ed_episodes`, `set_breach` and its form) was taken out and 0.130's is used. The board mark for anyone over four hours, waiting or seen, and its count, are in both and stay. `tests.test_v137` now tests only the board mark. The text below is the step as first built.
-
-The waiting time report (0.86) already gave the share of stays within four hours. Managers also need to know who is over four hours now, and why
-past stays went over, so they can fix the cause. This version adds both.
+The emergency board (0.86) showed the triage level and the wait, but not how sick a person looks by their readings. Nursing readings with the
+NEWS2 early warning score (0.90) could already be recorded for anyone in the emergency department. This version brings the two together.
 
 ## What a clinic can do
 
-- **See who is over four hours** on the emergency board: each person in the department for more than four hours is marked, waiting or seen, and
-  the board counts them.
-- **Record why a stay went past four hours**, on the board or on the person's emergency page, from the clinic's list: waiting for a bed, for a
-  specialist, for test results, for transport or a transfer, kept for a clinical reason, or other. The reason can be changed.
-- **See the reasons in the waiting time report**: finished stays over four hours, by reason, and how many have no reason recorded yet.
+- **See the early warning score on the emergency board**: for each person, the NEWS2 score and risk level of the latest readings recorded on the
+  nursing page for this visit, with the time they were taken, and a link to record readings.
+- **See who has no readings yet**: an adult waiting with no readings is marked, and the board counts them.
+- **See a prompt to look at the triage level again** when the latest score is high (7 or more, which under NEWS2 calls for an emergency response)
+  while the triage level is 3, 4 or 5. The board counts these, waiting or seen. The prompt never changes the level: re-triage stays the clinician's.
+- **See readings in the waiting time report**: how many arrivals had at least one set of readings, as a share of arrivals, and the median minutes
+  from arrival to the first set.
 
 ## Rules the code keeps
 
-- A reason is only for an emergency visit that has gone past four hours: to its end once finished, or to now while the person is here. A visit
-  that is not an emergency visit, or not going on or finished, is refused.
-- The activity log says a reason was recorded and its code.
-- The reasons are this clinic's own list, for its own reviews. They are not a national list.
+- Readings struck out on the nursing page are left out everywhere.
+- NEWS2 is for adults (16 and over), as in 0.90, so children get no score, no mark and no link.
+- Nothing new is stored: the board and the report read the readings already kept by nursing.
 
 ## Not in this version
 
-- No clock that pauses, no senior review or bed request time, and no target other than four hours.
+- No paediatric score (PEWS) for children, no readings typed on the emergency page itself, and no target time for the first readings, because no
+  source for one was read for this step.
 
-Tests: `tests/test_v137.py` (7). Of 13 deliberate breaks of the new code, 12 are caught; the one that gets through drops the check that a visit is finished before its end time is used, and an emergency visit that has arrived can only be going on or finished.
+Source: the NEWS2 bands and responses of the Royal College of Physicians (2017), already built into `services/nursing.py` in 0.90.
+
+Tests: `tests/test_v137.py` (8). Of 12 deliberate breaks of the new code, all 12 are caught.
