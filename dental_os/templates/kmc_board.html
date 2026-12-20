@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Kangaroo care") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Kangaroo care") }}</h1>
+<p class="muted small">{{ _("Babies born before 37 weeks or under 2.5 kg in the last 28 days, with the kangaroo care they have had. WHO (2022) advises skin-to-skin care straight after birth, with no first period in an incubator, for as many hours a day as possible.") }}</p>
+<section class="card"><h2>{{ _("Babies born early or small") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Mother") }}</th><th>{{ _("Born") }}</th><th>{{ _("Weight (g)") }}</th><th>{{ _("First spell") }}</th><th>{{ _("Hours in the last 24 hours") }}</th></tr>
+  {% for b in rows %}<tr><td><a href="{{ url_for('maternity.kmc_baby', birth_id=b.id) }}">{{ b.mother }}</a> ({{ _("baby %(n)s", n=b.baby_order) }})</td><td class="nw">{{ b.delivered_at }}</td><td>{{ b.weight_g }}</td>
+    <td>{% if b.first_minutes is not none %}{{ _("%(n)s min", n=b.first_minutes) }}{% else %}<span class="pill bad">{{ _("Not started") }}</span>{% endif %}</td>
+    <td>{{ b.hours_24 }}{% if b.ongoing %} <span class="pill ok">{{ _("Now") }}</span>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No baby born early or small in the last 28 days.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Over a period") }}</h2>
+<form method="get" class="row inline-form"><label for="kr-s">{{ _("From") }}</label><input id="kr-s" type="date" name="start" value="{{ start }}">
+  <label for="kr-e">{{ _("To") }}</label><input id="kr-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<p>{{ _("%(n)s babies born early or small; %(k)s had kangaroo care.", n=r.babies, k=r.with_care) }}{% if r.median_first is not none %} {{ _("Median %(m)s minutes from birth to the first spell.", m=r.median_first) }}{% endif %}</p>{% endif %}</section>
+{% endblock %}

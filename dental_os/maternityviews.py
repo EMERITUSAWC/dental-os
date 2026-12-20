@@ -683,3 +683,67 @@ def pph_loss_strike(reading_id):
     from .services import pph as PPH
     back = _pph_back("pph_losses", reading_id)
     return _do(lambda: PPH.strike_loss(get_db(), g.clinic, g.user, reading_id, request.form.get("reason")), "The reading is struck out.", back)
+
+
+# ------------------------------------------------------------------------------------------------------------------- 0.145 kangaroo mother care
+@bp.get("/antenatal/kmc")
+@clinical_required
+def kmc_board():
+    from .services import kmc as KMC
+    from .services.timeutil import now_local
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(month=1, day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = KMC.report(get_db(), g.clinic, start, end)
+    except M.MaternityError as exc:
+        flash(str(exc), "error")
+    return render_template("kmc_board.html", rows=KMC.board(get_db(), g.clinic), r=data, start=start, end=end, carers=KMC.CARERS)
+
+
+@bp.get("/antenatal/kmc/baby/<int:birth_id>")
+@clinical_required
+def kmc_baby(birth_id):
+    from .services import kmc as KMC
+    try:
+        c = KMC.for_baby(get_db(), g.clinic, birth_id)
+    except M.MaternityError:
+        abort(404)
+    p = _patient(c["baby"]["patient_id"])
+    return render_template("kmc_baby.html", p=p, c=c, carers=KMC.CARERS, strike_reasons=M.STRIKE_REASONS)
+
+
+@bp.post("/antenatal/kmc/baby/<int:birth_id>/start")
+@clinical_required
+def kmc_start(birth_id):
+    from .services import kmc as KMC
+    try:
+        KMC.for_baby(get_db(), g.clinic, birth_id)
+    except M.MaternityError:
+        abort(404)
+    f = request.form
+    return _do(lambda: KMC.start(get_db(), g.clinic, g.user, birth_id, f.get("carer") or "", (f.get("at") or "").strip() or None),
+               "Kangaroo care has started.", url_for("maternity.kmc_baby", birth_id=birth_id))
+
+
+def _kmc_back(session_id):
+    row = get_db().execute("SELECT birth_id FROM kmc_sessions WHERE id = ? AND clinic_id = ?", (session_id, g.clinic["id"])).fetchone()
+    if not row:
+        abort(404)
+    return url_for("maternity.kmc_baby", birth_id=row["birth_id"])
+
+
+@bp.post("/antenatal/kmc/spell/<int:session_id>/end")
+@clinical_required
+def kmc_end(session_id):
+    from .services import kmc as KMC
+    back = _kmc_back(session_id)
+    return _do(lambda: KMC.end(get_db(), g.clinic, g.user, session_id, (request.form.get("at") or "").strip() or None), "Kangaroo care has ended.", back)
+
+
+@bp.post("/antenatal/kmc/spell/<int:session_id>/strike")
+@clinical_required
+def kmc_strike(session_id):
+    from .services import kmc as KMC
+    back = _kmc_back(session_id)
+    return _do(lambda: KMC.strike(get_db(), g.clinic, g.user, session_id, request.form.get("reason")), "The spell of care is struck out.", back)

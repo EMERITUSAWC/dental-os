@@ -4416,3 +4416,22 @@ CREATE TABLE IF NOT EXISTS blood_prices (
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (clinic_id, product)
 );
+
+-- 0.145: kangaroo mother care. WHO (15 November 2022) advises skin-to-skin care straight after birth, with no first period in an incubator, for
+-- every baby born before 37 weeks or under 2.5 kg, for as many hours a day as possible. Each spell of skin-to-skin care is kept with who gave it.
+CREATE TABLE IF NOT EXISTS kmc_sessions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  birth_id INTEGER NOT NULL REFERENCES births(id),
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  carer TEXT NOT NULL CHECK (carer IN ('mother','father','other')),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (ended_at IS NULL OR ended_at > started_at),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_kmc_sessions_birth ON kmc_sessions(clinic_id, birth_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_kmc_sessions_open ON kmc_sessions(clinic_id, birth_id) WHERE ended_at IS NULL AND void_reason = '';
