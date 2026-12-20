@@ -1,4 +1,4 @@
-# Dental OS, version 0.135
+# Dental OS, version 0.136
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.135: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.136: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -230,6 +230,8 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
   in force on the day of service. A payer's list can be imported with a start day too.
 - 0.135: charge what is clear: one button on the Not yet charged page charges every finished visit and theatre case where the clinic's diagnosis
   rules point to exactly one tariff group, and every bed stay whose ward has a rate. The rest is listed with the reason. Check first, then charge.
+- 0.136: the tariff list download for a day: the CSV on the tariff page now carries the price in force on a chosen day (today if none), with a
+  payer's dated price when a payer is chosen, so a list taken out and brought back in no longer undoes a price change.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

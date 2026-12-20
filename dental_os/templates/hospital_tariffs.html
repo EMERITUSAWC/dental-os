@@ -5,7 +5,11 @@
 <p class="muted small">{{ _("A tariff group is one price for a whole visit or a whole operation, as payers that pay by diagnosis-related groups set it (for example the NHIS G-DRG list). No list comes with Dental OS: import the one your payer has given you, because payers change their prices.") }}</p>
 <form method="get" class="card row"><label for="payer_id">{{ _("Show the prices of") }}</label>
   <select id="payer_id" name="payer_id"><option value="">{{ _("The clinic's own prices") }}</option>{% for py in payers %}<option value="{{ py.id }}" {{ 'selected' if py.id == payer_id }}>{{ py.name }}</option>{% endfor %}</select>
-  <button type="submit">{{ _("Show") }}</button> <a class="btn" href="{{ url_for('hospitalbill.tariffs_csv', payer_id=payer_id) }}">{{ _("Download as CSV") }}</a></form>
+  <button type="submit">{{ _("Show") }}</button></form>
+<form method="get" action="{{ url_for('hospitalbill.tariffs_csv') }}" class="card row">{% if payer_id %}<input type="hidden" name="payer_id" value="{{ payer_id }}">{% endif %}
+  <label for="csv_day">{{ _("Prices on") }}</label><input id="csv_day" name="day" type="date" value="{{ today }}">
+  <button type="submit">{{ _("Download as CSV") }}</button>
+  <span class="muted small">{{ _("The file carries the price in force on that day, so it reads back in without undoing a price change.") }}</span></form>
 {% if result %}<section class="card"><h2>{% if result.kept %}{{ _("Imported") }}{% else %}{{ _("Preview: nothing has been saved") }}{% endif %}</h2>
   <p>{{ _("Rows read") }}: {{ result.rows }}. {{ _("New") }}: {{ result.new }}. {{ _("Changed") }}: {{ result.changed }}. {{ _("Could not be read") }}: {{ result.problems|length }}.</p>
   {% if result.starts_on %}<p>{{ _("Prices start on") }} {{ result.starts_on }}. {{ _("Groups with a new dated price") }}: {{ result.dated }}.</p>{% endif %}
