@@ -3,7 +3,7 @@
 {% block body %}
 <h1>{{ _("Wards and beds") }}</h1>
 <p class="muted small">{{ _("Each ward shows its beds and who is in them. Put people in a bed from the lists below. A bed is let go when the person leaves or their visit is finished.") }}
-  {% if user.role == 'manager' %}<a href="{{ url_for('wards.setup') }}">{{ _("Set up wards and beds") }}</a>{% endif %}</p>
+  {% if user.role == 'manager' %}<a href="{{ url_for('wards.setup') }}">{{ _("Set up wards and beds") }}</a>{% endif %} <a href="{{ url_for('vte.worklist') }}">{{ _("VTE assessments") }}</a></p>
 {% macro bed_picker(name, beds, label) %}
 <select name="{{ name }}" aria-label="{{ label }}">{% for f in beds %}<option value="{{ f.id }}">{{ f.ward_name }}: {{ f.label }}</option>{% endfor %}</select>
 {% endmacro %}

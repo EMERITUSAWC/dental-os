@@ -4745,3 +4745,32 @@ CREATE TABLE IF NOT EXISTS sepsis_screens (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_sepsis_screen ON sepsis_screens(visit_id) WHERE closed_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_sepsis_screens_patient ON sepsis_screens(clinic_id, patient_id);
+
+-- 0.155: venous thromboembolism risk assessment for people admitted aged 16 or over (services/vte.py)
+CREATE TABLE IF NOT EXISTS vte_assessments (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  kind TEXT NOT NULL CHECK (kind IN ('admission','review')),
+  vte_risk TEXT NOT NULL CHECK (vte_risk IN ('increased','not_increased')),
+  bleeding_risk TEXT NOT NULL CHECK (bleeding_risk IN ('increased','not_increased')),
+  plan TEXT NOT NULL CHECK (plan IN ('drug','mechanical','both','none')),
+  info_given INTEGER NOT NULL DEFAULT 0 CHECK (info_given IN (0,1)),
+  assessed_at TEXT NOT NULL,
+  assessed_by INTEGER NOT NULL REFERENCES users(id),
+  CHECK (vte_risk = 'increased' OR plan = 'none'),
+  CHECK (vte_risk = 'not_increased' OR plan = 'none' OR info_given = 1)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_vte_admission_assessment ON vte_assessments(visit_id) WHERE kind = 'admission';
+CREATE INDEX IF NOT EXISTS idx_vte_assessments_patient ON vte_assessments(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_vte_assessments_visit ON vte_assessments(clinic_id, visit_id);
+CREATE TABLE IF NOT EXISTS vte_doses (                    -- the first dose of drug prophylaxis on a stay
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL UNIQUE REFERENCES visits(id),
+  given_at TEXT NOT NULL,
+  given_by INTEGER NOT NULL REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_vte_doses_patient ON vte_doses(clinic_id, patient_id);
