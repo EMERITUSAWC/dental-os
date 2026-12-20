@@ -85,6 +85,16 @@ class Supply(Svc):
         self.assertIsNone(OW.get(self.conn, 1, oid)["procedure_id"])
         self.assertEqual(PH.get_dispense(self.conn, 1, did)["amount_p"], 0)
 
+    def test_a_closed_period_refuses_the_charge(self):
+        from dental_os.services import periodlock
+        import datetime as _dt
+        _item, _did, oid = self.owe()
+        periodlock.set_lock(self.conn, self.clinic, 1, (self.t0 - _dt.timedelta(days=1)).isoformat(), "Closed")
+        self.conn.commit()
+        self.assertNotEqual(self.orefused(OW.supply, self.user("asst"), oid, now=self.on(-2)), "")
+        OW.supply(self.conn, self.clinic, self.user("asst"), oid, now=self.on(0))
+        self.conn.commit()
+
     def test_not_enough_stock(self):
         item, did, oid = self.owe(qty=10, owed=5, have=12)
         self.assertNotEqual(self.orefused(OW.supply, self.user("asst"), oid, now=self.on(1)), "")
