@@ -77,4 +77,5 @@ def seed(conn, clinic_id):
     conn.execute("INSERT INTO recalls(clinic_id, patient_id, type_id, due_on) VALUES (?,?,?,?)",
                  (cid, ids[7], recalls.ensure_default_type(conn, cid), (today - timedelta(days=12)).isoformat()))
     conn.commit()
-    return f"Added {len(PEOPLE)} demo patients and {len(plan) + 1} appointments."
+    from . import demolab                       # the lab and pharmacy part, kept in its own file
+    return f"Added {len(PEOPLE)} demo patients and {len(plan) + 1} appointments. " + demolab.seed_lab(conn, cid)

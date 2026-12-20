@@ -1023,4 +1023,12 @@ def create_app(test_config=None):
         conn = dbmod.connect(app.config["DATABASE"])
         click.echo(seed(conn, clinic_id))
 
+    @app.cli.command("seed-demo-lab")
+    @click.option("--clinic-id", type=int, prompt="Clinic id (see list-clinics)")
+    def seed_demo_lab(clinic_id):
+        """Add made-up lab and pharmacy data to a clinic that already has the demo patients. Not real people or results."""
+        from .demolab import seed_lab
+        conn = dbmod.connect(app.config["DATABASE"])
+        click.echo(seed_lab(conn, clinic_id))
+
     return app

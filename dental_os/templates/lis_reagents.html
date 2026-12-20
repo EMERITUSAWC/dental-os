@@ -16,7 +16,7 @@
 {% if rows %}<table><thead><tr><th>{{ _("Test") }}</th><th>{{ _("Reagent name") }}</th><th>{{ _("Lot number") }}</th><th>{{ _("Expires on") }}</th><th>{{ _("Status") }}</th><th></th></tr></thead><tbody>
 {% for r in rows %}<tr><td>{{ r.test_name }}</td><td>{{ r.name }}</td><td>{{ r.lot }}</td><td>{{ r.expires_on }}</td><td>{{ _(states[r.state]) }}{% if r.retire_reason %}: {{ r.retire_reason }}{% endif %}</td>
 <td>{% if r.status == 'active' %}<form method="post" action="{{ url_for('lis.reagent_retire', rid=r.id) }}" class="row"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
-  <input name="reason" maxlength="200" placeholder="{{ _('Reason') }}" required><button type="submit">{{ _("Retire") }}</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
+  <input name="reason" maxlength="200" placeholder="{{ _('Reason') }}" aria-label="{{ _('Reason') }}" required><button type="submit">{{ _("Retire") }}</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
 {% else %}<p>{{ _("No reagent lots yet.") }}</p>{% endif %}</section>
 <section class="card"><h2>{{ _("Record a calibration") }}</h2>
 <form method="post" action="{{ url_for('lis.calibration_add') }}" class="row"><input type="hidden" name="_csrf" value="{{ csrf_token }}">

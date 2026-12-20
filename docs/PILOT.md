@@ -92,6 +92,12 @@ Run it side by side with the paper process for ten working days. Judge it on the
 | A dispensed medicine takes the earliest-expiry batch | Stock counts match a physical count at day 10 |
 | A shared result opens on the patient's phone and a withdrawn one stops | Both checked on a real phone |
 
+To get a demo ready in one command, on a separate training clinic (never the live one): `python -m flask seed-demo --clinic-id 2`. It
+adds made-up patients, five lab orders in every stage (one critical result waiting for release, one result already shared), control runs
+and reagent lots that are in order, two medicines in stock (one to reorder, one expiring soon) and two prescriptions (one dispensed, one
+waiting). If the clinic already has the demo patients, `python -m flask seed-demo-lab --clinic-id 2` adds only the lab and pharmacy part. A clinic
+with no address under Settings gets the lab part but no prescriptions, because the address is printed on them.
+
 The demo to show an owner (5 minutes): take a sample with a scanned label, load the analyser file and read the preview, fail a
 control to show results held, correct it, release, then open the patient's private link on a phone. Do not call it a certified lab system.
 
