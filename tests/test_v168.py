@@ -197,6 +197,8 @@ class Report(Svc):
         import datetime
         day_after = (mins(0).date() + datetime.timedelta(days=1)).isoformat()
         self.assertEqual(SC.report(self.conn, 1, day_after, day_after)["signed_out"], 0)
+        day_before = (mins(0).date() - datetime.timedelta(days=1)).isoformat()
+        self.assertEqual(SC.report(self.conn, 1, day_before, day_before)["signed_out"], 0)
         self.assertIn("theatre_counts", privacy.DIRECT)
         self.assertEqual(privacy.CHILD["theatre_count_resolutions"], ("case_id", "theatre_cases"))
         self.conn.execute("UPDATE visits SET status = 'finished', ended_at = ?, disposition = 'home'", (stamp(mins(400)),))
