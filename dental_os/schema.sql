@@ -4928,3 +4928,29 @@ CREATE TABLE IF NOT EXISTS nutrition_screens (
 CREATE UNIQUE INDEX IF NOT EXISTS one_nutrition_admission_per_visit ON nutrition_screens(visit_id) WHERE kind = 'admission';
 CREATE INDEX IF NOT EXISTS idx_nutrition_screens_patient ON nutrition_screens(clinic_id, patient_id);
 CREATE INDEX IF NOT EXISTS idx_nutrition_screens_visit ON nutrition_screens(clinic_id, visit_id);
+CREATE TABLE IF NOT EXISTS delirium_screens (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  alertness TEXT NOT NULL CHECK (alertness IN ('normal','abnormal')),
+  amt4 TEXT NOT NULL CHECK (amt4 IN ('none','one','two_plus','untestable')),
+  months TEXT NOT NULL CHECK (months IN ('seven_plus','fewer','untestable')),
+  change TEXT NOT NULL CHECK (change IN ('no','yes')),
+  total INTEGER NOT NULL CHECK (total = (CASE alertness WHEN 'abnormal' THEN 4 ELSE 0 END)
+                                  + (CASE amt4 WHEN 'none' THEN 0 WHEN 'one' THEN 1 ELSE 2 END)
+                                  + (CASE months WHEN 'seven_plus' THEN 0 WHEN 'fewer' THEN 1 ELSE 2 END)
+                                  + (CASE change WHEN 'yes' THEN 4 ELSE 0 END)),
+  band TEXT NOT NULL CHECK (band = CASE WHEN total >= 4 THEN 'delirium' WHEN total >= 1 THEN 'impairment' ELSE 'unlikely' END),
+  reason TEXT NOT NULL DEFAULT '',                         -- why a test could not be tried; never in the activity log
+  screened_at TEXT NOT NULL,
+  screened_by INTEGER NOT NULL REFERENCES users(id),
+  outcome TEXT CHECK (outcome IN ('delirium','no_delirium')),
+  assessed_at TEXT,
+  assessed_by INTEGER REFERENCES users(id),
+  CHECK ((reason != '') = (amt4 = 'untestable' OR months = 'untestable')),
+  CHECK ((outcome IS NULL) = (assessed_at IS NULL) AND (outcome IS NULL) = (assessed_by IS NULL)),
+  CHECK (outcome IS NULL OR (band = 'delirium' AND assessed_at >= screened_at))
+);
+CREATE INDEX IF NOT EXISTS idx_delirium_screens_patient ON delirium_screens(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_delirium_screens_visit ON delirium_screens(clinic_id, visit_id);
