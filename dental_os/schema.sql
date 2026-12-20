@@ -5104,6 +5104,7 @@ CREATE TABLE IF NOT EXISTS theatre_counts (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_baseline_count_per_case ON theatre_counts(case_id) WHERE kind = 'baseline';
 CREATE INDEX IF NOT EXISTS idx_theatre_counts_case ON theatre_counts(clinic_id, case_id);
+CREATE INDEX IF NOT EXISTS idx_theatre_counts_patient ON theatre_counts(clinic_id, patient_id);
 
 CREATE TABLE IF NOT EXISTS theatre_count_resolutions (
   id INTEGER PRIMARY KEY,

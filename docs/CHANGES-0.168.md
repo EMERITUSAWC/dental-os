@@ -28,6 +28,8 @@ Theatre had the WHO checklist steps (sign in, time out, sign out) but nothing to
 - `theatre_count_resolutions`: one per count (`count_id UNIQUE`), found or a clear radiograph, a note that is not empty.
 - Privacy: `theatre_counts` is in `DIRECT`; resolutions are a child of the theatre case. Anonymising replaces each resolution note with `[removed]`.
 
+- `theatre_counts` is also indexed by patient (`idx_theatre_counts_patient`), as every patient table is. `tests.test_v57` found it missing when 0.171 was tested.
+
 ## Not built
 
 - No count sheet of named items (each instrument tray, each swab type); the three totals only.
