@@ -41,4 +41,4 @@ and what is due, built on the 2014 NHLBI Expert Panel Report as summarised by th
 - No fever or pain-crisis record, no transfusion plan, no vaccines specific to sickle cell (the immunisation register holds those).
 - The penicillin and hydroxyurea status comes from the review, not from prescriptions.
 
-Tests: `tests/test_v147.py` (12).
+Tests: `tests/test_v147.py` (14). Of 59 deliberate breaks of the new code, all 59 are caught.

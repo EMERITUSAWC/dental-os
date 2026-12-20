@@ -274,3 +274,21 @@ class Pages(Svc):
         self.assertEqual(asst.get("/sickle/patient/3").status_code, 404)
         self.assertIn("Pick at most two years", self.page(asst, f"/sickle?start={iso(-800)}&end={iso(0)}"))
         self.assertNotEqual(self.login("desk").get("/sickle").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_struck_tcd_left_out(self):
+        self.conn.execute("UPDATE patients SET dob = '2018-01-01' WHERE id = 1")
+        self.conn.commit()
+        self.tst(1, "SS", -100)
+        self.tst(1, "SS", -90)
+        self.review(1, "stopped", "taking", 160, on=-10)
+        r = self.review(1, "stopped", "taking", 205, on=-1)
+        SC.strike_review(self.conn, self.clinic, self.user("dent"), r, "wrong_value", now=day())
+        self.conn.commit()
+        self.assertEqual(self.dues(1), [])
+
+    def test_report_counts_conditional_tcd(self):
+        self.tst(2, "SC", -10)
+        self.review(2, "not_taking", "not_offered", 180, on=0)
+        self.assertEqual(SC.report(self.conn, self.clinic, iso(-10), iso(0))["tcd_high"], 1)
