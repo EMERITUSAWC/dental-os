@@ -40,4 +40,4 @@ record for each theatre case, built on the WHO-WFSA International Standards for 
 - No link from drugs to the pharmacy stock or prescriptions, no fluids or blood loss on the anaesthetic chart (the fluid balance and the
   transfusion pages hold those), no recovery-room scores or discharge criteria, no device feed from monitors.
 
-Tests: `tests/test_v150.py` (9).
+Tests: `tests/test_v150.py` (14). Tests near the change (186) passed on SQLite. 61 deliberate breaks of the new code: all caught, after 5 tests were added for the 9 that first got through.
