@@ -30,4 +30,12 @@
   <div class="tbl-wrap"><table><tr><th>{{ _("Theatre") }}</th><th>{{ _("Cases") }}</th><th>{{ _("Done") }}</th><th>{{ _("Operating time (min)") }}</th></tr>
     {% for t in r.by_theatre %}<tr><td>{{ t.name }}</td><td>{{ t.booked }}</td><td>{{ t.done }}</td><td>{{ t.operating_minutes }}</td></tr>{% endfor %}</table></div></section>{% endif %}
 {% endif %}
+{% if counted %}<section class="card"><h2>{{ _("Surgical counts") }}</h2>
+  <div class="tbl-wrap"><table>
+    <tr><td>{{ _("Signed out") }}</td><td>{{ counted.signed_out }}</td></tr>
+    <tr><td>{{ _("With counts") }}</td><td>{{ counted.counted }}</td></tr>
+    <tr><td>{{ _("Signed out with no count") }}</td><td>{{ counted.not_counted }}</td></tr>
+    <tr><td>{{ _("With a count that did not match") }}</td><td>{{ counted.wrong }}</td></tr>
+    <tr><td>{{ _("Resolved by a radiograph") }}</td><td>{{ counted.xray }}</td></tr>
+  </table></div></section>{% endif %}
 {% endblock %}

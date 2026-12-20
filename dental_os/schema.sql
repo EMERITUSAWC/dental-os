@@ -5078,3 +5078,40 @@ CREATE TABLE IF NOT EXISTS owing_batches (                -- 0.167: the batches 
   UNIQUE (owing_id, batch_move_id)
 );
 CREATE INDEX IF NOT EXISTS idx_owing_batches_batch ON owing_batches(clinic_id, batch_move_id);
+
+-- 0.168: surgical counts. Swabs, sharps and instruments for a theatre case: one baseline, items added, and closing counts at set points, each
+-- made by two people. A closing count keeps whether it matched the baseline plus what was added; a wrong one can be resolved once by a dentist
+-- or a manager, found or cleared by a radiograph, with a note.
+CREATE TABLE IF NOT EXISTS theatre_counts (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  kind TEXT NOT NULL CHECK (kind IN ('baseline','added','closing')),
+  stage TEXT NOT NULL DEFAULT '' CHECK (stage IN ('','cavity','wound','skin','handover')),
+  swabs INTEGER NOT NULL CHECK (swabs BETWEEN 0 AND 9999),
+  sharps INTEGER NOT NULL CHECK (sharps BETWEEN 0 AND 9999),
+  instruments INTEGER NOT NULL CHECK (instruments BETWEEN 0 AND 9999),
+  correct INTEGER CHECK (correct IN (0, 1)),
+  counted_by INTEGER NOT NULL REFERENCES users(id),
+  checked_by INTEGER NOT NULL REFERENCES users(id),
+  counted_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (counted_by != checked_by),
+  CHECK ((kind = 'closing') = (stage != '')),
+  CHECK ((kind = 'closing') = (correct IS NOT NULL)),
+  CHECK (kind != 'added' OR swabs + sharps + instruments > 0)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_baseline_count_per_case ON theatre_counts(case_id) WHERE kind = 'baseline';
+CREATE INDEX IF NOT EXISTS idx_theatre_counts_case ON theatre_counts(clinic_id, case_id);
+
+CREATE TABLE IF NOT EXISTS theatre_count_resolutions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  count_id INTEGER NOT NULL UNIQUE REFERENCES theatre_counts(id),
+  how TEXT NOT NULL CHECK (how IN ('found','xray_clear')),
+  note TEXT NOT NULL CHECK (note != ''),
+  resolved_by INTEGER NOT NULL REFERENCES users(id),
+  resolved_at TEXT NOT NULL DEFAULT (datetime('now'))
+);

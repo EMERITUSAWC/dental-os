@@ -87,12 +87,14 @@ def day():
 def report():
     today = now_local(g.clinic["timezone"]).strftime("%Y-%m-%d")
     start, end = request.args.get("start") or today, request.args.get("end") or today
-    data = None
+    data = counted = None
     try:
         data = T.report(get_db(), g.clinic, start, end)
+        from .services import surgicalcounts as SC
+        counted = SC.report(get_db(), g.clinic["id"], start, end)                  # 0.168
     except T.TheatreError as exc:
         flash(str(exc), "error")
-    return render_template("theatre_report.html", r=data, start=start, end=end, priorities=T.PRIORITIES, cancel_reasons=T.CANCEL_REASONS)
+    return render_template("theatre_report.html", r=data, start=start, end=end, priorities=T.PRIORITIES, cancel_reasons=T.CANCEL_REASONS, counted=counted)
 
 
 @bp.get("/theatre/patient/<int:pid>")
@@ -326,3 +328,42 @@ def waiting_remove(eid):
     row = _entry(eid)
     return _wdo(lambda: SL.remove(get_db(), g.clinic, g.user, eid, request.form.get("reason")), "The person is taken off the waiting list.",
                 _back(url_for("theatre.patient", pid=row["patient_id"])))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- surgical counts (0.168)
+def _cwords():
+    from .services import surgicalcounts as SC
+    return {"kinds": SC.KINDS, "stages": SC.STAGES, "hows": SC.HOW, "items": SC.ITEMS, "item_words": SC.ITEM_WORDS, "state_words": SC.STATE_WORDS}
+
+
+@bp.get("/theatre/case/<int:cid>/counts")
+@clinical_required
+def counts(cid):
+    from .services import surgicalcounts as SC
+    case = _case(cid)
+    db = get_db()
+    staff = [u for u in db.execute("SELECT id, display_name, role FROM users WHERE clinic_id = ? AND active = 1 ORDER BY display_name", (g.clinic["id"],))
+             if permissions.can_clinical(u) and u["id"] != g.user["id"]]
+    return render_template("theatre_counts.html", c=case, p=_patient(case["patient_id"]), rows=SC.counts(db, g.clinic["id"], cid),
+                           want=SC.expected(db, g.clinic["id"], cid), state=SC.state(db, g.clinic["id"], cid),
+                           resolved=SC.resolutions(db, g.clinic["id"], cid), staff=staff, **_cwords())
+
+
+@bp.post("/theatre/case/<int:cid>/counts")
+@clinical_required
+def count_record(cid):
+    from .services import surgicalcounts as SC
+    _case(cid)
+    f = request.form
+    values = {name: _whole(f.get(name)) for name in SC.ITEMS}
+    return _do(lambda: SC.record(get_db(), g.clinic, g.user, cid, f.get("kind"), values, _whole(f.get("checked_by")), f.get("stage") or "",
+                                 (f.get("at") or "").strip() or None), "The count is recorded.", url_for("theatre.counts", cid=cid))
+
+
+@bp.post("/theatre/case/<int:cid>/counts/<int:count_id>/resolve")
+@clinical_required
+def count_resolve(cid, count_id):
+    from .services import surgicalcounts as SC
+    _case(cid)
+    return _do(lambda: SC.resolve(get_db(), g.clinic, g.user, count_id, request.form.get("how"), request.form.get("note")),
+               "The resolution is recorded.", url_for("theatre.counts", cid=cid))
