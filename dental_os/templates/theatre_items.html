@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Implants and consumables") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('theatre.patient', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("implants and consumables") }}</h1>
+<p class="small">{{ c.procedure_name }} | <a href="{{ url_for('theatre.counts', cid=c.id) }}">{{ _("Surgical counts") }}</a> | <a href="{{ url_for('theatre.implants') }}">{{ _("Find implants by lot") }}</a>{% if user.role == 'manager' %} | <a href="{{ url_for('theatre.item_prices') }}">{{ _("Theatre price list") }}</a>{% endif %}</p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Item") }}</th><th>{{ _("Quantity") }}</th><th>{{ _("Lot") }}</th><th>{{ _("Amount") }}</th><th>{{ _("By") }}</th><th></th></tr>
+  {% for r in rows %}<tr><td>{{ r.name }} <span class="pill">{{ _(kinds[r.kind]) }}</span>{% if r.site %}<br><span class="muted small">{{ r.site }}</span>{% endif %}</td><td>{{ r.qty }} {{ r.unit }}</td>
+    <td>{{ r.lot or "-" }}{% if r.serial %}<br><span class="small">{{ _("Serial") }}: {{ r.serial }}</span>{% endif %}{% if r.udi %}<br><span class="small">{{ _("UDI") }}: {{ r.udi }}</span>{% endif %}</td>
+    <td class="nw">{{ r.amount_p|money }}</td><td>{{ r.used_name }}</td>
+    <td>{% if r.status == 'returned' %}<span class="pill">{{ _("Taken back") }}</span>{% elif user.role == 'manager' %}<form method="post" action="{{ url_for('theatre.item_back', cid=c.id, use_id=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input name="reason" maxlength="200" required placeholder="{{ _('Why is it being taken back?') }}" aria-label="{{ _('Why is it being taken back?') }}"><button type="submit">{{ _("Take back") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("Nothing is recorded for this case yet.") }}</p>{% endif %}
+</section>
+{% if c.status in ('in_theatre', 'operating', 'finished') %}
+<section class="card"><h2>{{ _("Record an item") }}</h2>
+{% if prices %}
+  <form method="post" action="{{ url_for('theatre.item_use', cid=c.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">
+      <div><label for="item_id">{{ _("Item") }}</label><select id="item_id" name="item_id" required>{% for x in prices %}<option value="{{ x.item_id }}">{{ x.name }} ({{ _(kinds[x.kind]) }})</option>{% endfor %}</select></div>
+      <div><label for="qty">{{ _("Quantity") }}</label><input id="qty" name="qty" inputmode="numeric" maxlength="3" value="1"></div>
+      <div><label for="batch_id">{{ _("Lot, for an implant") }}</label><select id="batch_id" name="batch_id"><option value="">-</option>{% for item_id, bs in lots.items() %}{% for b in bs %}<option value="{{ b.id }}">{{ b.batch_no or _("No batch number") }}{% if b.expires_on %}, {{ b.expires_on|date }}{% endif %} ({{ b.qty }})</option>{% endfor %}{% endfor %}</select></div>
+      <div><label for="lot">{{ _("Lot from the label, when the delivery has none") }}</label><input id="lot" name="lot" maxlength="40"></div>
+      <div><label for="serial">{{ _("Serial number (optional)") }}</label><input id="serial" name="serial" maxlength="60"></div>
+      <div><label for="udi">{{ _("Device identifier, UDI (optional)") }}</label><input id="udi" name="udi" maxlength="120"></div>
+      <div><label for="site">{{ _("Site (optional)") }}</label><input id="site" name="site" maxlength="60"></div>
+    </div>
+    <p class="row"><button class="primary" type="submit">{{ _("Record the item") }}</button></p>
+  </form>
+{% else %}<p class="muted">{{ _("The theatre price list is empty. A manager adds implants and consumables to it.") }}</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

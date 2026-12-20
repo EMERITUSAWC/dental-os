@@ -5116,3 +5116,58 @@ CREATE TABLE IF NOT EXISTS theatre_count_resolutions (
   resolved_by INTEGER NOT NULL REFERENCES users(id),
   resolved_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- 0.169: implants and consumables used in theatre. A price list of stock items for theatre (one row per item), and each use in a case: the
+-- quantity, the price copied, the charge, and for an implant one unit with its lot (and a serial, device identifier and site when given).
+CREATE TABLE IF NOT EXISTS theatre_item_prices (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  kind TEXT NOT NULL CHECK (kind IN ('implant','consumable')),
+  unit_price_p INTEGER NOT NULL CHECK (unit_price_p >= 0),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, item_id)
+);
+
+CREATE TABLE IF NOT EXISTS theatre_item_uses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  kind TEXT NOT NULL CHECK (kind IN ('implant','consumable')),
+  qty INTEGER NOT NULL CHECK (qty BETWEEN 1 AND 999),
+  unit_price_p INTEGER NOT NULL CHECK (unit_price_p >= 0),
+  amount_p INTEGER NOT NULL,
+  procedure_id INTEGER REFERENCES procedures(id),
+  lot TEXT,
+  serial TEXT NOT NULL DEFAULT '',
+  udi TEXT NOT NULL DEFAULT '',
+  site TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'used' CHECK (status IN ('used','returned')),
+  used_by INTEGER NOT NULL REFERENCES users(id),
+  used_at TEXT NOT NULL DEFAULT (datetime('now')),
+  returned_by INTEGER REFERENCES users(id),
+  returned_at TEXT,
+  return_reason TEXT NOT NULL DEFAULT '',
+  CHECK (amount_p = qty * unit_price_p),
+  CHECK (kind != 'implant' OR (qty = 1 AND lot IS NOT NULL AND lot != '')),
+  CHECK (kind = 'implant' OR (lot IS NULL AND serial = '' AND udi = '')),
+  CHECK ((status = 'returned') = (returned_at IS NOT NULL AND return_reason != ''))
+);
+CREATE INDEX IF NOT EXISTS idx_theatre_item_uses_case ON theatre_item_uses(clinic_id, case_id);
+CREATE INDEX IF NOT EXISTS idx_theatre_item_uses_lot ON theatre_item_uses(clinic_id, lot);
+CREATE INDEX IF NOT EXISTS idx_theatre_item_uses_patient ON theatre_item_uses(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS theatre_use_batches (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  use_id INTEGER NOT NULL REFERENCES theatre_item_uses(id),
+  batch_move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  use_move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  batch_no TEXT,
+  expires_on TEXT,
+  UNIQUE (use_id, batch_move_id)
+);

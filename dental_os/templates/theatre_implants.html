@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Find implants by lot") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Find implants by lot") }}</h1>
+<p class="muted small">{{ _("Everyone given an implant from a lot, for a recall or a safety notice.") }}</p>
+<form method="get" class="row inline-form"><input name="lot" value="{{ lot }}" maxlength="40" aria-label="{{ _('Lot number') }}" placeholder="{{ _('Lot number') }}"><button type="submit">{{ _("Find") }}</button></form>
+{% if lot %}<section class="card">
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Person") }}</th><th>{{ _("Implant") }}</th><th>{{ _("Operation") }}</th><th>{{ _("Serial") }}</th><th>{{ _("When") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('theatre.patient', pid=r.patient_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td><td>{{ r.name }}{% if r.site %}<br><span class="muted small">{{ r.site }}</span>{% endif %}</td>
+    <td>{{ r.procedure_name }}</td><td>{{ r.serial or "-" }}</td><td class="nw">{{ r.used_at }}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No implant from this lot is recorded.") }}</p>{% endif %}
+</section>{% endif %}
+{% endblock %}

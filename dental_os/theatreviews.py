@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
-from .services import patients as P, permissions, surgerylist as SL, theatre as T
+from .services import patients as P, permissions, surgerylist as SL, theatre as T, theatreitems as TI
 from .services.timeutil import now_local
 
 bp = Blueprint("theatre", __name__)
@@ -103,7 +103,9 @@ def patient(pid):
     p = _patient(pid)
     db = get_db()
     return render_template("theatre_patient.html", p=p, rows=T.for_patient(db, g.clinic["id"], pid), providers=_providers(),
-                           theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], waiting=SL.for_patient(db, g.clinic, pid), **_words(), **_wwords())
+                           theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], waiting=SL.for_patient(db, g.clinic, pid),
+                           implants=TI.implants_for_patient(db, g.clinic["id"], pid),
+                           **_words(), **_wwords())
 
 
 @bp.post("/theatre/patient/<int:pid>/book")
@@ -367,3 +369,58 @@ def count_resolve(cid, count_id):
     _case(cid)
     return _do(lambda: SC.resolve(get_db(), g.clinic, g.user, count_id, request.form.get("how"), request.form.get("note")),
                "The resolution is recorded.", url_for("theatre.counts", cid=cid))
+
+
+# ----------------------------------------------------------------------------------------------------------------- implants and consumables (0.169)
+@bp.get("/theatre/case/<int:cid>/items")
+@clinical_required
+def items(cid):
+    from .services import stock as ST
+    case = _case(cid)
+    db = get_db()
+    prices = TI.price_list(db, g.clinic["id"], active_only=True)
+    lots = {p["item_id"]: ST.usable(db, g.clinic, p["item_id"]) for p in prices if p["kind"] == "implant"}
+    return render_template("theatre_items.html", c=case, p=_patient(case["patient_id"]), rows=TI.for_case(db, g.clinic["id"], cid), prices=prices,
+                           lots=lots, kinds=TI.KINDS)
+
+
+@bp.post("/theatre/case/<int:cid>/items")
+@clinical_required
+def item_use(cid):
+    _case(cid)
+    f = request.form
+    return _do(lambda: TI.use(get_db(), g.clinic, g.user, cid, _whole(f.get("item_id")), _whole(f.get("qty"), 1), _whole(f.get("batch_id")),
+                              f.get("lot"), f.get("serial"), f.get("udi"), f.get("site")), "The item is recorded.", url_for("theatre.items", cid=cid))
+
+
+@bp.post("/theatre/case/<int:cid>/items/<int:use_id>/back")
+@manager_required
+def item_back(cid, use_id):
+    _case(cid)
+    return _do(lambda: TI.take_back(get_db(), g.clinic, g.user, use_id, request.form.get("reason")), "The item is taken back.",
+               url_for("theatre.items", cid=cid))
+
+
+@bp.route("/theatre/item-prices", methods=["GET", "POST"])
+@manager_required
+def item_prices():
+    from .services import stock as ST
+    db = get_db()
+    if request.method == "POST":
+        f = request.form
+        return _do(lambda: TI.set_price(db, g.clinic, g.user, _whole(f.get("item_id")), f.get("kind"), f.get("price"), f.get("active") == "1"),
+                   "Saved.", url_for("theatre.item_prices"))
+    return render_template("theatre_item_prices.html", rows=TI.price_list(db, g.clinic["id"]), items=ST.items(db, g.clinic), kinds=TI.KINDS)
+
+
+@bp.get("/theatre/implants")
+@clinical_required
+def implants():
+    lot = request.args.get("lot") or ""
+    rows = []
+    if lot:
+        try:
+            rows = TI.by_lot(get_db(), g.clinic["id"], lot)
+        except T.TheatreError as exc:
+            flash(str(exc), "error")
+    return render_template("theatre_implants.html", lot=lot, rows=rows)
