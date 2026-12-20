@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Turnaround times") }}{% endblock %}
+{% macro mins(s) %}{% if s.median is not none %}{{ s.median }} / {{ s.p90 }}{% else %}-{% endif %}{% endmacro %}
+{% macro block(title, d, heads) %}
+<section class="card"><h2>{{ title }}</h2>
+  {% if d.all.orders %}<div class="tbl-wrap"><table>
+    <tr><th>{{ _("Test or exam") }}</th><th>{{ _("Priority") }}</th><th>{{ _("Orders") }}</th><th>{{ _("Cancelled") }}</th><th>{{ _("Checked") }}</th>{% for h in heads %}<th>{{ h }}</th>{% endfor %}</tr>
+    {% for g in d.rows + [{"name": _("All"), "all": d.all, "routine": d.routine, "urgent": d.urgent}] %}
+      {% for key, label in (("all", _("All")), ("routine", _("Routine")), ("urgent", _("Urgent"))) %}{% set s = g[key] %}{% if s.orders %}
+      <tr><td>{% if key == 'all' %}{{ g.name }}{% endif %}</td><td>{{ label }}</td><td>{{ s.orders }}</td><td>{{ s.cancelled }}</td><td>{{ s.checked }}</td>
+        {% for st in s.steps %}<td class="nw">{{ mins(st) }}</td>{% endfor %}</tr>{% endif %}{% endfor %}
+    {% endfor %}
+  </table></div>{% else %}<p class="muted">{{ _("No orders were placed in this range.") }}</p>{% endif %}
+</section>
+{% endmacro %}
+{% block body %}
+<h1>{{ _("Turnaround times") }}</h1>
+<p class="small"><a href="{{ url_for('labtests.worklist') }}">{{ _("Lab tests") }}</a> | <a href="{{ url_for('imagingorders.worklist') }}">{{ _("Imaging orders") }}</a></p>
+<p class="muted small">{{ _("For the orders placed in the range: the median minutes for each step, then the time nine in ten were done within. Only orders that reached a step count for it. Dates and times are in UTC, as the database keeps them.") }}</p>
+<form method="get" class="row inline-form"><label for="start">{{ _("From") }}</label><input id="start" name="start" value="{{ start }}" style="width:120px">
+  <label for="end">{{ _("To") }}</label><input id="end" name="end" value="{{ end }}" style="width:120px"><button type="submit">{{ _("Show") }}</button></form>
+{% if rep %}
+{{ block(_("Lab tests"), rep.lab, [_("Order to specimen"), _("Specimen to result"), _("Result to check"), _("Order to checked result")]) }}
+{{ block(_("Imaging exams"), rep.imaging, [_("Order to exam"), _("Exam to report"), _("Report to check"), _("Order to checked report")]) }}
+{% endif %}
+{% endblock %}

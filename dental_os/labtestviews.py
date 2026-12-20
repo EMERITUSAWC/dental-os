@@ -238,3 +238,20 @@ def critical_minutes():
         db.rollback()
         flash(str(exc), "error")
     return redirect(url_for("labtests.critical"))
+
+
+# 0.207: turnaround times for lab tests and imaging exams
+@bp.get("/labtests/turnaround")
+@clinical_required
+def turnaround():
+    from datetime import datetime, timezone
+    from .services import turnaround as TA
+    today = datetime.now(timezone.utc).date()
+    start = (request.args.get("start") or today.replace(day=1).isoformat()).strip()
+    end = (request.args.get("end") or today.isoformat()).strip()
+    try:
+        rep = TA.report(get_db(), g.clinic, start, end)
+    except TA.TurnaroundError as exc:
+        flash(str(exc), "error")
+        rep = None
+    return render_template("turnaround.html", rep=rep, start=start, end=end)

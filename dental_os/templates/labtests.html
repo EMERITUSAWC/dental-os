@@ -3,7 +3,7 @@
 {% block title %}{{ _("Lab tests") }}{% endblock %}
 {% block body %}
 <h1>{{ _("Lab tests") }}</h1>
-<p class="small"><a href="{{ url_for('labtests.critical') }}">{{ _("Critical results: time to pass on") }}</a></p>
+<p class="small"><a href="{{ url_for('labtests.critical') }}">{{ _("Critical results: time to pass on") }}</a> | <a href="{{ url_for('labtests.turnaround') }}">{{ _("Turnaround times") }}</a></p>
 <p class="muted small">{{ _("Tests the clinic runs itself. Taking the specimen puts the price on the person's account. A number outside the limits is flagged low or high. A different person must check each result before it is final.") }}</p>
 {% if alerts %}<section class="card"><h2>{{ _("Critical results not yet passed on") }} ({{ alerts|length }})</h2>
   {% for a in alerts %}<div class="row"><p><span class="pill bad">{{ _("Critical") }}</span> <a href="{{ url_for('labtests.patient', pid=a.patient_id) }}">{{ a.first_name }} {{ a.last_name }}</a>: {{ a.test_name }} <strong>{{ a.value }}</strong> {{ a.result_unit or '' }} <span class="muted small">{{ a.raised_at }}</span>
