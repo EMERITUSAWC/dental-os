@@ -5399,3 +5399,31 @@ CREATE TABLE IF NOT EXISTS sepsis_screen_readings (
   screen_id INTEGER NOT NULL UNIQUE REFERENCES sepsis_screens(id),
   observation_id INTEGER NOT NULL REFERENCES nursing_observations(id)
 );
+
+-- 0.184: the expected day of discharge for an inpatient stay, and when the person was ready to leave. One plan per visit; every change of
+-- the day is kept with its reason. Patient data (privacy.DIRECT; the changes are its child).
+CREATE TABLE IF NOT EXISTS discharge_plans (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL UNIQUE REFERENCES visits(id),
+  first_day TEXT CHECK (first_day IS NULL OR length(first_day) = 10),
+  day TEXT CHECK (day IS NULL OR length(day) = 10),
+  ready_at TEXT,
+  ready_by INTEGER REFERENCES users(id),
+  CHECK ((first_day IS NULL) = (day IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_discharge_plans_patient ON discharge_plans(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS discharge_plan_changes (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  plan_id INTEGER NOT NULL REFERENCES discharge_plans(id),
+  old_day TEXT,
+  new_day TEXT NOT NULL CHECK (length(new_day) = 10),
+  reason TEXT NOT NULL CHECK (reason IN ('','clinical','tests','review','care','family','transport','other')),
+  changed_at TEXT NOT NULL,
+  changed_by INTEGER NOT NULL REFERENCES users(id),
+  CHECK ((old_day IS NULL) = (reason = ''))
+);
+CREATE INDEX IF NOT EXISTS idx_discharge_plan_changes_plan ON discharge_plan_changes(clinic_id, plan_id);

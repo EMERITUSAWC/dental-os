@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Expected discharges") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Expected discharges") }}</h1>
+<p class="small"><a href="{{ url_for('wards.board') }}">{{ _("Wards and beds") }}</a></p>
+<p class="muted small">{{ _("Inpatients who are here: those whose expected day has passed first, then today, tomorrow, later days, and those with no day yet.") }}</p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Patient") }}</th><th>{{ _("Bed") }}</th><th>{{ _("Expected day of discharge") }}</th><th>{{ _("Ready to leave") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('wards.discharge_plan', vid=r.visit_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td>
+    <td>{{ r.bed or "" }}</td>
+    <td><span class="pill {{ 'bad' if r.when == 'passed' else ('warn' if r.when in ('today', 'tomorrow') else '') }}">{{ _(when[r.when]) }}</span> <span class="nw">{{ r.day or "" }}</span>{% if r.first_day and r.first_day != r.day %} <span class="muted small">{{ _("first set for %(d)s", d=r.first_day) }}</span>{% endif %}</td>
+    <td>{% if r.ready_at %}<span class="pill warn">{{ _("Ready to leave") }}</span> {{ _("%(n)s days ago", n=r.ready_days) }}{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No inpatients are here.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Stays that ended") }}</h2>
+  <form method="get" class="row inline-form"><input type="date" name="start" value="{{ start }}" aria-label="{{ _('From') }}"><input type="date" name="end" value="{{ end }}" aria-label="{{ _('To') }}"><button type="submit">{{ _("Show") }}</button></form>
+  {% if r %}<div class="tbl-wrap"><table>
+    <tr><td>{{ _("Inpatient stays that ended") }}</td><td>{{ r.left }}</td></tr>
+    <tr><td>{{ _("With an expected day") }}</td><td>{{ r.with_day }}</td></tr>
+    <tr><td>{{ _("Left on or before the first day set") }}</td><td>{{ r.by_first_day }}{% if r.by_first_day_pct is not none %} ({{ r.by_first_day_pct }}%){% endif %}</td></tr>
+    <tr><td>{{ _("Marked ready to leave") }}</td><td>{{ r.ready }}</td></tr>
+    <tr><td>{{ _("Days in a bed after being ready") }}</td><td>{{ r.days_after_ready }}</td></tr>
+    {% for k, n in r.changes.items() %}{% if n %}<tr><td class="small">{{ _("Day changed: %(r)s", r=_(reasons[k])) }}</td><td>{{ n }}</td></tr>{% endif %}{% endfor %}
+  </table></div>{% endif %}
+</section>
+{% endblock %}

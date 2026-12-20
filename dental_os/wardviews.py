@@ -3,7 +3,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import bedcharges as BC, visits as V, wards as W
+from .services import bedcharges as BC, dischargeplan as D, visits as V, wards as W
 from .services.timeutil import now_local
 
 bp = Blueprint("wards", __name__)
@@ -37,7 +37,7 @@ def _do(work, done, back):
         work()
         db.commit()
         flash(done, "ok")
-    except W.WardError as exc:
+    except (W.WardError, D.PlanError) as exc:
         db.rollback()
         flash(str(exc), "error")
     return redirect(back)
@@ -46,7 +46,9 @@ def _do(work, done, back):
 @bp.get("/wards")
 @clinical_required
 def board():
-    return render_template("ward_board.html", b=W.board(get_db(), g.clinic), kinds=W.KINDS, types=V.TYPES)
+    b = W.board(get_db(), g.clinic)
+    ids = [bed["occupant"]["visit_id"] for w in b["wards"] for bed in w["beds"] if bed["occupant"]]
+    return render_template("ward_board.html", b=b, kinds=W.KINDS, types=V.TYPES, edd=D.days_for_visits(get_db(), g.clinic["id"], ids))   # 0.184
 
 
 @bp.post("/wards/assign")
@@ -191,3 +193,39 @@ def void_charge(cid):
     if not row:
         abort(404)
     return _do(lambda: BC.void_charge(get_db(), g.clinic, g.user["id"], cid, request.form.get("reason")), "The charge is voided.", url_for("wards.charges", pid=row["patient_id"]))
+
+
+# ------------------------------------------------------------------------------------------------------------------- discharge plans (0.184)
+@bp.get("/discharges")
+@clinical_required
+def discharges():
+    db = get_db()
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(day=1).isoformat(), request.args.get("end") or today.isoformat()
+    r = None
+    try:
+        r = D.report(db, g.clinic, start, end)
+    except D.PlanError as exc:
+        flash(str(exc), "error")
+    return render_template("discharges.html", rows=D.board(db, g.clinic), r=r, start=start, end=end, when=D.WHEN, reasons=D.REASONS)
+
+
+@bp.route("/discharges/visit/<int:vid>", methods=["GET", "POST"])
+@clinical_required
+def discharge_plan(vid):
+    visit = _visit(vid)
+    if request.method == "POST":
+        f = request.form
+        return _do(lambda: D.set_day(get_db(), g.clinic, g.user, vid, (f.get("day") or "").strip(), f.get("reason") or None),
+                   "The expected day of discharge is saved.", url_for("wards.discharge_plan", vid=vid))
+    from .services import permissions
+    return render_template("discharge_plan.html", v=visit, plan=D.plan_for(get_db(), g.clinic["id"], vid), reasons=D.REASONS,
+                           can_ready=permissions.can_sign(g.user), going_on=visit["status"] == "in" and visit["visit_type"] == "inpatient")
+
+
+@bp.post("/discharges/visit/<int:vid>/ready")
+@clinical_required
+def discharge_ready(vid):
+    _visit(vid)
+    return _do(lambda: D.mark_ready(get_db(), g.clinic, g.user, vid, (request.form.get("at") or "").strip() or None),
+               "The person is marked ready to leave.", url_for("wards.discharge_plan", vid=vid))
