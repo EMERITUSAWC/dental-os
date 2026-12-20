@@ -87,9 +87,21 @@ def set_payer_fees(db, clinic, user_id, payer_id, fees):
     audit.log(db, cid, user_id, "payer.fees", "payer", payer_id)
 
 
-def allowed_fee(db, cid, payer_id, code_id, clinic_fee_p):
+def payer_fee_on(db, cid, payer_id, code_id, day=None):
+    """The price a payer sets for a group. With a day (0.134), the latest dated price that started on or before it wins; before the first
+    dated price, or with no day, it is the payer's single price. None when the payer has no price for the group."""
+    if day is not None:
+        dated = db.execute("""SELECT fee_p FROM payer_fee_changes WHERE clinic_id = ? AND payer_id = ? AND code_id = ? AND effective_from <= ?
+                              ORDER BY effective_from DESC LIMIT 1""", (cid, payer_id, code_id, str(day)[:10])).fetchone()
+        if dated:
+            return dated["fee_p"]
     row = db.execute("SELECT fee_p FROM payer_fees WHERE payer_id = ? AND code_id = ? AND clinic_id = ?", (payer_id, code_id, cid)).fetchone()
-    return row["fee_p"] if row else clinic_fee_p
+    return row["fee_p"] if row else None
+
+
+def allowed_fee(db, cid, payer_id, code_id, clinic_fee_p, day=None):
+    fee = payer_fee_on(db, cid, payer_id, code_id, day)
+    return clinic_fee_p if fee is None else fee
 
 
 # ----------------------------------------------------------------------------- patient cover

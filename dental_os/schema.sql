@@ -3870,3 +3870,16 @@ CREATE TABLE IF NOT EXISTS ward_rate_changes (
 );
 CREATE INDEX IF NOT EXISTS idx_ward_rate_changes_ward ON ward_rate_changes(clinic_id, ward_id, effective_from);
 
+-- 0.134 hospital billing: a payer's price for a tariff group from a given day. No row means the payer's single price (payer_fees).
+CREATE TABLE IF NOT EXISTS payer_fee_changes (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  payer_id INTEGER NOT NULL REFERENCES payers(id),
+  code_id INTEGER NOT NULL REFERENCES procedure_codes(id),
+  effective_from TEXT NOT NULL,
+  fee_p INTEGER NOT NULL CHECK (fee_p >= 0),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (payer_id, code_id, effective_from)
+);
+CREATE INDEX IF NOT EXISTS idx_payer_fee_changes_lookup ON payer_fee_changes(clinic_id, payer_id, code_id, effective_from);

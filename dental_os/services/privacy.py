@@ -60,6 +60,7 @@ NOT_RECORDS = {"ed_targets": "the clinic's own waiting targets by triage level; 
                "register_settings": "how often each disease register is reviewed; nothing about any patient",
                "lab_panel_tests": "which of the clinic's lab tests are in each panel; nothing about any patient",
                "tariff_prices": "the day a tariff group's price starts and the price; nothing about any patient",
+               "payer_fee_changes": "the day a payer's price for a tariff group starts and the price; nothing about any patient",
                "tariff_groups": "the clinic's list of tariff groups (for example G-DRG) and what each applies to; nothing about any patient",
                "imaging_exams": "the clinic's list of imaging exams with their prices; nothing about any patient",
                "lab_tests": "the clinic's list of in-house tests with their limits and prices; nothing about any patient",
