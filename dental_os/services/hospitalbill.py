@@ -24,6 +24,7 @@ import re
 from . import audit, bedcharges, drg, ghclaims, insurance, migrate, periodlock, treatment
 from .billing import _begin
 from .money import parse_money
+from .timeutil import now_local
 
 APPLIES = {"outpatient": "Outpatient visit", "day_case": "Day case", "inpatient": "Inpatient stay", "emergency": "Emergency visit",
            "theatre": "Theatre case"}
@@ -333,15 +334,32 @@ def import_list(db, clinic, user_id, file_name, data, payer_id=None, keep=False,
     return out
 
 
-def export_csv(db, clinic, payer_id=None):
-    """The clinic's groups as a CSV in the same layout the import reads, so a list can be checked, edited and brought back."""
+def export_day(value, today):
+    """The day a download is for: today when none is given, else a real calendar day as year-month-day."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return today
+    try:
+        return _day(value)
+    except HospitalBillError:
+        raise HospitalBillError("Give the day as year-month-day, for example 2026-08-01, between 2000 and 2100.")
+
+
+def export_csv(db, clinic, payer_id=None, day=None):
+    """The clinic's groups as a CSV in the same layout the import reads, so a list can be checked, edited and brought back. Since 0.136 the
+    price is the one in force on the day (today when none is given): the clinic's dated price, or with a payer the payer's dated price,
+    then the payer's single price, then the clinic's own price for that day. This is the same price a charge or a claim would use."""
     from .dataio import _safe_cell
     from .money import plain
+    from . import insurance
+    cid = clinic["id"]
+    day = export_day(day, now_local(clinic["timezone"]).date().isoformat())
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["code", "name", "applies to", "price"])
-    for g in groups(db, clinic["id"], payer_id=payer_id):
-        fee = g["payer_fee_p"] if payer_id and g["payer_fee_p"] is not None else g["fee_p"]
+    for g in groups(db, cid):
+        fee = price_on(db, cid, g["code_id"], day)
+        if payer_id:
+            fee = insurance.allowed_fee(db, cid, payer_id, g["code_id"], fee, day)
         w.writerow([_safe_cell(g["code"]), _safe_cell(g["name"]), g["applies_to"], plain(fee, clinic["currency"])])
     return buf.getvalue()
 

@@ -116,8 +116,14 @@ def import_tariffs():
 @bp.get("/hospital/tariffs.csv")
 @manager_required
 def tariffs_csv():
-    return Response(HB.export_csv(get_db(), g.clinic, _payer_arg()), mimetype="text/csv",
-                    headers={"Content-Disposition": "attachment; filename=tariff-groups.csv"})
+    today = now_local(g.clinic["timezone"]).date().isoformat()
+    try:
+        day = HB.export_day(request.args.get("day"), today)
+        text = HB.export_csv(get_db(), g.clinic, _payer_arg(), day)
+    except HB.HospitalBillError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("hospitalbill.tariffs", payer_id=_payer_arg()))
+    return Response(text, mimetype="text/csv", headers={"Content-Disposition": f"attachment; filename=tariff-groups-{day}.csv"})
 
 
 @bp.get("/patients/<int:pid>/hospital-charges")
