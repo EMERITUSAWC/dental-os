@@ -5547,3 +5547,45 @@ CREATE TABLE IF NOT EXISTS isolation_rooms (
   bed_id INTEGER NOT NULL UNIQUE REFERENCES beds(id),
   kind TEXT NOT NULL CHECK (kind IN ('single','airborne'))
 );
+
+-- 0.189: lines and catheters. Each invasive device put in a person during a visit, its reviews, and its removal; and how often the clinic
+-- wants each kind reviewed (no numbers are built in).
+CREATE TABLE IF NOT EXISTS invasive_devices (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  kind TEXT NOT NULL CHECK (kind IN ('peripheral_cannula','central_line','picc','urinary_catheter','other')),
+  site TEXT NOT NULL DEFAULT '',
+  inserted_at TEXT NOT NULL,                              -- YYYY-MM-DD HH:MM, clinic time
+  inserted_by INTEGER NOT NULL REFERENCES users(id),
+  removed_at TEXT,
+  removed_by INTEGER REFERENCES users(id),
+  removal_reason TEXT NOT NULL DEFAULT '' CHECK (removal_reason IN ('','not_needed','failed','suspected_infection','dislodged','left','other')),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','entered_in_error','duplicate')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  CHECK ((removed_at IS NULL) = (removal_reason = '')),
+  CHECK (removed_at IS NULL OR removed_at >= inserted_at)
+);
+CREATE INDEX IF NOT EXISTS idx_invasive_devices_patient ON invasive_devices(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_invasive_devices_visit ON invasive_devices(visit_id);
+
+CREATE TABLE IF NOT EXISTS device_reviews (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  device_id INTEGER NOT NULL REFERENCES invasive_devices(id),
+  reviewed_at TEXT NOT NULL,
+  still_needed INTEGER NOT NULL CHECK (still_needed IN (0,1)),
+  site_ok INTEGER NOT NULL CHECK (site_ok IN (0,1)),
+  reviewed_by INTEGER NOT NULL REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_device_reviews_device ON device_reviews(device_id, reviewed_at);
+
+CREATE TABLE IF NOT EXISTS device_review_hours (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  kind TEXT NOT NULL CHECK (kind IN ('peripheral_cannula','central_line','picc','urinary_catheter','other')),
+  hours INTEGER NOT NULL CHECK (hours BETWEEN 1 AND 168),
+  UNIQUE (clinic_id, kind)
+);

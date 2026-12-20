@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Lines and catheters") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Lines and catheters") }}</h1>
+<p class="small"><a href="{{ url_for('nursing.board') }}">{{ _("Nursing") }}</a> | <a href="{{ url_for('infection.board') }}">{{ _("Isolation board") }}</a></p>
+<p class="muted small">{{ _("Every line or catheter in place in people who are here, oldest first. A device that is no longer needed should come out.") }}</p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Patient") }}</th><th>{{ _("Device") }}</th><th>{{ _("Where") }}</th><th>{{ _("Put in") }}</th><th>{{ _("Days in place") }}</th><th>{{ _("Last review") }}</th><th>{{ _("Marks") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('devices.visit', vid=r.visit_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td>
+    <td>{{ _(kinds[r.kind]) }}</td><td>{{ r.site }}</td><td class="nw">{{ r.inserted_at }}</td><td>{{ r.days }}</td><td class="nw">{{ r.last_review or "" }}</td>
+    <td>{% if r.due %}<span class="pill warn">{{ _("Review due") }}</span> {% endif %}{% if r.not_needed %}<span class="pill bad">{{ _("No longer needed") }}</span>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No lines or catheters are recorded in place.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("How often each kind is reviewed") }}</h2>
+  <p class="muted small">{{ _("No times are built in. Set them from your hospital's policy, in hours. Without a time, no review is marked due.") }}</p>
+  <ul>{% for k, l in kinds.items() %}<li>{{ _(l) }}: {{ _("every %(h)s hours", h=hours[k]) if k in hours else _("not set") }}</li>{% endfor %}</ul>
+  {% if user.role == 'manager' %}<form method="post" action="{{ url_for('devices.hours') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select name="kind" aria-label="{{ _('Device') }}">{% for k, l in kinds.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+    <input name="hours" inputmode="numeric" aria-label="{{ _('Hours') }}" style="width:80px"> <button type="submit">{{ _("Save") }}</button></form>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Days in place") }}</h2>
+  <form method="get" class="row inline-form"><label for="start">{{ _("From") }}</label><input id="start" name="start" value="{{ start }}" style="width:120px">
+    <label for="end">{{ _("To") }}</label><input id="end" name="end" value="{{ end }}" style="width:120px"><button type="submit">{{ _("Show") }}</button></form>
+  {% if rep %}<div class="tbl-wrap"><table><tr><th>{{ _("Device") }}</th><th>{{ _("Put in") }}</th><th>{{ _("Days in place") }}</th></tr>
+  {% for k, l in kinds.items() %}{% if k in rep.days or k in rep.inserted %}<tr><td>{{ _(l) }}</td><td>{{ rep.inserted.get(k, 0) }}</td><td>{{ rep.days.get(k, 0) }}</td></tr>{% endif %}{% endfor %}</table></div>
+  {% if rep.removed %}<p class="small">{{ _("Removed") }}: {% for k, n in rep.removed.items() %}{{ _(removal_reasons[k]) }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  <p class="muted small">{{ _("A day counts when the device was in for any part of it. A device still in counts up to the last day of the range.") }}</p>{% endif %}
+</section>
+{% endblock %}

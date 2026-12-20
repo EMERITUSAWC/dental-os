@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Lines and catheters") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Lines and catheters") }}: {{ p.first_name }} {{ p.last_name }}</h1>
+<p class="small"><a href="{{ url_for('devices.board') }}">{{ _("Lines and catheters") }}</a> | <a href="{{ url_for('devices.patient', pid=p.id) }}">{{ _("All devices for this person") }}</a></p>
+{% for r in rows %}<section class="card"><h2>{{ _(kinds[r.kind]) }}{% if r.site %} <span class="muted small">{{ r.site }}</span>{% endif %}</h2>
+  <p class="small">{{ _("Put in") }} {{ r.inserted_at }}. {{ _(status_words[r.status]) }}{% if r.removed_at %} {{ r.removed_at }}: {{ _(removal_reasons[r.removal_reason]) }}{% endif %}{% if r.void_reason %}: {{ _(strike_reasons[r.void_reason]) }}{% endif %}</p>
+  {% if r.reviews %}<ul class="small">{% for rv in r.reviews %}<li>{{ rv.reviewed_at }}: {{ _("Still needed") if rv.still_needed else _("No longer needed") }}, {{ _("site all right") if rv.site_ok else _("site not all right") }} ({{ rv.display_name }})</li>{% endfor %}</ul>{% endif %}
+  {% if r.status == 'in' %}
+  <form method="post" action="{{ url_for('devices.review', did=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label><input type="checkbox" name="still_needed" value="1" checked> {{ _("Still needed") }}</label> <label><input type="checkbox" name="site_ok" value="1" checked> {{ _("Site all right") }}</label>
+    <input name="at" placeholder="{{ _('Now') }}" aria-label="{{ _('Time') }}" style="width:140px"> <button type="submit">{{ _("Record the review") }}</button></form>
+  <form method="post" action="{{ url_for('devices.remove', did=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select name="reason" aria-label="{{ _('Why it came out') }}">{% for k, l in removal_reasons.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+    <input name="at" placeholder="{{ _('Now') }}" aria-label="{{ _('Time') }}" style="width:140px"> <button type="submit">{{ _("Record it came out") }}</button></form>{% endif %}
+  {% if r.status != 'struck' and user.role in ('manager', 'dentist') %}<form method="post" action="{{ url_for('devices.strike', did=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select name="reason" aria-label="{{ _('Reason for striking out') }}">{% for k, l in strike_reasons.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select> <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}
+</section>{% else %}<section class="card"><p class="muted">{{ _("No lines or catheters are recorded for this visit.") }}</p></section>{% endfor %}
+{% if v.status == 'in' and v.visit_type != 'outpatient' %}<section class="card"><h2>{{ _("Record a line or catheter") }}</h2>
+  <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">
+      <div><label for="kind">{{ _("Device") }}</label><select id="kind" name="kind">{% for k, l in kinds.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select></div>
+      <div><label for="site">{{ _("Where") }}</label><input id="site" name="site" maxlength="60"></div>
+      <div><label for="at">{{ _("Put in at (blank for now)") }}</label><input id="at" name="at" placeholder="2026-12-31 14:30"></div>
+    </div>
+    <p class="row"><button class="primary" type="submit">{{ _("Record the device") }}</button></p></form>
+</section>{% endif %}
+{% endblock %}

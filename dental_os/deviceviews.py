@@ -1,0 +1,112 @@
+"""Lines and catheters pages (version 0.189): the devices board with the report, the devices of a visit, a person's devices, and how often
+each kind is reviewed. Clinical staff only; a manager sets the review hours, a dentist or a manager strikes out a record."""
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+
+from .auth import clinical_required
+from .db import get_db
+from .services import devices as D, patients as P
+from .services.timeutil import now_local
+
+bp = Blueprint("devices", __name__)
+
+
+def _do(work, done, back):
+    db = get_db()
+    try:
+        work()
+        db.commit()
+        flash(done, "ok")
+    except D.DeviceError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(back)
+
+
+def _words():
+    return {"kinds": D.KINDS, "removal_reasons": D.REMOVAL_REASONS, "strike_reasons": D.STRIKE_REASONS, "status_words": D.STATUS_WORDS}
+
+
+def _at():
+    return (request.form.get("at") or "").strip() or None
+
+
+@bp.get("/devices")
+@clinical_required
+def board():
+    db = get_db()
+    today = now_local(g.clinic["timezone"]).date()
+    start = (request.args.get("start") or today.replace(day=1).isoformat()).strip()
+    end = (request.args.get("end") or today.isoformat()).strip()
+    try:
+        rep = D.report(db, g.clinic, start, end)
+    except D.DeviceError as exc:
+        flash(str(exc), "error")
+        rep = None
+    return render_template("devices_board.html", rows=D.board(db, g.clinic), rep=rep, start=start, end=end,
+                           hours=D.review_hours(db, g.clinic["id"]), **_words())
+
+
+@bp.post("/devices/hours")
+@clinical_required
+def hours():
+    f = request.form
+    return _do(lambda: D.set_review_hours(get_db(), g.clinic, g.user, f.get("kind"), f.get("hours", "")), "The review time is saved.",
+               url_for("devices.board"))
+
+
+@bp.route("/devices/visit/<int:vid>", methods=["GET", "POST"])
+@clinical_required
+def visit(vid):
+    db = get_db()
+    v = db.execute("SELECT * FROM visits WHERE id = ? AND clinic_id = ?", (vid, g.clinic["id"])).fetchone()
+    if not v:
+        abort(404)
+    if request.method == "POST":
+        f = request.form
+        return _do(lambda: D.insert(db, g.clinic, g.user, vid, f.get("kind"), f.get("site", ""), at=_at()), "The device is recorded.",
+                   url_for("devices.visit", vid=vid))
+    p = P.get(db, g.clinic["id"], v["patient_id"])
+    rows = [dict(r, reviews=D.reviews(db, g.clinic["id"], r["id"])) for r in D.for_visit(db, g.clinic["id"], vid)]
+    return render_template("devices_visit.html", v=v, p=p, rows=rows, **_words())
+
+
+@bp.get("/devices/patient/<int:pid>")
+@clinical_required
+def patient(pid):
+    db = get_db()
+    p = P.get(db, g.clinic["id"], pid)
+    if not p:
+        abort(404)
+    return render_template("devices_patient.html", p=p, rows=D.for_patient(db, g.clinic["id"], pid), **_words())
+
+
+def _device(did):
+    row = D.get(get_db(), g.clinic["id"], did)
+    if not row:
+        abort(404)
+    return row
+
+
+@bp.post("/devices/<int:did>/review")
+@clinical_required
+def review(did):
+    row = _device(did)
+    f = request.form
+    return _do(lambda: D.review(get_db(), g.clinic, g.user, did, f.get("still_needed") == "1", f.get("site_ok") == "1", at=_at()),
+               "The review is recorded.", url_for("devices.visit", vid=row["visit_id"]))
+
+
+@bp.post("/devices/<int:did>/remove")
+@clinical_required
+def remove(did):
+    row = _device(did)
+    return _do(lambda: D.remove(get_db(), g.clinic, g.user, did, request.form.get("reason"), at=_at()), "The removal is recorded.",
+               url_for("devices.visit", vid=row["visit_id"]))
+
+
+@bp.post("/devices/<int:did>/strike")
+@clinical_required
+def strike(did):
+    row = _device(did)
+    return _do(lambda: D.strike(get_db(), g.clinic, g.user, did, request.form.get("reason")), "The record is struck out.",
+               url_for("devices.visit", vid=row["visit_id"]))
