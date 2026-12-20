@@ -36,5 +36,5 @@ What was run:
 
 - SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v179 tests.test_v180`, 263 tests, OK (2 skipped). `tests.test_v180` was run again alone after the last test changes: OK.
 - Deliberate breaks: 45 changes to the new code, one at a time. 43 are caught. The two left change nothing a user can see: one drops the check that the case is done (a case cannot have a patient-out time without being done), and one rewrites the total in a way that gives the same number.
-- PostgreSQL 16: see below once run.
+- PostgreSQL 16: the same nearby run, 263 tests, OK (6 skipped).
 - The whole suite has not been run for this step yet. It has not been tried in a real browser.
