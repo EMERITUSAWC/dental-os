@@ -160,3 +160,35 @@ class Pages(Svc):
         self.assertEqual(dent.get("/ed/9999/flow").status_code, 404)
         self.assertIn("one year or less", self.page(dent, "/ed/admissions?start=2020-01-01&end=2026-12-31"))
         self.assertNotEqual(self.login("desk").get("/ed/admissions").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_report_edges(self):
+        a = self.user("asst")
+        v1, v2, v3 = self.reg(1, at=0), self.reg(2, at=0), self.reg(self.person(), at=0)
+        for v in (v1, v2, v3):
+            self.see(v, at=10)
+            self.decide(v, "admit", at=20)
+        self.conn.commit()
+        EF.bed_request(self.conn, self.clinic, a, v1, now=mins(30))
+        EF.bed_request(self.conn, self.clinic, a, v2, now=mins(50))
+        EF.senior_review(self.conn, self.clinic, self.user("dent"), v1, now=mins(15))
+        EF.senior_review(self.conn, self.clinic, self.user("dent"), v2, now=mins(15))
+        V.admit_from_emergency(self.conn, self.clinic, 1, v1, now=mins(20 + 720))
+        self.leave(v2, "home", at=30 + 900)
+        self.conn.commit()
+        r = EF.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual((r["median_to_bed"], r["admitted"], r["median_to_admission"], r["over_12"], r["senior_reviewed"]), (20, 1, 720, 0, 67))
+
+    def test_pages_edges(self):
+        from dental_os.services.timeutil import now_local
+        from dental_os.services import emergency as E
+        now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
+        stay = V.arrive(self.conn, self.clinic, 1, 2, "inpatient", now=now)
+        vid = E.register(self.conn, self.clinic, self.user("dent"), 1, 3, "walk_in", "Fall", now=now)
+        E.see(self.conn, self.clinic, self.user("dent"), vid, 1, now=now)
+        E.decide(self.conn, self.clinic, self.user("dent"), vid, "home", now=now)
+        self.conn.commit()
+        dent = self.login("dent")
+        self.assertEqual(dent.get(f"/ed/{stay}/flow").status_code, 404)
+        self.assertNotIn("Record the bed request", self.page(dent, f"/ed/{vid}/flow"))
