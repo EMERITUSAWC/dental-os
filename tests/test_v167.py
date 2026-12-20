@@ -199,11 +199,24 @@ class Listing(Svc):
         self.assertEqual(x["days_left"], (OW.last_day(self.t0, 0) - self.t0).days)
         late = datetime.combine(OW.last_day(self.t0, 0) + timedelta(days=1), time(9, 0))
         self.assertTrue(OW.open_list(self.conn, self.clinic, now=late)[0]["expired"])
+        on_last = datetime.combine(OW.last_day(self.t0, 0), time(9, 0))
+        self.assertFalse(OW.open_list(self.conn, self.clinic, now=on_last)[0]["expired"])
         self.conn.execute("INSERT INTO patient_alerts(clinic_id, patient_id, kind, severity, text) VALUES (1, 1, 'allergy', 'critical', 'Penicillin')")
         self.assertTrue(OW.open_list(self.conn, self.clinic, now=self.on(0))[0]["stop"])
         self.assertEqual(OW.open_list(self.conn, self.other, now=self.on(0)), [])
         OW.cancel(self.conn, self.clinic, self.user("asst"), oid, "Not needed")
         self.assertEqual(OW.open_list(self.conn, self.clinic, now=self.on(0)), [])
+
+    def test_the_soonest_last_day_comes_first(self):
+        _item, _did, first = self.owe(qty=5, owed=2)
+        self.conn.execute("UPDATE drugs SET controlled = 1 WHERE name = 'Metronidazole'")
+        self.conn.commit()
+        item2 = self.stock_item(name="Metronidazole 400 mg")
+        PH.link(self.conn, self.clinic, 1, self.drug["Metronidazole"], item2, "1")
+        _rx, items = self.rx("Metronidazole")
+        _d, second = OW.part_dispense(self.conn, self.clinic, self.user("mgr"), items[0], 5, 2)
+        self.conn.commit()
+        self.assertEqual([x["o"]["id"] for x in OW.open_list(self.conn, self.clinic, now=self.on(0))], [second, first])
 
     def test_records(self):
         self.assertIn("dispense_owings", privacy.DIRECT)
