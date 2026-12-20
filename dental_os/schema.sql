@@ -2945,3 +2945,17 @@ CREATE TABLE IF NOT EXISTS lis_qc_runs (
   run_by INTEGER REFERENCES users(id)
 );
 CREATE INDEX IF NOT EXISTS idx_lis_qc_runs ON lis_qc_runs(clinic_id, target_id, id);
+
+-- Version 0.79: a released lab order is shown on the patient's private link only after staff share it. A share is never edited or deleted;
+-- it can be withdrawn once, and sharing again adds a new row.
+CREATE TABLE IF NOT EXISTS lis_shares (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  order_id INTEGER NOT NULL REFERENCES lis_orders(id),
+  shared_at TEXT NOT NULL,
+  shared_by INTEGER REFERENCES users(id),
+  withdrawn_at TEXT,
+  withdrawn_by INTEGER REFERENCES users(id),
+  withdraw_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_lis_shares ON lis_shares(clinic_id, order_id, id);

@@ -3,7 +3,7 @@ screens, show only what is meant for the public or for that one patient, and are
 from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, session, url_for
 
 from .db import get_db
-from .services import booking, i18n, links, outbox, scheduling, throttle
+from .services import booking, i18n, links, outbox, portalres, scheduling, throttle
 
 bp = Blueprint("public", __name__)
 BAD_LINKS_PER_HOUR = 20
@@ -78,7 +78,14 @@ def portal(token):
     db, link, patient, clinic = _resolve(token)
     from .services import onlinepay
     return render_template("portal.html", p=patient, d=links.portal(db, clinic, patient, g.lang), token=token,
-                           pay_online=onlinepay.is_on(db, clinic))
+                           pay_online=onlinepay.is_on(db, clinic), has_results=portalres.has_any(db, clinic["id"], patient["id"]))
+
+
+@bp.get("/p/<token>/results")
+def portal_results(token):
+    db, link, patient, clinic = _resolve(token)
+    return render_template("portal_results.html", p=patient, token=token, labs=portalres.shared_orders(db, clinic["id"], patient["id"]),
+                           meds=portalres.medicines(db, clinic["id"], patient["id"]))
 
 
 @bp.post("/p/<token>/visit/<int:appt_id>")

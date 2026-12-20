@@ -33,6 +33,11 @@
 {% if can_sign %}
 {% if o.status == 'resulted' %}<form method="post" action="{{ url_for('lis.release', oid=o.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
   <button class="primary" type="submit">{{ _("Release results") }}</button></form>{% endif %}
+{% if o.status == 'released' %}{% if shared %}<form method="post" action="{{ url_for('lis.withdraw', oid=o.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <p>{{ _("Shared with the patient on") }} {{ shared.shared_at }}.</p>
+  <label for="wreason">{{ _("Withdraw from the patient: reason") }}</label><input id="wreason" name="reason" maxlength="200" required><button type="submit">{{ _("Withdraw") }}</button></form>
+{% else %}<form method="post" action="{{ url_for('lis.share', oid=o.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <button class="primary" type="submit">{{ _("Share with the patient") }}</button> <small>{{ _("They will see it on their private link.") }}</small></form>{% endif %}{% endif %}
 {% if o.status in ('ordered', 'collected', 'resulted') %}<form method="post" action="{{ url_for('lis.cancel', oid=o.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
   <label for="reason">{{ _("Cancel this order: reason") }}</label><input id="reason" name="reason" maxlength="200" required><button type="submit">{{ _("Cancel order") }}</button></form>{% endif %}
 {% endif %}

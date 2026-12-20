@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Your results and medicines") }}{% endblock %}
+{% block body %}
+<div class="pub">
+<h1>{{ _("Your results and medicines") }}</h1>
+<p>{{ _("These are the results your clinic chose to share with you. Please speak to your dentist about what they mean. If something worries you, call the clinic.") }}</p>
+{% for x in labs %}<section class="card"><h2>{{ x.order.shared_at }}</h2>
+  <table><thead><tr><th>{{ _("Test") }}</th><th>{{ _("Result") }}</th><th>{{ _("Normal range") }}</th></tr></thead><tbody>
+  {% for l in x.lines %}<tr><td>{{ l.name }}</td><td><strong>{{ l.value }}</strong> {{ l.unit }}{% if l.flag and l.flag != 'N' %} ({{ l.flag }}){% endif %}{% if l.corrected %}<br><small>{{ _("This result was corrected after it was first reported.") }}</small>{% endif %}</td>
+  <td>{% if l.ref_low or l.ref_high %}{{ l.ref_low }} to {{ l.ref_high }}{% endif %}</td></tr>{% endfor %}
+  </tbody></table></section>{% else %}<section class="card"><p>{{ _("No lab results have been shared with you yet.") }}</p></section>{% endfor %}
+<section class="card"><h2>{{ _("Medicines you were given") }}</h2>
+  {% if meds %}<ul>{% for m in meds %}<li><strong>{{ m.name }}</strong> {{ m.strength }} {{ m.form }}: {{ m.qty }}. {{ m.dose }}{% if m.days %} {{ _("for") }} {{ m.days }} {{ _("days") }}{% endif %} ({{ m.day }})</li>{% endfor %}</ul>
+  {% else %}<p>{{ _("No medicines on record yet.") }}</p>{% endif %}
+</section>
+<p><a href="{{ url_for('public.portal', token=token) }}">{{ _("Back") }}</a></p>
+</div>
+{% endblock %}

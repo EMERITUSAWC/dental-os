@@ -3,7 +3,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import barcode as BC, lis as L, lisqc as Q, permissions
+from .services import barcode as BC, lis as L, lisqc as Q, permissions, portalres
 from .views import _patient_or_404
 
 bp = Blueprint("lis", __name__)
@@ -84,7 +84,8 @@ def order(oid):
     o = _order_or_404(oid)
     patient = db.execute("SELECT * FROM patients WHERE id = ? AND clinic_id = ?", (o["patient_id"], cid)).fetchone()
     return render_template("lis_order.html", o=o, p=patient, items=L.items(db, cid, oid), eff=L.effective(db, cid, oid),
-                           labels=L.STATUS, flags=L.FLAGS, can_sign=permissions.can_sign(g.user))
+                           labels=L.STATUS, flags=L.FLAGS, can_sign=permissions.can_sign(g.user),
+                           shared=portalres.active_share(db, cid, oid))
 
 
 @bp.post("/lis/orders/<int:oid>/collect")
@@ -128,6 +129,36 @@ def release(oid):
         db.commit()
         flash("Released.", "ok")
     except L.LisError as exc:
+        _fail(exc)
+    return _back(oid)
+
+
+@bp.post("/lis/orders/<int:oid>/share")
+@clinical_required
+def share(oid):
+    _signer()
+    _order_or_404(oid)
+    db = get_db()
+    try:
+        portalres.share(db, g.clinic, g.user["id"], oid)
+        db.commit()
+        flash("Shared with the patient.", "ok")
+    except portalres.PortalError as exc:
+        _fail(exc)
+    return _back(oid)
+
+
+@bp.post("/lis/orders/<int:oid>/withdraw")
+@clinical_required
+def withdraw(oid):
+    _signer()
+    _order_or_404(oid)
+    db = get_db()
+    try:
+        portalres.withdraw(db, g.clinic, g.user["id"], oid, request.form.get("reason"))
+        db.commit()
+        flash("Withdrawn from the patient.", "ok")
+    except portalres.PortalError as exc:
         _fail(exc)
     return _back(oid)
 

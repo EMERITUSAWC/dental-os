@@ -34,6 +34,10 @@
   {% if d.balance > 0 %}<p>{{ _("Amount due:") }} <strong>{{ d.balance|money }}</strong>. {% if pay_online %}<a class="btn primary" href="{{ url_for('paypub.portal_pay', token=token) }}">{{ _("Pay now") }}</a>{% else %}{{ _("Please ask the clinic how to pay.") }}{% endif %}</p>{% elif d.balance < 0 %}<p>{{ _("You have a credit of %(amount)s.", amount=(d.balance|abs)|money) }}</p>{% else %}<p>{{ _("Nothing is due.") }}</p>{% endif %}
 </section>
 
+{% if has_results %}<section class="card"><h2>{{ _("Your results and medicines") }}</h2>
+  <p><a class="btn primary" href="{{ url_for('public.portal_results', token=token) }}">{{ _("See my results and medicines") }}</a></p>
+</section>{% endif %}
+
 <section class="card"><h2>{{ _("Your health form") }}</h2>
   {% if d.form_pending %}<p>{{ _("Thank you. The clinic is checking the form you sent.") }}</p>
   {% else %}<p>{{ _("Please tell us about your health before your visit. It takes about two minutes.") }}</p><p><a class="btn primary" href="{{ url_for('public.portal_health', token=token) }}">{{ _("Update my health form") if d.history_on_file else _("Fill in my health form") }}</a></p>{% endif %}

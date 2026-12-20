@@ -456,13 +456,14 @@ from .i18n_fr_staff39 import STAFF39 as _STAFF39, MESSAGES39 as _MESSAGES39  # n
 from .i18n_fr_staff40 import STAFF40 as _STAFF40, MESSAGES40 as _MESSAGES40  # noqa: E402
 from .i18n_fr_staff41 import STAFF41 as _STAFF41, MESSAGES41 as _MESSAGES41  # noqa: E402
 from .i18n_fr_staff42 import STAFF42 as _STAFF42, MESSAGES42 as _MESSAGES42  # noqa: E402
-for _part in (_STAFF30, _MESSAGES30, _STAFF31, _MESSAGES31, _STAFF32, _MESSAGES32, _STAFF33, _MESSAGES33, _STAFF34, _MESSAGES34, _STAFF35, _MESSAGES35, _STAFF36, _MESSAGES36, _STAFF37, _MESSAGES37, _STAFF38, _MESSAGES38, _STAFF39, _MESSAGES39, _STAFF40, _MESSAGES40, _STAFF41, _MESSAGES41, _STAFF42, _MESSAGES42):
+from .i18n_fr_staff43 import STAFF43 as _STAFF43, MESSAGES43 as _MESSAGES43  # noqa: E402
+for _part in (_STAFF30, _MESSAGES30, _STAFF31, _MESSAGES31, _STAFF32, _MESSAGES32, _STAFF33, _MESSAGES33, _STAFF34, _MESSAGES34, _STAFF35, _MESSAGES35, _STAFF36, _MESSAGES36, _STAFF37, _MESSAGES37, _STAFF38, _MESSAGES38, _STAFF39, _MESSAGES39, _STAFF40, _MESSAGES40, _STAFF41, _MESSAGES41, _STAFF42, _MESSAGES42, _STAFF43, _MESSAGES43):
     _clash = sorted(k for k in _part if k in _FR and _FR[k] != _part[k])
     if _clash:
         raise RuntimeError("French wording given twice with different text: %s" % _clash)
     _FR.update(_part)
 # Plain messages and errors raised in the code (not in templates). tests.test_v10 checks each is still in the code.
-MESSAGE_KEYS = set(_STAFF7) | set(_MESSAGES8) | set(_MESSAGES9) | set(_MESSAGES10) | set(_MESSAGES11) | set(_MESSAGES12) | set(_MESSAGES13) | set(_MESSAGES14) | set(_MESSAGES15) | set(_MESSAGES16) | set(_MESSAGES17) | set(_MESSAGES18) | set(_MESSAGES19) | set(_MESSAGES20) | set(_MESSAGES21) | set(_MESSAGES22) | set(_MESSAGES23) | set(_MESSAGES24) | set(_MESSAGES25) | set(_MESSAGES26) | set(_MESSAGES27) | set(_MESSAGES28) | set(_MESSAGES29) | set(_MESSAGES30) | set(_MESSAGES31) | set(_MESSAGES32) | set(_MESSAGES33) | set(_MESSAGES34) | set(_MESSAGES35) | set(_MESSAGES36) | set(_MESSAGES37) | set(_MESSAGES38) | set(_MESSAGES39) | set(_MESSAGES40) | set(_MESSAGES41) | set(_MESSAGES42)
+MESSAGE_KEYS = set(_STAFF7) | set(_MESSAGES8) | set(_MESSAGES9) | set(_MESSAGES10) | set(_MESSAGES11) | set(_MESSAGES12) | set(_MESSAGES13) | set(_MESSAGES14) | set(_MESSAGES15) | set(_MESSAGES16) | set(_MESSAGES17) | set(_MESSAGES18) | set(_MESSAGES19) | set(_MESSAGES20) | set(_MESSAGES21) | set(_MESSAGES22) | set(_MESSAGES23) | set(_MESSAGES24) | set(_MESSAGES25) | set(_MESSAGES26) | set(_MESSAGES27) | set(_MESSAGES28) | set(_MESSAGES29) | set(_MESSAGES30) | set(_MESSAGES31) | set(_MESSAGES32) | set(_MESSAGES33) | set(_MESSAGES34) | set(_MESSAGES35) | set(_MESSAGES36) | set(_MESSAGES37) | set(_MESSAGES38) | set(_MESSAGES39) | set(_MESSAGES40) | set(_MESSAGES41) | set(_MESSAGES42) | set(_MESSAGES43)
 
 FR = {k: _typography(v) for k, v in _FR.items()}
 STARTERS_FR = {k: _typography(v) for k, v in STARTERS_FR.items()}
