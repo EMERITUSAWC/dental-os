@@ -4656,3 +4656,24 @@ CREATE TABLE IF NOT EXISTS anaesthetic_drugs (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_anaesthetic_drugs_record ON anaesthetic_drugs(clinic_id, record_id);
+
+-- 0.152: alerts for critical, urgent and significant unexpected imaging findings (services/imagingalerts.py)
+CREATE TABLE IF NOT EXISTS imaging_alerts (              -- open until a different clinician takes responsibility for acting on the report
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  order_id INTEGER NOT NULL REFERENCES imaging_orders(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  level TEXT NOT NULL CHECK (level IN ('critical','unexpected')),
+  raised_by INTEGER NOT NULL REFERENCES users(id),
+  raised_at TEXT NOT NULL,
+  told TEXT NOT NULL DEFAULT '',                         -- who told them and how, as typed; never in the activity log
+  action TEXT NOT NULL DEFAULT '',                       -- what happens next, as typed; never in the activity log
+  acknowledged_by INTEGER REFERENCES users(id),
+  acknowledged_at TEXT,
+  UNIQUE (clinic_id, order_id),
+  CHECK (acknowledged_by IS NULL OR acknowledged_by != raised_by),
+  CHECK ((acknowledged_at IS NULL AND acknowledged_by IS NULL AND told = '' AND action = '')
+         OR (acknowledged_at IS NOT NULL AND acknowledged_by IS NOT NULL AND told != '' AND action != '' AND acknowledged_at >= raised_at))
+);
+CREATE INDEX IF NOT EXISTS idx_imaging_alerts_open ON imaging_alerts(clinic_id, acknowledged_at);
+CREATE INDEX IF NOT EXISTS idx_imaging_alerts_patient ON imaging_alerts(clinic_id, patient_id);
