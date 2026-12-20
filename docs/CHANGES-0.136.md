@@ -40,9 +40,16 @@ The same way a charge or a claim picks it, so the file never disagrees with what
 
 ## What was checked
 
-- Tests: 28 in `tests/test_v136.py`, written first and watched fail (18 errors from the missing day argument, 6 failures on the page and the
-  file name).
-- Run so far: `tests.test_v136` 28 OK; `tests.test_v94`, `tests.test_v09`, `tests.test_v66` and `tests.test_v10` together 171 OK (2 skipped), on
+- Tests: 33 in `tests/test_v136.py`. 28 were written first and watched fail (18 errors from the missing day argument, 6 failures on the page
+  and the file name). 5 more were added after the break tests (below) and were not watched fail first; each was shown to catch the break it
+  was written for.
+- Run: `tests.test_v136` 33 OK; `tests.test_v94`, `tests.test_v09`, `tests.test_v66` and `tests.test_v10` together 171 OK (2 skipped), on
   SQLite.
-- Not checked yet: the whole suite on SQLite and on PostgreSQL, and break tests (see the pull request for the result once they have run). The
-  new box on the tariff page has not been looked at in a real browser. GitHub Actions has never started a job (billing lock).
+- Break tests: the new code was broken on purpose in 28 places (the day check and its default, which price is used, the payer path, the
+  spreadsheet safety, the file name and type, the route's access, the form's fields and action). 21 were caught at once. 7 got past the first
+  tests: 6 were real gaps (a cleared day box, the file type, the payer and the default day in the form, the form's action) and now have tests
+  that catch them; 1 changes nothing (a group code cannot start with a character a spreadsheet reads as a formula, so making the code safe
+  does nothing).
+- The whole suite on SQLite and PostgreSQL: see the pull request for the result.
+- Not checked: the new box on the tariff page has not been looked at in a real browser. GitHub Actions has never started a job (billing lock),
+  so CI has not run on this.

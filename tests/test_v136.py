@@ -74,6 +74,15 @@ class ClinicPrices(Svc):
         out = self.csv()
         self.assertEqual((out["OPD-T1"], out["IPD-T1"]), (55, 900.50))
 
+    def test_a_blank_day_means_today(self):
+        today = now_local(self.clinic["timezone"]).date().isoformat()
+        self.assertEqual(HB.export_day("", today), today)
+        self.assertEqual(HB.export_day("   ", today), today)
+        self.assertEqual(HB.export_day(None, today), today)
+        self.assertEqual(HB.export_day(" 2026-12-10 ", today), "2026-12-10")
+        self.price(on=today, amount="77")
+        self.assertEqual(rows(HB.export_csv(self.conn, self.clinic, None, ""))["OPD-T1"], 77)
+
     def test_a_day_with_a_time_after_it_is_not_accepted(self):
         for bad in ("2026-12-08 10:00", "08/12/2026", "tomorrow", "2026-13-01", "1999-01-01", "2101-01-01"):
             with self.assertRaises(HB.HospitalBillError, msg=bad):
@@ -180,9 +189,36 @@ class Pages(Svc):
         self.assertIn('name="day"', page)
         self.assertIn("Prices on", page)
 
+    def download_form(self, url="/hospital/tariffs"):
+        page = self.page(self.login("mgr"), url)
+        forms = [f for f in re.findall(r"<form.*?</form>", page, re.S) if 'action="/hospital/tariffs.csv"' in f]
+        self.assertEqual(len(forms), 1, "one form must send the download to the CSV route")
+        return forms[0]
+
     def test_the_download_form_keeps_the_payer_chosen(self):
-        page = self.page(self.login("mgr"), f"/hospital/tariffs?payer_id={self.payer}")
-        self.assertRegex(page, r'name="payer_id" value="%d"' % self.payer)
+        form = self.download_form(f"/hospital/tariffs?payer_id={self.payer}")
+        self.assertIn(f'<input type="hidden" name="payer_id" value="{self.payer}">', form)
+
+    def test_with_no_payer_chosen_the_download_form_sends_none(self):
+        self.assertNotIn('name="payer_id"', self.download_form())
+
+    def test_the_download_form_starts_on_today(self):
+        today = now_local(self.clinic["timezone"]).date().isoformat()
+        self.assertRegex(self.download_form(), r'name="day" type="date" value="%s"' % today)
+
+    def test_a_cleared_day_box_means_today(self):
+        today = now_local(self.clinic["timezone"]).date().isoformat()
+        self.price(on=today, amount="77")
+        mgr = self.login("mgr")
+        for url in ("/hospital/tariffs.csv?day=", "/hospital/tariffs.csv?day=%20%20"):
+            r = mgr.get(url)
+            self.assertEqual(r.status_code, 200, url)
+            self.assertEqual(rows(r.get_data(as_text=True))["OPD-T1"], 77)
+            self.assertIn(f"tariff-groups-{today}.csv", r.headers["Content-Disposition"])
+
+    def test_the_file_is_sent_as_csv(self):
+        r = self.login("mgr").get("/hospital/tariffs.csv?day=2026-12-10")
+        self.assertEqual(r.mimetype, "text/csv")
 
     def test_only_managers_download_it(self):
         for who in ("dent", "desk"):
