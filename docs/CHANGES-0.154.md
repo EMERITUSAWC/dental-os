@@ -42,4 +42,4 @@ sepsis. This version adds sepsis screens built on the NICE guidance for suspecte
   clinician ticks that one applies); no children's screen; no separate screen for pregnancy (the maternity early warning chart is 0.134); no
   fluids, blood cultures or senior review times; no alert to a manager when a step is overdue.
 
-Tests: `tests/test_v154.py` (7).
+Tests: `tests/test_v154.py` (10). 66 deliberate breaks of the new code: all caught, after 3 tests were added for the 8 that first got through.

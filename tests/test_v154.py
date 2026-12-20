@@ -250,3 +250,40 @@ class Pages(Svc):
         self.assertEqual(dent.get("/sepsis/patient/9999").status_code, 404)
         self.assertIn("one year or less", self.page(dent, "/sepsis?start=2020-01-01&end=2026-12-31"))
         self.assertNotEqual(self.login("desk").get("/sepsis").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_board_edges(self):
+        low = self.scr(self.visit(pid=1, at=0), 2, at=0)
+        high = self.scr(self.visit(pid=2, at=1), 8, at=3)
+        self.assertEqual([x["id"] for x in S.board(self.conn, self.clinic, now=mins(10))], [high, low])
+        self.assertEqual([x["minutes"] for x in S.board(self.conn, self.clinic, now=mins(-5))], [0, 0])
+        self.st(high, "review", 4)
+        S.close(self.conn, self.clinic, self.user(), high, "not_sepsis", at=stamp(mins(5)), now=mins(5))
+        self.conn.commit()
+        self.assertEqual(S.overdue(self.row(high), mins(500)), [])
+        again = self.scr(self.conn.execute("SELECT visit_id FROM sepsis_screens WHERE id = ?", (high,)).fetchone()[0], 0, at=20)
+        self.assertEqual([x["id"] for x in S.for_patient(self.conn, 1, 2)], [again, high])
+
+    def test_report_edges(self):
+        h = self.scr(self.visit(pid=1, at=0), 7, at=0)
+        self.st(h, "antibiotics", 30)
+        m = self.scr(self.visit(pid=2, at=0), 5, at=0)
+        self.st(m, "antibiotics", 200)
+        self.scr(self.visit(pid=self.person(), at=24 * 60), 9, at=24 * 60)
+        self.scr(self.visit(pid=self.person(), at=1), 9, at=1)
+        r = S.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual((r["screens"], r["high_abx_median"], r["high_abx_in_hour"]), (3, 30, 50))
+
+    def test_close_page_needs_an_outcome(self):
+        from dental_os.services.timeutil import now_local
+        now = now_local(self.clinic["timezone"])
+        from dental_os.services import emergency as E
+        vid = E.register(self.conn, self.clinic, self.user("dent"), 1, 3, "walk_in", "Fever", now=now)
+        sid = S.screen(self.conn, self.clinic, self.user("dent"), vid, 7, now=now)
+        S.step(self.conn, self.clinic, self.user("dent"), sid, "review", now=now)
+        S.step(self.conn, self.clinic, self.user("dent"), sid, "antibiotics", now=now)
+        self.conn.commit()
+        dent = self.login("dent")
+        self.post(dent, f"/sepsis/{sid}/close", {})
+        self.assertIsNone(self.row(sid)["closed_at"])
