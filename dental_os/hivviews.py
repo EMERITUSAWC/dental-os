@@ -105,7 +105,7 @@ def regimen(case_id):
 def viral_load(case_id):
     back = _back("hiv_cases", case_id)
     copies = _whole(request.form.get("copies"))
-    return _do(lambda: H.add_viral_load(get_db(), g.clinic, g.user, case_id, -1 if copies is None else copies, _date("sampled_on")),
+    return _do(lambda: H.add_viral_load(get_db(), g.clinic, g.user, case_id, copies, _date("sampled_on")),
                "The viral load is recorded.", back)
 
 
