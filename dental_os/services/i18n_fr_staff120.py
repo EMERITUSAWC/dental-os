@@ -21,6 +21,7 @@ STAFF120 = {
     '4AT 0': '4AT 0',
     '4AT 1 to 3': '4AT 1 à 3',
     '4AT 4 or more': '4AT 4 ou plus',
+    '4AT %(n)s on %(t)s': '4AT %(n)s le %(t)s',
 }
 
 MESSAGES120 = {}

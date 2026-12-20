@@ -195,10 +195,16 @@ def board(db, clinic, now=None):
 
 
 def for_visit(db, cid, visit_id):
-    return {"assessments": db.execute("SELECT * FROM falls_assessments WHERE clinic_id = ? AND visit_id = ? ORDER BY assessed_at, id",
-                                      (cid, visit_id)).fetchall(),
+    """The stay's assessments and falls, and its latest 4AT delirium screen (0.160), with whether it is newer than the latest assessment: the
+    assessment form then offers the delirium part already ticked (0.164)."""
+    assessments = db.execute("SELECT * FROM falls_assessments WHERE clinic_id = ? AND visit_id = ? ORDER BY assessed_at, id", (cid, visit_id)).fetchall()
+    screen = db.execute("SELECT id, total, band, screened_at FROM delirium_screens WHERE clinic_id = ? AND visit_id = ? ORDER BY screened_at DESC, id DESC LIMIT 1",
+                        (cid, visit_id)).fetchone()
+    newer = bool(screen) and (not assessments or screen["screened_at"] > assessments[-1]["assessed_at"])
+    return {"assessments": assessments,
             "falls": [dict(f, due=to_str(exam_due(f))) for f in
-                      db.execute("SELECT * FROM inpatient_falls WHERE clinic_id = ? AND visit_id = ? ORDER BY fell_at, id", (cid, visit_id))]}
+                      db.execute("SELECT * FROM inpatient_falls WHERE clinic_id = ? AND visit_id = ? ORDER BY fell_at, id", (cid, visit_id))],
+            "delirium": dict(screen, newer=newer) if screen else None}
 
 
 def _share(part, whole):

@@ -1,4 +1,4 @@
-# Dental OS, version 0.163
+# Dental OS, version 0.164
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.163: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.164: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -258,6 +258,7 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.161: charts of nursing readings on the person's nursing page: breathing, oxygen, blood pressure, pulse, temperature and the NEWS2 total over 24 hours, 3 days or 7 days, with the NEWS2 score-0 band shaded and the totals of 5 and 7 marked.
 - 0.162: food and drink chart for a stay (meals with how much was eaten, supplements, drinks in ml, struck out with a reason), and the review of intake after 3 days following a medium-risk 'MUST' screen; board (BAPEN).
 - 0.163: ward safety board: one row per person in a bed with NEWS2, sepsis, VTE, pressure ulcers, falls, nutrition and delirium, missing checks marked only where due for the person's age, and counts of what is missing on each ward.
+- 0.164: the falls assessment shows the stay's latest 4AT delirium screen, linked, and offers the delirium part already ticked when the screen is newer than the last falls assessment.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

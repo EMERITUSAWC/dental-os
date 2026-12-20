@@ -10,7 +10,8 @@
     <td>{% for k, l in parts.items() %}{% if a[k] %}<span class="pill">{{ _(l) }}</span> {% endif %}{% endfor %}</td><td>{{ a.reason }}</td></tr>{% endfor %}</table></div>
 {% else %}<p class="muted">{{ _("No falls assessment yet.") }}</p>{% endif %}
 {% if open %}<form method="post" action="{{ url_for('falls.assess', vid=v.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
-  {% for k, l in parts.items() %}<label><input type="checkbox" name="{{ k }}" value="1"> {{ _(l) }}</label>{% endfor %}
+  {% for k, l in parts.items() %}<label><input type="checkbox" name="{{ k }}" value="1"{% if k == 'delirium' and data.delirium and data.delirium.newer %} checked{% endif %}> {{ _(l) }}{% if k == 'delirium' and data.delirium %}
+    <a class="muted small" href="{{ url_for('delirium.visit', vid=v.id) }}">{{ _("4AT %(n)s on %(t)s", n=data.delirium.total, t=data.delirium.screened_at) }}</a>{% endif %}</label>{% endfor %}
   <input name="reason" maxlength="80" placeholder="{{ _('Aged 50 to 64: the condition that raises the risk') }}" aria-label="{{ _('Condition that raises the risk') }}">
   <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the assessment') }}">
   <button class="primary" type="submit">{{ _("Record the assessment") }}</button></form>{% endif %}
