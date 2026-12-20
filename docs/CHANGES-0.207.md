@@ -15,6 +15,6 @@ How long results take is one of the first questions a hospital is asked, by its 
 
 ## Tests
 
-`tests.test_v207` (5 tests).
+`tests.test_v207` (6 tests).
 
 What was run: see the pull request.

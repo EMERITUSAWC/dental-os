@@ -68,6 +68,10 @@ class Report(Svc):
     def test_the_range_and_the_clinic(self):
         self.scene()
         self.assertEqual(TA.report(self.conn, self.clinic, "2026-12-07", "2026-12-07")["lab"]["all"]["orders"], 1)
+        self.img("ordered", "routine", "2026-12-09 08:00:00", pid=1, name="Later exam")
+        self.conn.commit()
+        self.assertEqual(TA.report(self.conn, self.clinic, "2026-12-08", "2026-12-08")["imaging"]["all"]["orders"], 3)
+        self.assertEqual(TA.report(self.conn, self.clinic, "2026-12-09", "2026-12-09")["imaging"]["all"]["orders"], 1)
         self.assertEqual(TA.report(self.conn, self.clinic, "2026-12-10", "2026-12-31")["lab"]["rows"], [])
         other = LT.save_test(self.conn, self.other, 1, None, "HB", "Haemoglobin", "blood", "g/dL", "12", "16", "0")
         self.lab(other, "Haemoglobin", "verified", "routine", "2026-12-08 08:00:00", "2026-12-08 08:01:00", "2026-12-08 08:02:00",
@@ -87,6 +91,12 @@ class Report(Svc):
             TA.report(self.conn, self.clinic, "2026-01-01", "2027-01-02")
         self.assertIn("one year", str(cm.exception))
         self.assertEqual(TA.report(self.conn, self.clinic, "2026-01-01", "2027-01-01")["lab"]["all"]["orders"], 7)
+
+    def test_a_step_dated_before_the_one_before_counts_as_no_time(self):
+        self.lab(self.hb, "Haemoglobin", "collected", "routine", "2026-12-08 10:00:00", "2026-12-08 09:55:00")
+        self.conn.commit()
+        step = TA.report(self.conn, self.clinic, "2026-12-08", "2026-12-08")["lab"]["all"]["steps"][0]
+        self.assertEqual((step["done"], step["median"]), (1, 0))
 
     def test_the_90th_centile(self):
         self.assertIsNone(TA.centile_90([]))
@@ -108,6 +118,7 @@ class Pages(Svc):
         self.assertIn("<td>Haemoglobin</td><td>All</td><td>1</td><td>0</td><td>1</td>", page)
         self.assertIn('<td class="nw">30 / 30</td><td class="nw">60 / 60</td><td class="nw">30 / 30</td><td class="nw">120 / 120</td>', page)
         self.assertIn("No orders were placed in this range.", page)                                     # no imaging
+        self.assertNotIn("<td>Urgent</td>", page)                                                        # a priority with no orders: no row
         self.assertIn("The first date comes after the last.", self.page(asst, "/labtests/turnaround?start=2026-12-09&end=2026-12-08"))
         self.assertIn('href="/labtests/turnaround"', self.page(asst, "/labtests"))
         self.assertIn('href="/labtests/turnaround"', self.page(asst, "/imagingorders"))
