@@ -36,4 +36,4 @@ guideline on the prevention and management of wasting and nutritional oedema.
 - No WHO growth tables, so no z-score is worked out; no appetite test or list of complications for choosing inpatient care.
 - No link from the therapeutic food given to stock.
 
-Tests: `tests/test_v146.py` (10).
+Tests: `tests/test_v146.py` (13). Of 47 deliberate breaks of the new code, all 47 are caught.

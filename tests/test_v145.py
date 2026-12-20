@@ -74,6 +74,7 @@ class Spells(Svc):
         self.assertIn("overlap", self.krefused(KMC.start, a, b, "father", hm(119)))
         self.spell(b, 120, 180, carer="father")
         self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'kmc.start' ORDER BY id DESC").fetchone()[0], "father")
+        self.assertEqual(self.conn.execute("SELECT carer FROM kmc_sessions ORDER BY id DESC").fetchone()[0], "father")
 
     def test_strike(self):
         b, _ = self.small()
@@ -161,3 +162,34 @@ class Pages(Svc):
             self.assertEqual(self.post(asst, url, {"carer": "mother", "reason": "duplicate"}).status_code, 404, url)
         self.assertEqual(asst.get(f"/antenatal/kmc/baby/{big}").status_code, 404)
         self.assertNotEqual(self.login("desk").get("/antenatal/kmc").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_struck_spells_are_left_out(self):
+        b, _ = self.small()
+        s = self.spell(b, 100, 200)
+        KMC.strike(self.conn, self.clinic, self.user(), s, "wrong_value", now=at(210))
+        self.conn.commit()
+        self.spell(b, 50, 80)                                       # a struck later spell does not block an earlier one
+        self.assertEqual(KMC.report(self.conn, self.clinic, iso(0), iso(0))["median_first"], 50)
+        s2 = self.spell(b, 90, 95)
+        self.assertTrue(s2)
+
+    def test_struck_first_spell_not_in_the_median(self):
+        b, _ = self.small()
+        s = self.spell(b, 10, 20)
+        KMC.strike(self.conn, self.clinic, self.user(), s, "wrong_value", now=at(30))
+        self.conn.commit()
+        self.spell(b, 40, 50)
+        self.assertEqual(KMC.report(self.conn, self.clinic, iso(0), iso(0))["median_first"], 40)
+
+    def test_old_spells_give_no_hours(self):
+        b, _ = self.small()
+        self.spell(b, 15, 135)
+        self.assertEqual(KMC.for_baby(self.conn, self.clinic, b, now=at(3 * 24 * 60))["hours_24"], 0.0)
+
+    def test_stillborn_babies_left_out(self):
+        self.book(weeks=33, at=-1)
+        self.deliver(babies=[baby(outcome="stillbirth", apgar1=None, apgar5=None, weight_g=1200)], at=iso(0) + " 06:00")
+        self.assertEqual(KMC.board(self.conn, self.clinic, now=at(60)), [])
+        self.assertEqual(KMC.report(self.conn, self.clinic, iso(0), iso(0))["babies"], 0)
