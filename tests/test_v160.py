@@ -211,3 +211,22 @@ class Pages(Svc):
         self.assertEqual(dent.get("/delirium/visit/9999").status_code, 404)
         self.assertIn("one year or less", self.page(dent, "/delirium?start=2020-01-01&end=2026-12-31"))
         self.assertNotEqual(self.login("desk").get("/delirium").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_edges(self):
+        a, d = self.user("asst"), self.user("dent")
+        vid = self.stay(1)
+        self.assertIn("alertness", self.drefused(DE.screen, a, vid, ["normal"], "none", "seven_plus", "no"))
+        low = self.scr(vid, ("normal", "one", "seven_plus", "no"), at=30)
+        pos = self.scr(vid, ("abnormal", "none", "seven_plus", "no"), at=40)
+        DE.assess(self.conn, self.clinic, d, pos["id"], "no_delirium", now=mins(50))
+        self.conn.commit()
+        b = DE.board(self.conn, self.clinic, now=mins(60))
+        self.assertEqual((b["waiting"], b["delirium"]), ([], []))
+        self.assertEqual(DE.report(self.conn, self.clinic, TODAY, TODAY)["delirium"], 0)
+        for sql in ("UPDATE delirium_screens SET amt4 = 'two', total = 2 WHERE id = ?", "UPDATE delirium_screens SET months = 'all', total = 3 WHERE id = ?",
+                    "UPDATE delirium_screens SET change = 'maybe' WHERE id = ?"):
+            with self.assertRaises(Exception, msg=sql):
+                self.conn.execute(sql, (low["id"],))
+            self.conn.rollback()
