@@ -30,7 +30,7 @@ class Figures(WardBase):
         self.assertEqual((f["start"], f["end"], f["previous"], f["next"]), ("2027-01-01", "2027-01-31", "2026-12", "2027-02"))
         self.assertEqual(HM.figures(self.conn, self.clinic, "2028-02", now=at(12, 10))["end"], "2028-02-29")     # a leap year
         self.assertEqual(HM.figures(self.conn, self.clinic, "2026-02", now=at(12, 10))["end"], "2026-02-28")
-        for bad in ("2026-13", "2026-00", "1999-12", "2026-1", "2026/12", "26-12-01", "", "２０２６-12", None, "2026-12-01"):
+        for bad in ("2026-13", "2026-00", "1999-12", "2026-1", "2026/12", "26-12-01", "", "２０２６-12", None, "2026-12-01", "2026-012"):
             with self.assertRaises(HM.MonthError, msg=bad):
                 HM.figures(self.conn, self.clinic, bad)
 
