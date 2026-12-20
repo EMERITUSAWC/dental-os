@@ -307,3 +307,17 @@ def occupancy():
 def hospital_now():
     from .services import hospitalnow as HN
     return render_template("hospital_now.html", s=HN.summary(get_db(), g.clinic))
+
+
+# 0.210: the month's hospital figures
+@bp.get("/hospital/month")
+@clinical_required
+def hospital_month():
+    from .services import hospitalmonth as HM
+    month = (request.args.get("month") or now_local(g.clinic["timezone"]).strftime("%Y-%m")).strip()
+    try:
+        f = HM.figures(get_db(), g.clinic, month)
+    except HM.MonthError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("wards.hospital_month"))
+    return render_template("hospital_month.html", f=f)

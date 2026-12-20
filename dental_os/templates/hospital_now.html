@@ -3,6 +3,7 @@
 {% block body %}
 <h1>{{ _("Hospital at a glance") }}</h1>
 <p class="muted small">{{ _("The numbers from each board, as they stand now. Open a board to act.") }}</p>
+<p class="small"><a href="{{ url_for('wards.hospital_month') }}">{{ _("The month's figures") }}</a></p>
 <div class="grid three">
 <section class="card"><h2><a href="{{ url_for('wards.board') }}">{{ _("Beds") }}</a></h2>
   <p>{{ _("%(o)s of %(t)s beds taken, %(f)s free.", o=s.beds.occupied, t=s.beds.total, f=s.beds.free) }}</p>
