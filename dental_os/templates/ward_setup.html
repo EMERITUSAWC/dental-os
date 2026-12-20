@@ -38,7 +38,19 @@
   <h3>{{ _("Beds") }} ({{ w.beds|length }})</h3>
   {% if w.beds %}<ul>{% for bed in w.beds %}<li>{{ bed.label }}{% if not bed.active %} <span class="pill">{{ _("out of use") }}</span>{% endif %}{% if bed.occupant %} <span class="muted small">{{ bed.occupant.name }}</span>{% endif %}
     <form method="post" action="{{ url_for('wards.bed_active', bid=bed.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
-      <input type="hidden" name="active" value="{{ 0 if bed.active else 1 }}"><button type="submit">{{ _("Take out of use") if bed.active else _("Put back in use") }}</button></form></li>{% endfor %}</ul>
+      <input type="hidden" name="active" value="{{ 0 if bed.active else 1 }}"><button type="submit">{{ _("Take out of use") if bed.active else _("Put back in use") }}</button></form>
+    <details><summary>{{ _("Own rate for this bed") }}</summary>
+      <p class="muted small">{{ _("Rate today for this bed") }}: {% if bed_today[bed.id] is not none %}{{ bed_today[bed.id]|money }}{% else %}{{ _("Uses the ward's rate") }}{% endif %}. {{ _("A bed with its own rate does not follow a later change to the ward's rate. A stay is charged at the bed's rate in force on the day it ended; before the bed's first day, the ward's rate is used.") }}</p>
+      {% if bed_changes.get(bed.id) %}<ul>{% for r in bed_changes[bed.id] %}<li class="nw">{{ r.effective_from }}: {{ r.daily_rate_p|money }}{% if r.effective_from > today %} <span class="pill">{{ _("Not yet") }}</span>{% endif %}
+        <form method="post" action="{{ url_for('wards.remove_bed_rate', rid=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <button type="submit" aria-label="{{ _('Remove the rate that starts on %(d)s', d=r.effective_from) }}">{{ _("Remove") }}</button></form></li>{% endfor %}</ul>{% endif %}
+      <form method="post" action="{{ url_for('wards.add_bed_rate', bid=bed.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <label for="br-from-{{ bed.id }}">{{ _("Starts on") }}</label>
+        <input id="br-from-{{ bed.id }}" name="effective_from" type="date" required aria-label="{{ _('Day the own rate starts for bed %(n)s', n=bed.label) }}">
+        <label for="br-rate-{{ bed.id }}">{{ _("Rate") }}</label>
+        <input id="br-rate-{{ bed.id }}" name="daily_rate" inputmode="decimal" required aria-label="{{ _('Own daily rate for bed %(n)s', n=bed.label) }}">
+        <button type="submit">{{ _("Save the bed's rate") }}</button></form>
+    </details></li>{% endfor %}</ul>
   {% else %}<p class="muted">{{ _("This ward has no beds yet.") }}</p>{% endif %}
   <form method="post" action="{{ url_for('wards.add_bed', wid=w.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <input name="label" maxlength="20" placeholder="{{ _('Bed label') }}" aria-label="{{ _('Label of a new bed in %(n)s', n=w.name) }}" required> <button type="submit">{{ _("Add one bed") }}</button></form>
