@@ -13,9 +13,15 @@ many were seen within the target, the length of stay, the four hour figure, and 
 The decision to admit does not admit anyone: the stay is still started with Admit on the visit (services/visits.py).
 Audit entries say what happened and never carry the words typed into the complaint.
 
-Version 0.107 adds, on top of that: a clinic's own waiting targets by triage level (the Manchester ones until the clinic sets its own), the time of a
+Version 0.130 adds, on top of that: a clinic's own waiting targets by triage level (the Manchester ones until the clinic sets its own), the time of a
 senior review and of the request for a bed (recorded once each), and a coded reason for a stay of more than four hours. The board and the report use
-the clinic's targets and show the new times; the report counts the stays over four hours, how many have a reason, and two more medians."""
+the clinic's targets and show the new times; the report counts the stays over four hours, how many have a reason, and two more medians.
+
+0.137, readings at triage: the board shows each person's latest set of readings recorded on the nursing page for this visit (the National Early
+Warning Score 2, NEWS2, and its risk level), marks an adult waiting with no readings yet, and marks a person whose latest score is high (7 or more,
+an emergency response under NEWS2) while their triage level is 3, 4 or 5, as a prompt to look at the triage level again. NEWS2 is for adults
+(16 and over), so children get no score and no mark. The report adds how many arrivals had readings and the median time from arrival to the first
+set."""
 import math
 import statistics
 
@@ -281,7 +287,7 @@ def record_breach(db, clinic, user, vid, reason_code, now=None):
     audit.log(db, cid, user["id"], "ed.breach", "visit", vid, reason_code)
 
 
-_BOARD = """SELECT v.id, v.patient_id, v.status, v.visit_type, v.reason, v.triage_level, v.arrived_at, p.first_name, p.last_name,
+_BOARD = """SELECT v.id, v.patient_id, v.status, v.visit_type, v.reason, v.triage_level, v.arrived_at, p.first_name, p.last_name, p.dob,
                    COALESCE(e.arrival_mode, 'unknown') AS arrival_mode, e.seen_at, COALESCE(e.decision, '') AS decision, e.decision_at,
                    sp.name AS seen_by, b.label AS bed, w.name AS ward, m.senior_review_at, m.bed_requested_at
             FROM visits v JOIN patients p ON p.id = v.patient_id AND p.clinic_id = v.clinic_id
@@ -298,6 +304,14 @@ def _minutes(start, end):
     return int((end - start).total_seconds() // 60)
 
 
+HIGH_SCORE_LEVEL = "high"
+
+
+def _latest_reading(db, cid, visit_id):
+    return db.execute("""SELECT taken_at, news_score, news_level FROM nursing_observations WHERE clinic_id = ? AND visit_id = ? AND void_reason = ''
+                         ORDER BY taken_at DESC, id DESC LIMIT 1""", (cid, visit_id)).fetchone()
+
+
 def board(db, clinic, now=None):
     """Who is in the emergency department now. Those waiting to be seen come first (sickest, then longest wait), then those already seen."""
     cid, now = clinic["id"], _now(clinic, now)
@@ -309,6 +323,12 @@ def board(db, clinic, now=None):
         r["waiting_min"] = max(0, _minutes(arrived, now))
         r["over_4h"] = r["waiting_min"] > FOUR_HOURS
         r["target_min"] = goal[r["triage_level"]]
+        from . import nursing
+        reading = _latest_reading(db, cid, r["id"])
+        r["news"] = dict(reading) if reading else None
+        r["adult"] = nursing.is_adult(r, now.date())
+        r["no_readings"] = r["adult"] and reading is None
+        r["news_check"] = bool(reading) and reading["news_level"] == HIGH_SCORE_LEVEL and r["triage_level"] >= 3
         if r["seen_at"]:
             r["seen_min"] = max(0, _minutes(arrived, parse_dt(r["seen_at"])))
             r["over_target"] = False
@@ -318,7 +338,9 @@ def board(db, clinic, now=None):
             r["over_target"] = r["waiting_min"] > r["target_min"]
             waiting.append(r)
     return {"waiting": waiting, "seen": seen, "total": len(waiting) + len(seen), "waiting_count": len(waiting), "seen_count": len(seen),
-            "over_count": sum(1 for r in waiting if r["over_target"]), "over_4h_count": sum(1 for r in waiting + seen if r["over_4h"])}
+            "over_count": sum(1 for r in waiting if r["over_target"]),
+            "no_readings_count": sum(1 for r in waiting if r["no_readings"]), "check_count": sum(1 for r in waiting + seen if r["news_check"]),
+            "over_4h_count": sum(1 for r in waiting + seen if r["over_4h"])}
 
 
 def _day(text):
@@ -367,7 +389,12 @@ def report(db, clinic, start, end):
     goal = targets(db, cid)
     senior, beds, breaches = [], [], {k: 0 for k in BREACH_REASONS}
     breached = explained = 0
+    to_first = []
     for r in rows:
+        first = db.execute("SELECT MIN(taken_at) FROM nursing_observations WHERE clinic_id = ? AND visit_id = ? AND void_reason = ''",
+                           (cid, r["id"])).fetchone()[0]
+        if first:
+            to_first.append(max(0, _minutes(parse_dt(r["arrived_at"]), parse_dt(first))))
         by_level[r["first_level"]] += 1
         by_mode[r["arrival_mode"]] += 1
         arrived = parse_dt(r["arrived_at"])
@@ -396,7 +423,8 @@ def report(db, clinic, start, end):
             "finished": finished, "stay_median": _median(stays), "within_4h_pct": _pct(within_4h, finished),
             "left_unseen": left_unseen, "left_unseen_pct": _pct(left_unseen, arrivals), "admitted": admitted, "admitted_pct": _pct(admitted, finished),
             "targets": goal, "breaches": breached, "breaches_explained": explained, "breaches_unexplained": breached - explained, "breach_reasons": breaches,
-            "senior_reviews": len(senior), "senior_review_median": _median(senior), "bed_requests": len(beds), "bed_request_median": _median(beds)}
+            "senior_reviews": len(senior), "senior_review_median": _median(senior), "bed_requests": len(beds), "bed_request_median": _median(beds),
+            "with_readings": len(to_first), "with_readings_pct": _pct(len(to_first), arrivals), "to_first_reading_median": _median(to_first)}
 
 
 def for_patient(db, cid, pid, limit=100):

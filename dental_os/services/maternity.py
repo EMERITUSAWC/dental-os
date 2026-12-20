@@ -263,7 +263,12 @@ def _summary(db, cid, preg, today):
     return {**dict(preg), "gestation": weeks_days(days) if days is not None and days >= 0 else None, "contacts": contacts,
             "delivery": delivery_for(db, cid, preg["id"]),
             "schedule": schedule(preg, contacts, today), "latest": kept[0] if kept else None,
-            "past_delivery_week": days is not None and days >= DELIVERY_WEEKS * 7}
+            "past_delivery_week": days is not None and days >= DELIVERY_WEEKS * 7, "iptp": _iptp(db, cid, preg, today)}
+
+
+def _iptp(db, cid, preg, today):
+    from . import iptp
+    return iptp.status(db, cid, preg, today)
 
 
 def for_patient(db, clinic, pid, now=None):
@@ -283,7 +288,8 @@ def board(db, clinic, now=None):
         s["name"] = f"{p['first_name']} {p['last_name']}"
         rows.append(s)
     return {"rows": rows, "missed": sum(1 for r in rows if r["schedule"]["missed"]), "flagged": sum(1 for r in rows if r["latest"] and r["latest"]["flags"]),
-            "past_delivery": sum(1 for r in rows if r["past_delivery_week"]), "today": today.isoformat()}
+            "past_delivery": sum(1 for r in rows if r["past_delivery_week"]), "today": today.isoformat(),
+            "iptp_due": sum(1 for r in rows if r["iptp"]["due"])}
 
 
 # ----------------------------------------------------------------------------------------------------------------------------- delivery and birth (0.116)

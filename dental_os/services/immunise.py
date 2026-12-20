@@ -173,13 +173,16 @@ def record(db, clinic, user, pid, dose_id, given_on=None, batch_no="", site="", 
         raise ImmuniseError("Pick where it was given, from the list.")
     if db.execute("SELECT 1 FROM immunisations WHERE clinic_id = ? AND patient_id = ? AND dose_id = ? AND void_reason = ''", (cid, pid, dose_id)).fetchone():
         raise ImmuniseError("That dose is already recorded for this person.")
-    iid = db.execute("INSERT INTO immunisations(clinic_id, patient_id, dose_id, given_on, batch_no, site, given_by) VALUES (?,?,?,?,?,?,?)",
-                     (cid, pid, dose_id, day.isoformat(), batch_no, site or "", user["id"])).lastrowid
+    move_id = None
+    if dose["stock_item_id"]:                                  # 0.124: one unit is taken from the vaccine's stock
+        move_id, batch_no = _take_one(db, clinic, user, dose["stock_item_id"], batch_no)
+    iid = db.execute("INSERT INTO immunisations(clinic_id, patient_id, dose_id, given_on, batch_no, site, given_by, stock_move_id) VALUES (?,?,?,?,?,?,?,?)",
+                     (cid, pid, dose_id, day.isoformat(), batch_no, site or "", user["id"], move_id)).lastrowid
     audit.log(db, cid, user["id"], "immunise.give", "immunisation", iid)
     return iid
 
 
-def strike(db, clinic, user, iid, reason, now=None):
+def strike(db, clinic, user, iid, reason, now=None, put_back=False):
     cid, today = clinic["id"], _today(clinic, now)
     row = db.execute("SELECT * FROM immunisations WHERE id = ? AND clinic_id = ?", (iid, cid)).fetchone() if _is_id(iid) else None
     if not row:
@@ -194,7 +197,13 @@ def strike(db, clinic, user, iid, reason, now=None):
                    (reason, today.isoformat(), user["id"], iid, cid)).rowcount
     if n != 1:
         raise ImmuniseError("That record has just changed. Look at it again.")
-    audit.log(db, cid, user["id"], "immunise.strike", "immunisation", iid, reason)
+    if not isinstance(put_back, bool):
+        raise ImmuniseError("Say whether the dose goes back into stock.")
+    if put_back:
+        if not row["stock_move_id"]:
+            raise ImmuniseError("This dose was not taken from stock, so nothing goes back.")
+        _put_back(db, clinic, user, row["stock_move_id"], "Immunisation struck out, dose not given")
+    audit.log(db, cid, user["id"], "immunise.strike", "immunisation", iid, reason + (":back" if put_back else ""))
 
 
 # ----------------------------------------------------------------------------------------------------------------------------- what to show
@@ -287,3 +296,46 @@ def still_due(db, clinic, pid, key, now=None):
     dose_id = int(parts[2])
     rows = card(db, clinic, pid, now=now)["rows"]
     return any(r["id"] == dose_id and r["state"] == "due" for r in rows)
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- stock (0.124)
+def _take_one(db, clinic, user, item_id, batch_no):
+    """Take one unit of a vaccine from stock. With a batch number typed, from that batch only; without one, from the batch that expires first.
+    Only batches in date and not recalled are used. Returns the move's id and the batch number to record."""
+    from . import stock
+    try:
+        if batch_no:
+            good = [b for b in stock.usable(db, clinic, item_id) if (b["batch_no"] or "") == batch_no.upper() and b["qty"] > 0]
+            if not good:
+                raise ImmuniseError("That batch is not in stock, or it has expired or been recalled.")
+            return stock.move(db, clinic, user["id"], item_id, "use", 1, note="Immunisation", from_move_id=good[0]["id"]), good[0]["batch_no"]
+        taken = stock.take(db, clinic, user["id"], item_id, 1, note="Immunisation")
+        return taken[0][0], taken[0][1]["batch_no"] or ""
+    except stock.StockError as exc:
+        raise ImmuniseError(str(exc))
+
+
+def _put_back(db, clinic, user, move_id, note):
+    """Put back into its batch what one move took out."""
+    from . import stock
+    m = db.execute("SELECT * FROM stock_moves WHERE id = ? AND clinic_id = ?", (move_id, clinic["id"])).fetchone()
+    try:
+        stock.move(db, clinic, user["id"], m["item_id"], "adjust", -m["qty"], note=note, from_move_id=m["from_move_id"])
+    except stock.StockError as exc:
+        raise ImmuniseError(str(exc))
+
+
+def link_stock(db, clinic, user, dose_id, item_id):
+    """A manager links a dose of the schedule to the stock item it is given from, or unlinks it (item_id None)."""
+    from . import stock
+    cid = clinic["id"]
+    if user["role"] != "manager":
+        raise ImmuniseError("Only a manager can change the immunisation schedule.")
+    if not _is_id(dose_id) or not db.execute("SELECT 1 FROM vaccine_doses WHERE id = ? AND clinic_id = ?", (dose_id, cid)).fetchone():
+        raise ImmuniseError("That dose was not found.")
+    if item_id is not None:
+        item = stock.get_item(db, cid, item_id) if _is_id(item_id) else None
+        if not item or not item["active"]:
+            raise ImmuniseError("Pick a stock item that is in use.")
+    db.execute("UPDATE vaccine_doses SET stock_item_id = ? WHERE id = ? AND clinic_id = ?", (item_id, dose_id, cid))
+    audit.log(db, cid, user["id"], "immunise.stock_link", "vaccine_dose", dose_id, "linked" if item_id else "unlinked")

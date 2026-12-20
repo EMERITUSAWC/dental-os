@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Medical certificate of cause of death") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Medical certificate of cause of death") }}</h1>
+{% if r.void_reason %}<p class="badge">{{ _("Struck out") }}: {{ _(strike_reasons[r.void_reason]) }}</p>{% endif %}
+<section class="card">
+  <p><strong>{{ p.first_name }} {{ p.last_name }}</strong>{% if p.dob %}, {{ _("born") }} {{ p.dob }}{% endif %}{% if p.gender %}, {{ _(p.gender) }}{% endif %}</p>
+  <p>{{ _("Time of death") }}: {{ r.died_at }}. {{ _(places[r.place]) }}.</p>
+  <h2>{{ _("Part 1: the chain of events leading to death") }}</h2>
+  <div class="tbl-wrap"><table><tr><th></th><th>{{ _("Cause of death") }}</th><th>{{ _("Time from onset to death") }}</th></tr>
+    {% for k in ('a', 'b', 'c', 'd') %}<tr><td>{{ k }}</td><td>{{ r['cause_' ~ k] }}</td><td>{{ r['interval_' ~ k] }}</td></tr>{% endfor %}</table></div>
+  <h2>{{ _("Part 2: other significant conditions that contributed") }}</h2><p>{{ r.other_conditions or '-' }}</p>
+  <p>{{ _("Manner of death") }}: {{ _(manners[r.manner]) }}{% if r.manner in external %}. {{ _("How it happened") }}: {{ r.external_how }}{% if r.external_on %}, {{ r.external_on }}{% endif %}{% if r.external_place %}, {{ _(external_places[r.external_place]) }}{% endif %}{% endif %}.</p>
+  <p>{{ _("Surgery in the four weeks before the death") }}: {{ _(yes_no[r.surgery]) }}{% if r.surgery == 'yes' %} ({{ r.surgery_on or '-' }}: {{ r.surgery_reason }}){% endif %}.
+    {{ _("Autopsy requested") }}: {{ _(yes_no[r.autopsy]) }}{% if r.autopsy_used %}; {{ _("Autopsy findings used in the certificate") }}: {{ _(yes_no[r.autopsy_used]) }}{% endif %}.</p>
+  {% if r.was_pregnant %}<p>{{ _("Was she pregnant, or had she been in the year before the death?") }} {{ _(yes_no[r.was_pregnant]) }}{% if r.pregnancy_timing %}: {{ _(timings[r.pregnancy_timing]) }}{% endif %}{% if r.pregnancy_contributed %}. {{ _("Did the pregnancy contribute to the death?") }} {{ _(yes_no[r.pregnancy_contributed]) }}{% endif %}.</p>{% endif %}
+  {% if r.multiple_birth or r.birth_weight_g or r.birth_weeks or r.mother_age %}<p>{{ _("Multiple pregnancy") }}: {{ _(yes_no[r.multiple_birth]) if r.multiple_birth else '-' }}. {{ _("Birth weight (grams)") }}: {{ r.birth_weight_g or '-' }}. {{ _("Completed weeks of pregnancy") }}: {{ r.birth_weeks or '-' }}. {{ _("Mother's age (years)") }}: {{ r.mother_age or '-' }}.</p>{% endif %}
+  <p>{{ _("Certified by") }}: {{ certifier.display_name }}, {{ r.created_at[:10] }}</p>
+</section>
+<p class="muted small">{{ _("Codes for the causes (ICD) are added by the people who code mortality, not here.") }}</p>
+{% endblock %}

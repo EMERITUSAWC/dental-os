@@ -27,6 +27,9 @@ def prepare(db, clinic, user_id, patient, appt, kind):
     """Log the message and return the WhatsApp link. Refuses if the patient has not agreed to messages."""
     if kind not in ("confirmation", "reminder"):
         raise ValueError("Unknown message kind.")
+    from .deaths import DIED_MESSAGE, died
+    if died(db, clinic["id"], patient["id"]):
+        raise PermissionError(DIED_MESSAGE)
     if not patient["reminders_ok"]:
         raise PermissionError("This patient has not agreed to appointment messages.")
     if appt["status"] != "scheduled" or not appt["start_at"]:
@@ -62,6 +65,9 @@ def recall_text(clinic, patient, db=None):
 def prepare_recall(db, clinic, user_id, patient, recall):
     """Log a come-back message and return the WhatsApp link. Needs the patient's agreement."""
     from . import recalls
+    from .deaths import DIED_MESSAGE, died
+    if died(db, clinic["id"], patient["id"]):
+        raise PermissionError(DIED_MESSAGE)
     if not patient["reminders_ok"]:
         raise PermissionError("This patient has not agreed to messages.")
     text = recall_text(clinic, patient, db)
