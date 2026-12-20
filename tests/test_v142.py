@@ -106,6 +106,10 @@ class Running(Svc):
         self.assertIn("baseline", self.trefused(TR.start, a, t, hm(10)))
         self.obs(t, -50, now=5)
         self.assertIn("baseline", self.trefused(TR.start, a, t, hm(30)))     # 80 minutes after the only set
+        self.assertIn("baseline", self.trefused(TR.start, a, t, hm(11)))     # 61 minutes after the only set
+        self.assertIn("clinical staff", self.trefused(TR.start, self.user("desk"), t, hm(10)))
+        self.obs(t, 20, now=25)                                              # a set after the start time is not a baseline
+        self.assertIn("baseline", self.trefused(TR.start, a, t, hm(15)))
         self.assertIn("before the bedside check", self.trefused(TR.start, a, t, hm(4)))
         self.assertIn("future", self.trefused(TR.start, a, t, hm(40)))
         self.assertIn("2026-12-31", self.trefused(TR.start, a, t, "now"))
@@ -118,7 +122,7 @@ class Running(Svc):
         t, u = self.issued()
         a = self.user("asst")
         good = ("36.8", 80, 120, 70, 16)
-        for vals, kw, words in ((("hot", 80, 120, 70, 16), {}, "temperature"), (("50", 80, 120, 70, 16), {}, "temperature"),
+        for vals, kw, words in ((("hot", 80, 120, 70, 16), {}, "temperature"), (("50", 80, 120, 70, 16), {}, "temperature"), (("45.1", 80, 120, 70, 16), {}, "temperature"),
                                 (("36.8", 10, 120, 70, 16), {}, "pulse"), (("36.8", "80", 120, 70, 16), {}, "pulse"),
                                 (("36.8", 80, 301, 70, 16), {}, "systolic"), (("36.8", 80, 120, 201, 16), {}, "diastolic"),
                                 (("36.8", 80, 120, 120, 16), {}, "lower blood pressure"), (("36.8", 80, 120, 70, 3), {}, "breathing rate"),
@@ -139,12 +143,14 @@ class Running(Svc):
                                 ((a, t, "stopped_other"), {}, "Say why"), ((a, t, "given"), {"ended_at": hm(9)}, "before the start"),
                                 ((a, t, "given"), {"note": "x" * 301}, "300 characters")):
             self.assertIn(words, self.trefused(TR.finish, *args, **kw), (args[2:], kw))
+        self.assertIn("clinical staff", self.trefused(TR.finish, self.user("desk"), t, "given"))
         TR.finish(self.conn, self.clinic, a, t, "stopped_reaction", ["rigors", "fever"], hm(25), " Shivering ", now=at(30))
         self.conn.commit()
         self.assertEqual(self.conn.execute("SELECT ended_at, outcome, reaction_signs, note FROM transfusions WHERE id = ?", (t,)).fetchone()[:],
                          (hm(25), "stopped_reaction", "fever,rigors", "Shivering"))
         self.assertEqual(self.conn.execute("SELECT status FROM blood_units WHERE id = ?", (u,)).fetchone()[0], "transfused")
         self.assertIn("already finished", self.trefused(TR.finish, a, t, "given"))
+        self.assertEqual(TR.for_patient(self.conn, self.clinic, 1, now=at(30))[0]["missing"], ["fifteen"])   # ended before 15 minutes were up
         self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'transfusion.finish'").fetchone()[0], "stopped_reaction")
         t2, u2 = self.issued(number="U-2")
         self.assertIn("not started", self.trefused(TR.finish, a, t2, "given"))
@@ -153,13 +159,14 @@ class Running(Svc):
         t, u = self.issued()
         a = self.user("asst")
         self.assertIn("300 characters", self.trefused(TR.not_used, a, t, "x" * 301))
+        self.assertIn("clinical staff", self.trefused(TR.not_used, self.user("desk"), t))
         TR.not_used(self.conn, self.clinic, a, t, "Patient refused", now=at(20))
         self.conn.commit()
         self.assertEqual(self.conn.execute("SELECT status, discard_reason, discarded_on FROM blood_units WHERE id = ?", (u,)).fetchone()[:],
                          ("discarded", "returned_late", iso(0)))
         self.assertIn("already finished", self.trefused(TR.not_used, a, t))
         self.assertIn("not used", self.trefused(TR.observe, a, t, "36.8", 80, 120, 70, 16))
-        self.assertEqual(TR.for_patient(self.conn, self.clinic, 1, now=at(30))[0]["over_limit"], False)
+        self.assertEqual(TR.for_patient(self.conn, self.clinic, 1, now=at(300))[0]["over_limit"], False)
 
 
 class Flags(Svc):
@@ -168,6 +175,7 @@ class Flags(Svc):
         show = lambda m: TR.for_patient(self.conn, self.clinic, 1, now=at(m))[0]
         self.assertEqual((show(30)["missing"], show(30)["step"]), ([], "running"))
         self.assertEqual(show(41)["missing"], ["fifteen"])
+        self.obs(t, 19, now=45)                                         # 9 minutes in: too early to count as the 15-minute set
         self.obs(t, 20 + 21, now=45)                                    # 31 minutes in: too late to count as the 15-minute set
         self.assertEqual(show(45)["missing"], ["fifteen"])
         self.obs(t, 20, now=45)                                         # 10 minutes in: counts
