@@ -4,7 +4,7 @@ from flask import Blueprint, Response, abort, flash, g, redirect, render_templat
 
 from .auth import clinical_required
 from .db import get_db
-from .services import infection as I, ipcsummary as IPC, patients as P
+from .services import infection as I, ipcsummary as IPC, outbreak as OB, patients as P
 from .services.timeutil import now_local
 
 bp = Blueprint("infection", __name__)
@@ -44,7 +44,8 @@ def board():
     except I.InfectionError as exc:
         flash(str(exc), "error")
         rep = None
-    return render_template("infection_board.html", rows=I.board(db, g.clinic), rep=rep, start=start, end=end, **_words())
+    return render_template("infection_board.html", rows=I.board(db, g.clinic), rep=rep, start=start, end=end,
+                           outbreaks=len(OB.watch(db, g.clinic)["clusters"]), **_words())
 
 
 @bp.route("/infection/conditions", methods=["GET", "POST"])
@@ -146,3 +147,25 @@ def summary_csv():
         return redirect(url_for("infection.summary"))
     return Response(IPC.as_csv(result), mimetype="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="infection-summary-{result["first"]}-to-{result["last"]}.csv"'})
+
+
+# 0.200: outbreak watch
+@bp.get("/infection/outbreaks")
+@clinical_required
+def outbreaks():
+    return render_template("infection_outbreaks.html", w=OB.watch(get_db(), g.clinic), sources=I.SOURCES)
+
+
+@bp.post("/infection/outbreaks/rule")
+@clinical_required
+def outbreak_rule():
+    db = get_db()
+    f = request.form
+    try:
+        OB.set_rule(db, g.clinic, g.user, f.get("cases", ""), f.get("days", ""))
+        db.commit()
+        flash("The outbreak rule is saved.", "ok")
+    except OB.OutbreakError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("infection.outbreaks"))

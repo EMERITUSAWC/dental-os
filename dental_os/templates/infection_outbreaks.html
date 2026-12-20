@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Outbreak watch") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Outbreak watch") }}</h1>
+<p class="small"><a href="{{ url_for('infection.board') }}">{{ _("Isolation board") }}</a> | <a href="{{ url_for('infection.summary') }}">{{ _("Monthly summary") }}</a></p>
+<p class="muted small">{{ _("People on one ward with new alerts for the same condition within a few days. An alert counts on the ward of the bed the person was in on the day it was identified. This is a prompt to look, not a diagnosis.") }}</p>
+<section class="card"><h2>{{ _("The rule") }}</h2>
+  <p class="muted small">{{ _("No numbers are built in. Set them from your hospital's policy. Without a rule, nothing is flagged.") }}</p>
+  <p>{% if w.rule %}{{ _("%(n)s or more people with the same condition on one ward within %(d)s days.", n=w.rule.cases, d=w.rule.days) }}{% else %}{{ _("Not set") }}{% endif %}</p>
+  {% if user.role == 'manager' %}<form method="post" action="{{ url_for('infection.outbreak_rule') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="ob-cases">{{ _("People") }}</label><input id="ob-cases" name="cases" inputmode="numeric" value="{{ w.rule.cases if w.rule else '' }}" style="width:70px">
+    <label for="ob-days">{{ _("Days") }}</label><input id="ob-days" name="days" inputmode="numeric" value="{{ w.rule.days if w.rule else '' }}" style="width:70px">
+    <button type="submit">{{ _("Save") }}</button></form>{% endif %}
+</section>
+{% if w.rule %}<section class="card"><h2>{{ _("Possible outbreaks from %(a)s to %(b)s", a=w.first, b=w.last) }}</h2>
+{% for c in w.clusters %}<h3><span class="pill bad">{{ c.count }}</span> {{ c.condition }}: {{ c.ward }}</h3>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Bed") }}</th><th>{{ _("Identified") }}</th><th>{{ _("How it is known") }}</th><th>{{ _("Began in hospital") }}</th></tr>
+  {% for p in c.people %}<tr><td><a href="{{ url_for('infection.patient', pid=p.patient_id) }}">{{ p.first_name }} {{ p.last_name }}</a></td><td>{{ p.bed }}</td><td class="nw">{{ p.identified_on }}</td>
+    <td>{{ _(sources[p.source]) }}</td><td>{{ _("Yes") if p.hospital_onset else _("No") }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No possible outbreaks under the rule.") }}</p>{% endfor %}
+{% if w.no_bed %}<p class="muted small">{{ _("%(n)s alerts in these days had no bed on the day and are not counted.", n=w.no_bed) }}</p>{% endif %}
+</section>{% endif %}
+{% endblock %}

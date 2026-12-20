@@ -5680,3 +5680,11 @@ CREATE TABLE IF NOT EXISTS abx_review_settings (
   clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
   hours INTEGER NOT NULL CHECK (hours BETWEEN 1 AND 168)
 );
+
+-- 0.200: outbreak watch. The clinic's rule: so many new alerts of one condition on one ward within so many days. No numbers are built in.
+CREATE TABLE IF NOT EXISTS outbreak_rules (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
+  cases INTEGER NOT NULL CHECK (cases BETWEEN 2 AND 50),
+  days INTEGER NOT NULL CHECK (days BETWEEN 1 AND 90)
+);
