@@ -28,7 +28,7 @@
 
 What was run:
 
-- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v181 tests.test_v182`, OK (2 skipped). `tests.test_v182` was run again alone after the last test changes: OK.
+- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v181 tests.test_v182`, 264 tests, OK (2 skipped). `tests.test_v182` was run again alone after the last test changes: OK.
 - Deliberate breaks: 39 changes to the new code, one at a time. 37 are caught. The two left change nothing a user can see: one drops this step's own clinic check on the case (the move itself still refuses another clinic's case), and one counts a case with no urgency as Expedited instead of Elective (no rule tells the two apart here).
 - PostgreSQL 16: see below once run.
 - The whole suite has not been run for this step yet. It has not been tried in a real browser.
