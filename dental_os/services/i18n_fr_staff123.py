@@ -1,4 +1,4 @@
-"""French for version 0.167: part supply and owings."""
+"""French for version 0.173: part supply and owings."""
 
 STAFF123 = {
     'Close': 'Clore',

@@ -1,4 +1,4 @@
-"""Ward safety board page (version 0.163). Clinical staff only."""
+"""Ward safety board page (version 0.169). Clinical staff only."""
 from flask import Blueprint, abort, g, render_template, request
 
 from .auth import clinical_required

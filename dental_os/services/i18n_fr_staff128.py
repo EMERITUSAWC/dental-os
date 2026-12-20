@@ -1,6 +1,6 @@
 """French for version 0.126: the TB treatment register."""
 
-STAFF83 = {
+STAFF128 = {
     'Cases registered': 'Cas enregistrés',
     'Confirmed by a test': 'Confirmé par un test',
     'Definitions follow WHO: a case is confirmed by a positive microscopy, molecular test or culture (or urine LF-LAM for a person living with HIV). Cured needs pulmonary TB confirmed by a test, a negative test after treatment started and no positive test after it. Lost to follow-up means treatment stopped for at least 2 months in a row.':
@@ -42,7 +42,7 @@ STAFF83 = {
     'not confirmed by a test': 'non confirmé par un test',
 }
 
-MESSAGES83 = {
+MESSAGES128 = {
     'Culture': 'Culture',
     'Cured': 'Guéri',
     'Cured needs pulmonary TB confirmed by a test, a negative test after treatment started and no positive test after it.':

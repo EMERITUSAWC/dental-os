@@ -1,4 +1,4 @@
-"""Antibiotic stewardship screen (version 0.151): antibiotic prescription lines by WHO AWaRe group over a period, the Access share against the
+"""Antibiotic stewardship screen (version 0.157): antibiotic prescription lines by WHO AWaRe group over a period, the Access share against the
 70% line, the Reserve lines for review, and (managers) the drug list where each antibiotic is marked with its group. Clinical staff only."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 

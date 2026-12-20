@@ -1,4 +1,4 @@
-"""Food and drink chart pages (version 0.162): the board, and one stay's chart with its review. Clinical staff only."""
+"""Food and drink chart pages (version 0.168): the board, and one stay's chart with its review. Clinical staff only."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
 from .auth import clinical_required

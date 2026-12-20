@@ -1,4 +1,4 @@
-"""French for version 0.147: sickle cell register."""
+"""French for version 0.153: sickle cell register."""
 
 STAFF104 = {
     'A result is confirmed when two tests on different days agree. For HbSS: penicillin until the fifth birthday, a transcranial Doppler screen every year from 2 to 16, and hydroxyurea offered from 9 months (NHLBI Expert Panel, 2014).':

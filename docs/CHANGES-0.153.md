@@ -1,43 +1,44 @@
-# Changes in 0.153: ambulance pre-alerts and handovers
+# Changes in 0.153: sickle cell register
 
-The emergency department (0.86) records that a person came by ambulance, but not the ambulance itself: when the crew rang ahead, when it arrived
-outside, or how long the crew waited to hand the person over. Long handover waits keep ambulances off the road. This version records each
-ambulance from the pre-alert to the handover and measures the wait against the limits NHS England set in a letter of 15 November 2017.
+Sickle cell disease is common in Ghana and across West Africa, and newborn screening is growing. Until now a haemoglobin result had nowhere to
+live, and nothing said what a child with sickle cell anaemia was due. This version adds a sickle cell register: test results, follow-up reviews
+and what is due, built on the 2014 NHLBI Expert Panel Report as summarised by the American Academy of Family Physicians.
 
 ## What changes
 
-- **Ambulances** page (`/ed/ambulances`, linked from the emergency department board), for clinical staff:
-  - a **pre-alert**: the ambulance service, the call sign, when it is expected and what the crew said (for example age, time, mechanism,
-    injuries, signs and treatment);
-  - the **arrival** outside the department, which starts the clock, for an expected ambulance or for one that came without a pre-alert;
-  - the **handover**: a clinician accepts the person from a named crew member onto the emergency visit of a person registered as arriving by
-    ambulance;
-  - an expected ambulance that does not come is taken off with a reason: taken to another hospital, not brought in, entered twice, other.
-- Ambulances waiting to hand over are shown longest first, with the minutes waited marked within 15 minutes, past 15, past 30 (escalate) and
-  past 60 (serious incident).
-- **Handover report** for up to a year: ambulances arrived, how many had a pre-alert, how many were handed over, the median minutes to
-  handover, the share within 15 minutes, how many went past 30 and past 60, and how many have not been handed over.
+- **Sickle cell tab** on each person's record (clinical staff only): record a haemoglobin test (newborn screen, electrophoresis, HPLC or a
+  point-of-care test) with its result picked from a fixed list (HbAA, HbAS, HbAC, HbSS, HbSC, HbS beta-zero, HbS beta-plus, another variant) and an
+  optional sample reference. The page shows whether the result is confirmed, rests on one test, or the tests disagree.
+- **Reviews** for people whose tests show sickle cell disease: penicillin (taking, not taking, stopped), hydroxyurea (taking, offered, declined, not
+  offered yet), any transcranial Doppler (TCD) speed in cm a second, and a short note.
+- **What is due**, worked out on the day: a second test to confirm a disease result seen once; for HbSS, penicillin until the fifth birthday (with
+  the dose, 125 mg twice a day under three and 250 mg from three), a TCD screen in the last year from the second birthday to the sixteenth, and
+  hydroxyurea offered from nine months; and a referral to a specialist after a conditional (170 to 199) or elevated (200 or more) TCD result.
+- **Sickle cell register** (`/sickle`, linked from Disease registers): everyone with sickle cell disease or tests that disagree, the most due first,
+  how many people carry a trait, how many HbSS patients are up to date on each of the three measures, and tests and reviews over any dates.
 
 ## Rules the code keeps
 
-- An arrival cannot be before its pre-alert, a handover cannot be before the arrival, and no time can be in the future.
-- A handover needs an emergency visit that is going on, for a person registered as arriving by ambulance; each visit takes one ambulance.
-- Only an expected ambulance can arrive from a pre-alert or be cancelled; a handed over ambulance cannot be handed over again.
-- The database refuses the same visit on two ambulances, a handover without a person, a visit, a crew member or an accepting clinician, a
-  handover before the arrival, an arrival before the pre-alert, a pre-alert without an expected time, and a cancel without a reason or after
-  an arrival.
-- The activity log says what happened (and the cancel reason), never the crew's words or the crew member's name. Anonymising a person clears
-  both.
+- A result is confirmed only when two standing tests on different days agree. Any standing tests that disagree show a conflict and nothing is
+  worked out until the wrong one is struck out.
+- One test by the same method a day; one review a day; no date in the future or before the date of birth.
+- Reviews only for a person whose agreed result is HbSS, HbSC, HbS beta-zero or HbS beta-plus.
+- The three HbSS measures apply to HbSS only, as the AAFP summary words them. HbS beta-zero thalassaemia is not treated as sickle cell anaemia here;
+  that is for the clinic's specialist to decide.
+- Striking out a test or a review needs a dentist or a manager. Merging two records with different standing results is refused.
+- Anonymising a person clears sample references and review notes. The activity log says what happened, never a result or a note.
 
 ## Sources
 
-- NHS England, letter on ambulance handovers from Professor Keith Willett, Professor Jonathan Benger and Pauline Philip, 15 November 2017:
-  hospitals must always accept handover within 15 minutes of an ambulance arriving at the emergency department, must enact an escalation
-  protocol when handover passes 30 minutes, and must raise a serious incident for any handover longer than 60 minutes.
+- Yawn BP, John-Sowah J. Management of sickle cell disease: recommendations from the 2014 Expert Panel Report. Am Fam Physician.
+  2015;92(12):1069-1076: penicillin 125 mg twice daily under three years and 250 mg from three, through at least five years, for HbSS; yearly TCD
+  from 2 to at least 16 for sickle cell anaemia, not for HbSC or HbS beta-plus, with conditional 170 to 199 and elevated 200 or more cm a second
+  and referral; hydroxyurea for children 9 months and older with sickle cell anaemia.
 
 ## Not in this version
 
-- No link to an ambulance service's own system, no automatic arrival time from a vehicle, no escalation message to a manager, no crew
-  turnaround (clear) time, and the limits are the same for every clinic.
+- No newborn screening programme workflow (sample cards, lab dispatch, tracing families who were not told).
+- No fever or pain-crisis record, no transfusion plan, no vaccines specific to sickle cell (the immunisation register holds those).
+- The penicillin and hydroxyurea status comes from the review, not from prescriptions.
 
-Tests: `tests/test_v153.py` (12). 60 deliberate breaks of the new code: all caught, after 2 tests were added for the 7 that first got through.
+Tests: `tests/test_v153.py` (14). Of 59 deliberate breaks of the new code, all 59 are caught.

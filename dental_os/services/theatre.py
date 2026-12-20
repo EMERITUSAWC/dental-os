@@ -304,7 +304,7 @@ def _step(db, clinic, user, case_id, step, at, now):
         when = _when(at, now, row[STEP_COLUMNS[STEPS.index(step) - 1]], "The time cannot be before the one before it.")
     if step == "sign_out":
         from . import surgicalcounts
-        surgicalcounts.gate(db, cid, case_id)                                  # 0.168: counts must be correct or resolved once started
+        surgicalcounts.gate(db, cid, case_id)                                  # 0.174: counts must be correct or resolved once started
     sets.append(STEP_COLUMNS[STEPS.index(step)] + " = ?")
     args.append(to_str(when))
     if step in SIGNED_BY:

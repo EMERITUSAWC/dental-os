@@ -1,4 +1,4 @@
-"""Intermittent preventive treatment of malaria in pregnancy with sulfadoxine-pyrimethamine, IPTp-SP (version 0.132). A clinician records each
+"""Intermittent preventive treatment of malaria in pregnancy with sulfadoxine-pyrimethamine, IPTp-SP (version 0.138). A clinician records each
 dose given in an ongoing pregnancy. The rules follow the WHO policy brief on IPTp-SP (WHO/HTM/GMP/2014.4, revised January 2014):
 - "Starting as early as possible in the second trimester, IPTp-SP is recommended for all pregnant women at each scheduled antenatal care (ANC)
   visit until the time of delivery, provided that the doses are given at least one month apart."
@@ -58,7 +58,7 @@ def give(db, clinic, user, pregnancy_id, given_on=None, now=None):
     did = db.execute("""INSERT INTO iptp_doses(clinic_id, patient_id, pregnancy_id, given_on, gestation_days, recorded_by) VALUES (?,?,?,?,?,?)""",
                      (cid, preg["patient_id"], pregnancy_id, day.isoformat(), days, user["id"])).lastrowid
     from .malaria import take_supply
-    for move_id in take_supply(db, clinic, user, "sp", "IPTp"):      # 0.133: SP from stock when linked
+    for move_id in take_supply(db, clinic, user, "sp", "IPTp"):      # 0.139: SP from stock when linked
         db.execute("INSERT INTO iptp_dose_moves(clinic_id, dose_id, move_id) VALUES (?,?,?)", (cid, did, move_id))
     audit.log(db, cid, user["id"], "iptp.dose", "pregnancy", pregnancy_id, "sp")
     return did

@@ -1,42 +1,42 @@
-# Changes in 0.149: cervical cancer screening register
+# Changes in 0.149: bleeding after birth, caught early and treated as a bundle
 
-Cervical cancer is one of the most common cancers among women in Ghana, and WHO's plan to eliminate it rests on screening and treating
-pre-cancer early. This version adds a cervical screening register: each screen, any triage result, the treatment of a positive screen, and what
-is due next for each woman, from WHO's guideline for screening and treatment of cervical pre-cancer lesions (second edition, 2021).
+Postpartum haemorrhage is the commonest direct cause of maternal death worldwide. In 2023 the E-MOTIVE trial showed that measuring blood loss with
+a calibrated drape and giving a bundle of treatments together, as soon as a threshold is reached, cut severe bleeding, surgery for bleeding and
+death from bleeding by more than half. On 5 October 2025 WHO, FIGO and ICM made that the standard in their consolidated guidelines.
 
 ## What changes
 
-- **Cervical screening tab** on each woman's record (clinical staff only; not shown for a man): record a screen (HPV DNA test, VIA or cytology)
-  with its result (negative, positive, or suspected cancer for VIA or cytology) and, for a positive HPV DNA test, a triage result; record the
-  treatment of a positive screen (thermal ablation, cryotherapy, large loop excision, or referral elsewhere).
-- **What is due**, from the date of birth and the screens: the first screen from 30, or from 25 for a woman on the HIV register (0.148); the next
-  routine screen after a negative one (HPV DNA in 5 years, or 3 for a woman living with HIV; VIA or cytology in 3); treatment after a positive
-  screen, or referral when cancer is suspected; a retest 12 months after treatment; a retest 24 months after a positive HPV DNA test with a
-  negative triage (12 months for a woman living with HIV); and nothing more after 50 once the last two screens in a row were negative.
-- **Cervical screening board** (`/cervical`, linked from Disease registers): women with something due now, treatment and referral first, then the
-  longest overdue, with how many women of 30 to 49 were screened in the last five years; and screens over any dates by test and result, how many
-  needed treatment, how many were treated and how many on the day of the screen.
+- **Blood loss after birth**, linked from each delivery: readings of the total loss so far, each with how it was measured (calibrated drape,
+  weighed pads and swabs, or a visual estimate) and whether an observation was abnormal.
+- **A haemorrhage record opens by itself** at the first reading of 500 mL or more, or 300 mL or more with an abnormal observation. A clinician can
+  open one earlier on judgement.
+- **The MOTIVE bundle**: the time each part was given (massage of the uterus, an oxytocic drug, tranexamic acid, intravenous fluids,
+  examination of the vagina and genital tract, and escalation of care), with the minutes from recognition. The record closes with the outcome and
+  the final measured loss; 1000 mL or more is marked severe.
+- **Bleeding after birth** (`/antenatal/pph`, linked from the maternity board): open records with the core parts not yet given and the minutes
+  since recognition, and for any dates the births, how many were measured with a drape, haemorrhages by trigger, how many got all five core
+  parts, the median minutes to tranexamic acid and the severe ones.
 
 ## Rules the code keeps
 
-- One screen a day per woman; no date in the future or before the date of birth. A triage result goes only with a positive HPV DNA test, and an
-  HPV DNA test cannot show suspected cancer.
-- Treatment only for a positive screen without a negative triage, once, not before the screen. Struck-out screens count for nothing.
-- Striking out a screen needs a dentist or a manager. Merging two records with a screen on the same day is refused.
-- The activity log says what happened and the test or treatment picked, never a result.
+- Readings are taken from the birth to 24 hours after it. A time cannot be in the future, before the birth, or before recognition.
+- One standing haemorrhage record per birth; a second trigger while one stands opens nothing new.
+- Each part of the bundle is recorded once. A closed record takes no more parts.
+- The final loss cannot be less than a loss already measured (struck readings aside).
+- Striking out a record or a reading needs a dentist or a manager. Front desk staff cannot record anything here.
+- The guidelines set no minute target for the bundle, so none is enforced; the minutes are shown so that teams can see their own times.
 
 ## Sources
 
-- WHO, WHO guideline for screening and treatment of cervical pre-cancer lesions for cervical cancer prevention, second edition, 2021 (and WHO's
-  news release of 6 July 2021): HPV DNA testing from 30, every 5 to 10 years; for women living with HIV from 25, every 3 to 5 years; every 3 years
-  where VIA or cytology is the primary test; after 50, stop after two consecutive negative screens; retest at 12 months after treatment; retest
-  at 24 months after a positive HPV test with a negative triage.
+- WHO, FIGO and ICM, Consolidated guidelines for the prevention, diagnosis and treatment of postpartum haemorrhage, 5 October 2025 (WHO news
+  release): act when blood loss reaches 300 mL with abnormal vital signs; use calibrated drapes; the MOTIVE bundle.
+- Gallos and others, Randomized trial of early detection and treatment of postpartum hemorrhage, New England Journal of Medicine 2023 (E-MOTIVE):
+  triggers of 500 mL, 300 mL with one abnormal observation, or clinical judgement; severe as 1000 mL or more.
 
 ## Not in this version
 
-- WHO gives a shorter retest after a negative triage for women living with HIV without a figure in the parts read; the register uses 12 months.
-- No HPV vaccination record (the immunisation register can hold it), no self-sampling kit tracking, no colposcopy or histology results, and no
-  invitation messages to women who are due.
-- The intervals use the shorter end of WHO's ranges; a national programme may set its own.
+- The abnormal observation is ticked by the midwife; it is not read from the maternity early warning score (0.140) yet.
+- No drug doses or stock: the oxytocic and tranexamic acid given are recorded on the prescription as before.
+- After a caesarean the same readings work, but this version does not separate the two in the report.
 
-Tests: `tests/test_v149.py` (13). Of 53 deliberate breaks of the new code, 51 are caught; the two that got through removed checks that could never fail (a negative screen has no triage or treatment), and those checks are now gone.
+Tests: `tests/test_v149.py` (10). All 53 deliberate breaks of the new code are caught (eleven only after tests were added, among them the abnormal mark kept, a final loss equal to the largest reading, struck records left out of the board and the report, a birth measured only by eye, and the counts of complete bundles and open records).

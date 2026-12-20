@@ -1,43 +1,42 @@
-# Changes in 0.155: blood clot (VTE) risk assessment on admission
+# Changes in 0.155: cervical cancer screening register
 
-Blood clots in the legs or lungs (venous thromboembolism, VTE) that start in hospital are a common, often preventable cause of harm. Wards (0.81)
-and ward medicines (0.106) had no VTE assessment. This version adds one, built on NICE guideline NG89 (VTE in over 16s: reducing the risk of
-hospital-acquired deep vein thrombosis or pulmonary embolism).
+Cervical cancer is one of the most common cancers among women in Ghana, and WHO's plan to eliminate it rests on screening and treating
+pre-cancer early. This version adds a cervical screening register: each screen, any triage result, the treatment of a positive screen, and what
+is due next for each woman, from WHO's guideline for screening and treatment of cervical pre-cancer lesions (second edition, 2021).
 
 ## What changes
 
-- **VTE assessment** page for each inpatient stay or day case going on, for people aged 16 or over: a clinician records the result of the
-  clinic's chosen published tool (VTE risk increased or not, bleeding risk increased or not), the plan (drug prophylaxis, mechanical, both, or
-  none) and whether spoken and written information was given. The first is the assessment on admission; later ones are reassessments.
-- The first dose of drug prophylaxis is recorded with its time.
-- The decision to admit is the emergency department's decision time when the stay began there, otherwise the start of the stay.
-- **VTE assessments** list (`/vte`, linked from the wards page): stays with no assessment yet, with the hours since the decision to admit, and
-  stays where drug prophylaxis is planned but not given 14 hours after it.
-- **VTE report** for up to a year: stays started for people 16 or over, the share assessed and assessed within 24 hours, how many were at
-  increased risk and the share of those given information, and the share of drug prophylaxis planned at admission that started within 14 hours,
-  with the median hours.
+- **Cervical screening tab** on each woman's record (clinical staff only; not shown for a man): record a screen (HPV DNA test, VIA or cytology)
+  with its result (negative, positive, or suspected cancer for VIA or cytology) and, for a positive HPV DNA test, a triage result; record the
+  treatment of a positive screen (thermal ablation, cryotherapy, large loop excision, or referral elsewhere).
+- **What is due**, from the date of birth and the screens: the first screen from 30, or from 25 for a woman on the HIV register (0.154); the next
+  routine screen after a negative one (HPV DNA in 5 years, or 3 for a woman living with HIV; VIA or cytology in 3); treatment after a positive
+  screen, or referral when cancer is suspected; a retest 12 months after treatment; a retest 24 months after a positive HPV DNA test with a
+  negative triage (12 months for a woman living with HIV); and nothing more after 50 once the last two screens in a row were negative.
+- **Cervical screening board** (`/cervical`, linked from Disease registers): women with something due now, treatment and referral first, then the
+  longest overdue, with how many women of 30 to 49 were screened in the last five years; and screens over any dates by test and result, how many
+  needed treatment, how many were treated and how many on the day of the screen.
 
 ## Rules the code keeps
 
-- Only clinical staff; only on an inpatient stay or day case going on; only for a person with a date of birth who is 16 or over.
-- Prophylaxis is planned only when the VTE risk is increased, and then only after the information is given.
-- An assessment cannot be before the stay began or before the last assessment. One assessment on admission per stay.
-- The first dose needs a plan with drug prophylaxis, cannot be before that assessment, and is recorded once.
-- The database refuses prophylaxis without increased risk, prophylaxis without information, a second assessment on admission and a second first
-  dose.
-- The activity log gives the result and the plan, never a note.
+- One screen a day per woman; no date in the future or before the date of birth. A triage result goes only with a positive HPV DNA test, and an
+  HPV DNA test cannot show suspected cancer.
+- Treatment only for a positive screen without a negative triage, once, not before the screen. Struck-out screens count for nothing.
+- Striking out a screen needs a dentist or a manager. Merging two records with a screen on the same day is refused.
+- The activity log says what happened and the test or treatment picked, never a result.
 
 ## Sources
 
-- NICE NG89, recommendations 1.1.2 and 1.1.5: assess all medical, surgical and trauma patients for VTE and bleeding risk as soon as possible after
-  admission or by the time of the first consultant review, using a published tool; 1.1.3 and 1.1.6: weigh VTE risk against bleeding risk; 1.1.4:
-  for medical patients start drug prophylaxis as soon as possible and within 14 hours of a decision to admit; 1.1.8: reassess at consultant
-  review or if the condition changes; 1.2.2: give spoken and written information before prophylaxis is offered.
-- The 24 hour figure in the report is a measure for the clinic's own review, not a NICE rule.
+- WHO, WHO guideline for screening and treatment of cervical pre-cancer lesions for cervical cancer prevention, second edition, 2021 (and WHO's
+  news release of 6 July 2021): HPV DNA testing from 30, every 5 to 10 years; for women living with HIV from 25, every 3 to 5 years; every 3 years
+  where VIA or cytology is the primary test; after 50, stop after two consecutive negative screens; retest at 12 months after treatment; retest
+  at 24 months after a positive HPV test with a negative triage.
 
 ## Not in this version
 
-- The tool's questions are not built in (each clinic records the result of the tool it has chosen); no drug, dose or stocking type; no link to
-  ward medicine rounds; no reminder at consultant review; no children's assessment.
+- WHO gives a shorter retest after a negative triage for women living with HIV without a figure in the parts read; the register uses 12 months.
+- No HPV vaccination record (the immunisation register can hold it), no self-sampling kit tracking, no colposcopy or histology results, and no
+  invitation messages to women who are due.
+- The intervals use the shorter end of WHO's ranges; a national programme may set its own.
 
-Tests: `tests/test_v155.py` (11). 57 deliberate breaks of the new code: 56 caught after 4 tests were added for 16 that first got through. The one left drops the filter for the assessment on admission in the report, which changes nothing, because the first assessment on a stay is always the one on admission.
+Tests: `tests/test_v155.py` (13). Of 53 deliberate breaks of the new code, 51 are caught; the two that got through removed checks that could never fail (a negative screen has no triage or treatment), and those checks are now gone.

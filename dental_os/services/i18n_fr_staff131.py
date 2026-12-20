@@ -1,6 +1,6 @@
 """French for version 0.129: the malaria test-and-treat register."""
 
-STAFF86 = {
+STAFF131 = {
     "Counts for the dates. Positivity is positive tests as a share of tests done. The checks follow WHO: test every suspected case before treatment, an ACT for uncomplicated malaria, and an injection of artesunate (or artemether) or a referral for severe malaria. They are for the clinic's own quality review.":
         'Les chiffres pour ces dates. La positivité est la part des tests positifs parmi les tests faits. Les contrôles suivent l’OMS : tester chaque cas suspect avant traitement, une CTA pour le paludisme simple, et une injection d’artésunate (ou d’artéméther) ou une orientation pour le paludisme grave. Ils servent à la revue de qualité de la clinique.',
     'How severe (not for a negative test)': 'Gravité (pas pour un test négatif)',
@@ -25,7 +25,7 @@ STAFF86 = {
     'referred': 'orienté',
 }
 
-MESSAGES86 = {
+MESSAGES131 = {
     'A malaria case is already recorded for this person on that day.': 'Un cas de paludisme est déjà enregistré pour cette personne ce jour-là.',
     'A negative test has no severity.': 'Un test négatif n’a pas de gravité.',
     'ACT (artemisinin-based combination)': 'CTA (combinaison à base d’artémisinine)',

@@ -1,4 +1,4 @@
-"""French for version 0.149: cervical cancer screening register."""
+"""French for version 0.155: cervical cancer screening register."""
 
 STAFF106 = {
     'Add the date of birth to see when the first screen is due.': 'Ajoutez la date de naissance pour voir quand le premier dépistage est dû.',

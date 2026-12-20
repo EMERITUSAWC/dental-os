@@ -1,28 +1,34 @@
-# Changes in 0.138: after a death
+# Changes in 0.138: malaria prevention in pregnancy (IPTp-SP)
 
-A reminder or a birthday message sent to a family after their relative has died is one of the worst things a clinic can do. Until now nothing
-stopped it: the death register (0.135) recorded the death, but the messages carried on.
+Malaria in pregnancy harms mothers and babies, and WHO recommends a preventive dose of sulfadoxine-pyrimethamine (SP) at antenatal visits in areas
+where malaria is common, as it is across Ghana. This version adds those doses to antenatal care (0.115).
 
-## What changes
+## What a clinic can do
 
-- **No message goes to a person who has died**, by any channel. With a standing death record, nothing is queued on the send list, anything
-  already waiting is skipped with the reason "The person has died" the next time the list is refreshed, and sending is refused by WhatsApp (the
-  link and the Business API), SMS, email, and the appointment and check-up message links.
-- **Close the record after a death**, on the Death tab: one button cancels the visits still to come (booked from now on, or on the waiting
-  list), switches off check-up recalls and skips the messages waiting. The tab says how many of each are still open first.
-- **The patient's page shows the death** next to the name, linked to the Death tab.
+- **Record an SP dose** on an ongoing pregnancy, on the pregnancy page (today if no date is given). The weeks of pregnancy on the day are kept.
+- **Mark a woman as on co-trimoxazole prophylaxis** (and take the mark off): no SP is then given, and none is offered.
+- **See whether a dose can be given at this visit**: on the pregnancy page and on the antenatal list, when the pregnancy has reached 13 weeks, she is
+  not on co-trimoxazole, and the last dose was at least a month ago (or there is none). Otherwise the page shows the first day the next dose can be given.
+- **See the figures** on the Mother and child summary: SP doses given in the dates, and women who delivered in the dates by how many doses they
+  received in that pregnancy (0, 1, 2, 3 or more).
+- Strike out a wrong dose with a reason, kept.
 
 ## Rules the code keeps
 
-- The block on messages follows the standing death record. A record struck out as the wrong person stops blocking at once.
-- Closing the record is a separate step, taken by a dentist or a manager, so a death recorded for the wrong person cancels nothing until someone
-  has checked it. A visit that has already begun is left alone.
-- Statements of account are not blocked: an account may still need settling with the family or the estate.
-- The audit trail records how many visits, recalls and messages were closed, never who they were with.
+- No dose before 13 weeks (the first trimester), in the future, before the pregnancy was booked, past 45 weeks, in a pregnancy that has ended, or
+  for a woman marked as on co-trimoxazole.
+- Doses at least one calendar month apart, whichever order they are recorded in. Struck-out doses do not count.
+- No number of doses is built in as a target, because the WHO brief deliberately sets none.
+- The activity log says a dose was given and whether co-trimoxazole was turned on or off, nothing else.
 
 ## Not in this version
 
-- Visits cancelled this way are not restored if the death record is later struck out; they have to be booked again.
-- Family members' own records are not touched.
+- No stock link for SP tablets, no check that a malaria test was negative, and no insecticide-treated net record.
 
-Tests: `tests/test_v138.py` (10). All 20 deliberate breaks of the new code are caught.
+Source read on 19 December 2026: WHO policy brief for the implementation of IPTp-SP (WHO/HTM/GMP/2014.4, April 2013, revised January 2014)
+(https://www.afro.who.int/sites/default/files/2017-06/iptp-sp-updated-policy-brief-24jan2014.pdf): "Starting as early as possible in the second
+trimester, IPTp-SP is recommended for all pregnant women at each scheduled antenatal care (ANC) visit until the time of delivery, provided that the
+doses are given at least one month apart"; "SP should not be given during the first trimester of pregnancy"; "SP should not be administered to
+women receiving co-trimoxazole prophylaxis". The second trimester is taken here as from 13 weeks.
+
+Tests: `tests/test_v138.py` (12). Of 26 deliberate breaks of the new service, 25 are caught; the one that gets through drops the 13-week floor from the next dose date, which a dose already given always passes.

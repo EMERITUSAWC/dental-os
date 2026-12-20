@@ -1,38 +1,47 @@
-# Dental OS 0.172: theatre sessions and how much of them was used
+# Dental OS 0.172: repeat prescriptions
 
-Until now a theatre had cases but no opening hours, so nobody could say how full a list was. This step adds sessions, the blocks of time a theatre is open and staffed, and works out how much of each session was used.
+Pharmacy had no repeats. A person on a long-term medicine needed a new prescription written every month. This step adds repeat prescriptions, laid out like NHS England's electronic repeat dispensing (eRD).
 
 ## What it does
 
-- A Theatre sessions page (`/theatre/sessions`), a week at a time, linked from the theatre list. Clinical staff can see it. A manager plans and cancels sessions.
-- A session is a theatre, a day, a start and an end, and the surgeon whose list it is, or a shared list. It can be planned for one day or for the same day each week, for up to 12 weeks. If any of those days clashes with a planned session in the same theatre, none is planned.
-- A session can be cancelled with a reason from a fixed list: no surgeon, no anaesthetist, not enough theatre staff, theatre or equipment not ready, public holiday or closure, no cases to book, or another reason. A cancelled session leaves the time free.
-- The theatre list shows each theatre's sessions for the day.
-- For each planned session, from the cases done in that theatre (0.87):
-  - the touch time of a case runs from when the person was brought in to when they left the theatre;
-  - capped use is touch time inside the session, as a share of the session's planned time, so an overrun does not make a list look fuller;
-  - uncapped use is the whole touch time of the cases that fell in the session;
-  - a late start is a first person brought in more than 15 minutes after the session began, an early finish a last person out more than 15 minutes before it ended (the same 15 minutes the theatre report uses for a late case), and an overrun a last person out after the end.
-- The theatre report adds the sessions in the range: planned time, capped and uncapped use, late starts, early finishes, overruns, sessions with no case done, and cancelled sessions by reason.
-- The audit trail says `theatre.session_add` (with the number of sessions) and `theatre.session_cancel` (with the reason code), with nothing typed.
+- A dentist or a manager opens a written prescription and authorises it as a repeat: the number of issues (2 to 13, this prescription being issue 1) and the days between issues (7 to 91, 28 by default). A repeat covers at most a year (issues times days, 366 at most). NHS England: a batch covers "up to 12 months", at most 13 issues, usually 28 days apart.
+- A prescription with a controlled medicine cannot be repeated. NHS England says eRD "should not be used" for controlled drugs.
+- Before each later issue a clinician asks the person two questions and ticks both: they still take each medicine as written, and there is no reason not to supply it. Without both ticks no issue is made, and the page says to put the repeat on hold for the prescriber instead. NHS England: dispensers "must ask patients if they require all items on their prescription before each issue" and check the medicines are "still safe and appropriate"; Community Pharmacy England asks teams to identify concerns that need referral back to the prescriber.
+- Medicines the person does not need this time can be left out of that issue. The count left out is kept on the issue.
+- Each medicine is checked again against the person's allergies and medicines (the same checks as writing a prescription). A stop warning means no issue is made. A medicine that has left the clinic's list, or has become controlled, also stops the issue.
+- An issue is due one interval after the one before. It can be made from seven days before its due day (the Spine sends the next issue to the pharmacy seven days ahead), and earlier only with a reason, such as a holiday.
+- Each issue is a new prescription, copied from the authorising one, so printing, the pharmacy check code, dispensing, stock and charges work as for any prescription, and the rule of one live dispense per item still holds.
+- A clinician can put a repeat on hold with what the prescriber needs to look at. Only a dentist or a manager can take it off hold or cancel the rest of it, with a reason.
+- Cancelling the authorising prescription cancels the rest of the repeat. Cancelling one issue's prescription does not.
+- No repeat is authorised, and no issue is made, for a person with a standing death record or an archived record.
+- After the last issue the repeat is finished, and the pages say the person needs a new prescription.
+- Pages: Repeats due (`/repeats`, linked from Pharmacy), a person's repeats (`/patients/<id>/repeats`, linked from Prescriptions), one repeat with its issues (`/repeats/<id>`), and the authorise page (`/prescriptions/<id>/repeat`, a Repeat link beside each prescription).
+- The audit trail says `repeat.authorise`, `repeat.issue`, `repeat.hold`, `repeat.resume` and `repeat.cancel` with numbers only, never the words typed.
 
-## Sources
+## A fault fixed on the way
 
-- Capped utilisation: "Capped theatre utilisation refers to total touchtime being calculated only within the planned session time" (Anaesthesiology and Perioperative Science, 2024, on PubMed Central). https://pmc.ncbi.nlm.nih.gov/articles/PMC11488670
-- NHS England's theatres guidance names capped touch time utilisation as a measure but does not define it. https://www.england.nhs.uk/long-read/theatres-surgery-and-perioperative-care/
+`rx_patient.html` (since 0.58) read `x.items`, which in Jinja is the dictionary's own `items` method, not the list of medicines. So a person's Prescriptions page failed with a server error as soon as they had one prescription. No test opened that page with a prescription on it. It now reads `x['items']`, and `tests.test_v172` opens it with one.
 
 ## Database
 
-- `theatre_sessions`: theatre, day, start and end as 08:30, surgeon (empty for a shared list), planned or cancelled with a reason. The database refuses an end not after the start, a cancelled session with no reason or time, and a planned one with them.
-- Privacy: a session holds no patient data, so nothing is added to `privacy.py`.
+- `repeat_series`: one per authorising prescription (`UNIQUE (clinic_id, prescription_id)`); issues 2 to 13; interval 7 to 91; issues times interval at most 366; status active, on hold, finished or cancelled; a hold reason exactly when on hold; an end reason when cancelled.
+- `repeat_issues`: one row per issue (`UNIQUE (series_id, issue_no)`), and each issue's prescription belongs to one repeat only (`UNIQUE (prescription_id)`); both questions must be 1.
+- Privacy: `repeat_series` is in `DIRECT`, `repeat_issues` is its child. Merging two records moves the repeat with the person. Anonymising the person replaces the hold reason, the cancel reason and any early reason with `[removed]`.
 
 ## Not built
 
-- The paper measures touch time from the start of anaesthesia. Here it runs from when the person was brought into the theatre, because that is the time every case has. The anaesthetic record's own times (0.150) are not used.
-- Sessions are not used when a case is booked: a case can still be booked outside any session.
-- No session templates beyond weekly repeats, no change to a session's times once planned (cancel it and plan it again), and no staff rota.
-- The late-start and early-finish limit is 15 minutes for every clinic.
+- No link to a national prescription service: there is no Spine, nomination or electronic claim here.
+- Leaving a medicine out applies to that issue only. In eRD a pharmacy can mark an item "Not dispensed" so that it is cancelled from later issues; here the prescriber cancels the repeat and writes a new one.
+- The prescriber cannot set a different interval per medicine, or specific dates.
+- Two issues cannot be made together; each needs its own step.
+
+## Sources
+
+- NHS England, Electronic repeat dispensing (eRD): https://england.nhs.uk/long-read/electronic-repeat-dispensing-erd
+- Community Pharmacy England, Repeat Dispensing and eRD: https://cpe.org.uk/services-commissioning/essential-services/repeat-dispensing/
 
 ## Tests
 
-`tests.test_v172` (10 tests).
+`tests.test_v172` (17 tests). Run on SQLite with the nearby modules (`test_v09`, `test_v17`, `test_v83`, `test_v88`, `test_v106`, `test_v144`): 314 tests OK. The same modules on PostgreSQL 16: 314 tests OK.
+
+76 deliberate breaks of the new code were tried. The first round caught 66; tests were added for the rest (who made issue 1, the ended message, a held repeat that is not ready, the due day, the first question on the page, the hold button, each unique rule on issues, a held repeat ended by cancelling its prescription), and on the second round 75 of 76 are caught. The one left copies the item's controlled mark as 0, which changes nothing: a repeat cannot hold a controlled item, and an issue is refused if its medicine has become controlled.

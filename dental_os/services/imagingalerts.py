@@ -1,4 +1,4 @@
-"""Alerts for critical, urgent and significant unexpected imaging findings (version 0.152).
+"""Alerts for critical, urgent and significant unexpected imaging findings (version 0.158).
 
 A report that needs someone to act on it may not be read in time if it only sits in the record. The Royal College of Radiologists (RCR, 2016)
 asks reporters to flag such reports with a fail-safe alert, and asks for a permanent record of who has read the report and who has taken

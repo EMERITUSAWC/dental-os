@@ -1,4 +1,4 @@
-"""French for version 0.153: ambulance pre-alerts and handovers."""
+"""French for version 0.159: ambulance pre-alerts and handovers."""
 
 STAFF110 = {
     '%(n)s minutes': '%(n)s minutes',

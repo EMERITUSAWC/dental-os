@@ -1,38 +1,39 @@
-# Changes in 0.140: birth and death notices to the registry
+# Changes in 0.140: the maternity early warning score (MEWS)
 
-Ghana's Registration of Births and Deaths Act, 2020 (Act 1027) puts a duty on the person in charge of a health facility: notify the District
-Registrar of each birth in the facility within seven days (section 16), and record each death and notify the District Registrar within seven days
-(section 23). A stillbirth is not a birth under the Act; it is registered as a foetal death on a certificate signed by a doctor or midwife (sections
-24 and 25). Until now Dental OS recorded the births and deaths but did not track whether the registry had been told.
+A woman who is pregnant or has just given birth can become very ill quickly, and the usual adult score (NEWS2, 0.90) is not made for her, because
+pregnancy changes the normal breathing rate, pulse and blood pressure. This version adds a score made for maternity.
 
-## What changes
+## What a clinic can do
 
-- **Birth and death notices** (`/registers/civil`, linked from Registers and the death register): every live birth and stillbirth recorded with a
-  delivery, and every death recorded as at this facility, with the date the notice is due (seven days after the event). The ones still to notify
-  are listed oldest first, with the overdue ones marked, and each has a short form: the registry office, the date notified and the registry's
-  reference if one was given.
-- **Notices given** for any dates up to two years: for births, stillbirths and deaths, how many were notified on time, late, or not yet, and the
-  list of notices, with a way to strike a wrong one out.
+- **Record a set of readings** for a woman with a pregnancy going on, or up to 42 days after a birth recorded here: breathing rate, oxygen level,
+  temperature, pulse, and top and lower blood pressure, and whether a midwife or clinician is concerned. The time can be given, or left as now.
+- **See the score** (0 to 12) with the part each reading adds, and the prompt that goes with it.
+- **See every woman whose latest score asks for action** in the last 24 hours, highest score first, on Maternity early warning scores (linked from
+  Antenatal care).
+- **Strike out a wrong set**, with a reason from the list.
+
+## Where the numbers come from
+
+The bands are the national maternity early warning score for England: Edwards et al., "Development of a national maternity early warning score:
+centile based score development and Delphi informed escalation pathways", BMJ Medicine 2024 (tables 2 and 3). Each reading scores 0, 1 or 2; oxygen
+scores only when low; after birth the pulse has its own bands (58 to 98 scores 0, against 71 to 112 in pregnancy).
+
+The prompts follow the same paper's agreed escalation: any score other than 0, or a concern, means contacting the midwife; from 2, a clinician, more
+senior as the score rises; the readings are repeated hourly for 0 with a concern, every 30 minutes from 1, every 15 minutes from 5, and continuously
+from 8. The prompts are shown, never acted on: the response belongs to the team.
 
 ## Rules the code keeps
 
-- One standing notice per birth, stillbirth or death; the database refuses a second. A wrong notice is struck out with a reason from the list
-  (by a dentist or a manager) and kept, and the event goes back on the list.
-- A notice cannot be dated in the future or before the event. A birth notice is only for a live birth and a foetal death notice only for a
-  stillbirth. A death notice is only for a standing death recorded at this facility; a death recorded at home or elsewhere is not the facility's
-  to notify and is not listed.
-- A notice on the seventh day after the event counts as on time.
-- Any clinical user can record a notice: in many clinics the records clerk gives it.
-- The audit trail records what kind of notice was given, never the registry's reference. Anonymising clears the reference.
-
-## Source
-
-- Registration of Births and Deaths Act, 2020 (Act 1027), sections 16, 17, 23 to 26 and 48, as published on GhaLII.
+- Readings are whole numbers in the same ranges as the nursing observations (0.90); the temperature has at most one decimal; the lower blood
+  pressure must be below the top one; the time cannot be in the future.
+- The period (pregnancy or after birth) is worked out from the record, never typed, and the database refuses a score outside 0 to 12.
+- Only the person who recorded a set, a dentist or a manager can strike it out. Struck sets stay on the page, marked.
+- Audit entries say what happened and the score, never a reading.
 
 ## Not in this version
 
-- No electronic link to the Births and Deaths Registry and no printed notification form: the Act leaves the particulars to regulations.
-- The seven days are Ghana's; other countries' limits are not set per clinic yet.
-- Births at home brought in afterwards are not listed, because a delivery recorded here is taken to be a birth in the facility.
+- No consciousness reading or single-reading red triggers: the paper's text gives neither, so none is invented here.
+- No link to the nursing observations of a woman on a ward, no chart of the readings over time, and no reminder when the next set is due.
+- The bands are England's. A country with its own maternity chart would need its own bands.
 
-Tests: `tests/test_v140.py` (6). All 34 deliberate breaks of the new code are caught (two only after a test was added for struck death notices).
+Tests: `tests/test_v140.py` (16). Of 51 deliberate breaks of the new code, 50 are caught; the one that gets through stops cutting seconds off the clock, which changes nothing because times are stored to the minute.

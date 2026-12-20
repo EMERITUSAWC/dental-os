@@ -80,7 +80,7 @@ def day():
         flash(str(exc), "error")
         d = T.day(db, g.clinic, None)
     sessions = {}
-    for s in TS.for_day(db, g.clinic["id"], d["date"]):          # 0.172
+    for s in TS.for_day(db, g.clinic["id"], d["date"]):          # 0.178
         sessions.setdefault(s["theatre_id"], []).append(s)
     return render_template("theatre_day.html", d=d, theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], sessions=sessions, **_words())
 
@@ -94,9 +94,9 @@ def report():
     try:
         data = T.report(get_db(), g.clinic, start, end)
         from .services import surgicalcounts as SC
-        counted = SC.report(get_db(), g.clinic["id"], start, end)                  # 0.168
-        checked = WC.report(get_db(), g.clinic["id"], start, end)                  # 0.170
-        used = TS.report(get_db(), g.clinic, start, end)                          # 0.172
+        counted = SC.report(get_db(), g.clinic["id"], start, end)                  # 0.174
+        checked = WC.report(get_db(), g.clinic["id"], start, end)                  # 0.176
+        used = TS.report(get_db(), g.clinic, start, end)                          # 0.178
     except T.TheatreError as exc:
         flash(str(exc), "error")
     return render_template("theatre_report.html", r=data, start=start, end=end, priorities=T.PRIORITIES, cancel_reasons=T.CANCEL_REASONS, counted=counted,
@@ -179,7 +179,7 @@ def active(tid):
     return _do(lambda: T.set_active(get_db(), g.clinic, g.user, tid, on), "The theatre is back in use." if on else "The theatre is out of use.", url_for("theatre.setup"))
 
 
-# ----------------------------------------------------------------------------------------------------------------------------- anaesthetic record (0.150)
+# ----------------------------------------------------------------------------------------------------------------------------- anaesthetic record (0.156)
 def _awords():
     from .services import anaesthesia as AN
     return {"plans": AN.PLANS, "asa_words": AN.ASA, "missing_words": AN.MISSING}
@@ -338,7 +338,7 @@ def waiting_remove(eid):
                 _back(url_for("theatre.patient", pid=row["patient_id"])))
 
 
-# ----------------------------------------------------------------------------------------------------------------------------- surgical counts (0.168)
+# ----------------------------------------------------------------------------------------------------------------------------- surgical counts (0.174)
 def _cwords():
     from .services import surgicalcounts as SC
     return {"kinds": SC.KINDS, "stages": SC.STAGES, "hows": SC.HOW, "items": SC.ITEMS, "item_words": SC.ITEM_WORDS, "state_words": SC.STATE_WORDS}
@@ -377,7 +377,7 @@ def count_resolve(cid, count_id):
                "The resolution is recorded.", url_for("theatre.counts", cid=cid))
 
 
-# ----------------------------------------------------------------------------------------------------------------- implants and consumables (0.169)
+# ----------------------------------------------------------------------------------------------------------------- implants and consumables (0.175)
 @bp.get("/theatre/case/<int:cid>/items")
 @clinical_required
 def items(cid):
@@ -447,7 +447,7 @@ def implants():
     return render_template("theatre_implants.html", lot=lot, rows=rows)
 
 
-# ----------------------------------------------------------------------------------------------------------------------------- WHO checklist (0.170)
+# ----------------------------------------------------------------------------------------------------------------------------- WHO checklist (0.176)
 @bp.get("/theatre/case/<int:cid>/checklist")
 @clinical_required
 def checklist(cid):
@@ -469,7 +469,7 @@ def checklist_answer(cid, phase):
                                  (f.get("at") or "").strip() or None), "The checklist is answered and the step is done.", url_for("theatre.checklist", cid=cid))
 
 
-# --------------------------------------------------------------------------------------------------------------------- preference cards (0.171)
+# --------------------------------------------------------------------------------------------------------------------- preference cards (0.177)
 @bp.route("/theatre/cards", methods=["GET", "POST"])
 @clinical_required
 def cards():
@@ -505,7 +505,7 @@ def card_item(card_id):
                "The card is saved.", url_for("theatre.card", card_id=card_id))
 
 
-# ------------------------------------------------------------------------------------------------------------------------- sessions (0.172)
+# ------------------------------------------------------------------------------------------------------------------------- sessions (0.178)
 @bp.route("/theatre/sessions", methods=["GET", "POST"])
 @clinical_required
 def sessions():

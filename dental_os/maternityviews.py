@@ -101,7 +101,7 @@ def end(gid):
                "The pregnancy is ended.", url_for("maternity.patient", pid=row["patient_id"]))
 
 
-# ----------------------------------------------------------------------------------------------------------------------------- IPTp-SP (0.132)
+# ----------------------------------------------------------------------------------------------------------------------------- IPTp-SP (0.138)
 @bp.post("/antenatal/pregnancy/<int:gid>/iptp")
 @clinical_required
 def iptp_give(gid):
@@ -365,7 +365,7 @@ def cwc_strike(vid):
                url_for("maternity.cwc_patient", pid=row["patient_id"]))
 
 
-# ------------------------------------------------------------------------------------------------------------------- 0.134 maternity early warning score
+# ------------------------------------------------------------------------------------------------------------------- 0.140 maternity early warning score
 def _mews_words():
     return {"periods": MEWS.PERIODS, "contact_words": MEWS.CONTACT_WORDS, "repeat_words": MEWS.REPEAT_WORDS, "strike_reasons": M.STRIKE_REASONS,
             "mews_parts": MEWS.PART_WORDS}
@@ -405,7 +405,7 @@ def mews_strike(rid):
                url_for("maternity.mews_patient", pid=row["patient_id"]))
 
 
-# ------------------------------------------------------------------------------------------------------------------- 0.136 WHO Labour Care Guide
+# ------------------------------------------------------------------------------------------------------------------- 0.142 WHO Labour Care Guide
 def _lb_words():
     return {"ynd": LB.YND, "postures": LB.POSTURES, "decelerations": LB.DECELERATIONS, "fluids": LB.FLUIDS, "positions": LB.POSITIONS,
             "urine": LB.URINE, "grades": LB.GRADES, "stop_reasons": LB.STOP_REASONS, "alert_words": LB.ALERT_WORDS, "strike_reasons": M.STRIKE_REASONS}
@@ -489,7 +489,7 @@ def labour_strike(obs_id):
                url_for("maternity.labour_patient", pid=row["patient_id"]))
 
 
-# ------------------------------------------------------------------------------------------------------------------- 0.139 perinatal death review
+# ------------------------------------------------------------------------------------------------------------------- 0.145 perinatal death review
 def _pn_words():
     from .services import deathreview as DR, deaths as D
     return {"timings": PNR.TIMINGS, "icd_pm": PNR.ICD_PM, "maternal": PNR.MATERNAL, "answers": DR.ANSWERS, "delays": DR.DELAYS,
@@ -587,7 +587,7 @@ def perinatal_close(action_id):
     return _pn_do(lambda: PNR.close_action(get_db(), g.clinic, g.user, action_id, request.form.get("status") or ""), "The action is closed.", back)
 
 
-# ------------------------------------------------------------------------------------------------------------------- 0.143 postpartum haemorrhage
+# ------------------------------------------------------------------------------------------------------------------- 0.149 postpartum haemorrhage
 def _pph_words():
     from .services import pph as PPH
     return {"pph_methods": PPH.METHODS, "pph_triggers": PPH.TRIGGERS, "pph_elements": PPH.ELEMENTS, "pph_outcomes": PPH.OUTCOMES, "pph_core": PPH.CORE,
@@ -685,7 +685,7 @@ def pph_loss_strike(reading_id):
     return _do(lambda: PPH.strike_loss(get_db(), g.clinic, g.user, reading_id, request.form.get("reason")), "The reading is struck out.", back)
 
 
-# ------------------------------------------------------------------------------------------------------------------- 0.145 kangaroo mother care
+# ------------------------------------------------------------------------------------------------------------------- 0.151 kangaroo mother care
 @bp.get("/antenatal/kmc")
 @clinical_required
 def kmc_board():
@@ -749,7 +749,7 @@ def kmc_strike(session_id):
     return _do(lambda: KMC.strike(get_db(), g.clinic, g.user, session_id, request.form.get("reason")), "The spell of care is struck out.", back)
 
 
-# ------------------------------------------------------------------------------------------------------------------- 0.146 treatment for wasting
+# ------------------------------------------------------------------------------------------------------------------- 0.152 treatment for wasting
 def _ws_words():
     from .services import wasting as WS
     return {"ws_oedema": WS.OEDEMA, "ws_categories": WS.CATEGORIES, "ws_care": WS.CARE, "ws_outcomes": WS.OUTCOMES, "strike_reasons": M.STRIKE_REASONS}

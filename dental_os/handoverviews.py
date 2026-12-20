@@ -1,4 +1,4 @@
-"""Shift handover pages (version 0.157): the list of wards and handovers waiting, the report, and one ward's handover page. Clinical staff only."""
+"""Shift handover pages (version 0.163): the list of wards and handovers waiting, the report, and one ward's handover page. Clinical staff only."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
 from .auth import clinical_required

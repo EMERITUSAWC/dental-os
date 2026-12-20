@@ -13,13 +13,13 @@ many were seen within the target, the length of stay, the four hour figure, and 
 The decision to admit does not admit anyone: the stay is still started with Admit on the visit (services/visits.py).
 Audit entries say what happened and never carry the words typed into the complaint.
 
-0.130, readings at triage: the board shows each person's latest set of readings recorded on the nursing page for this visit (the National Early
+0.136, readings at triage: the board shows each person's latest set of readings recorded on the nursing page for this visit (the National Early
 Warning Score 2, NEWS2, and its risk level), marks an adult waiting with no readings yet, and marks a person whose latest score is high (7 or more,
 an emergency response under NEWS2) while their triage level is 3, 4 or 5, as a prompt to look at the triage level again. NEWS2 is for adults
 (16 and over), so children get no score and no mark. The report adds how many arrivals had readings and the median time from arrival to the first
 set.
 
-0.131, four-hour breaches: the board marks anyone who has been in the department for more than four hours, and a clinician records why a stay went
+0.137, four-hour breaches: the board marks anyone who has been in the department for more than four hours, and a clinician records why a stay went
 past four hours, from the clinic's list of reasons (waiting for a bed, for a specialist, for test results, for transport, kept for a clinical
 reason, or other). The report counts stays over four hours by reason, and those with no reason yet. The list is this clinic's own, made for its
 reviews; it is not a national list."""

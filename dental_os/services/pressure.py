@@ -1,4 +1,4 @@
-"""Pressure ulcer prevention and care for adults admitted (version 0.156).
+"""Pressure ulcer prevention and care for adults admitted (version 0.162).
 
 NICE guideline CG179 (pressure ulcers: prevention and management) asks hospitals to assess and document pressure ulcer risk for every adult
 admitted, using clinical judgement (a validated scale such as Braden, Waterlow or Norton may support it), to reassess when the person's clinical

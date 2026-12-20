@@ -1,4 +1,4 @@
-"""The maternity early warning score, MEWS (version 0.134). A midwife or clinician records a set of six readings for a woman who is pregnant (a
+"""The maternity early warning score, MEWS (version 0.140). A midwife or clinician records a set of six readings for a woman who is pregnant (a
 pregnancy going on) or within 42 days of a birth recorded here: breathing rate, oxygen saturation, temperature, pulse, and top and lower blood
 pressure, and whether anyone is concerned about her. Each reading scores 0, 1 or 2 and the points are added (0 to 12).
 

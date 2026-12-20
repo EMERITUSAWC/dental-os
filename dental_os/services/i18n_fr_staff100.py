@@ -1,4 +1,4 @@
-"""French for version 0.143: postpartum haemorrhage."""
+"""French for version 0.149: postpartum haemorrhage."""
 
 STAFF100 = {
     '%(n)s minutes since it was recognised': '%(n)s minutes depuis qu’elle a été reconnue',

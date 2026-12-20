@@ -1,233 +1,237 @@
-"""v0.143: postpartum haemorrhage, early detection and the first response bundle. Blood loss readings after a birth; 500 mL, or 300 mL with an
-abnormal observation, or judgement opens a record; the time each part of the MOTIVE bundle is given; outcome and final loss; a board and a report.
-Sources: WHO, FIGO and ICM consolidated guidelines (2025) and the E-MOTIVE trial (NEJM 2023). All data here is made up."""
-import datetime
-
-from tests.test_v139 import Svc as Base
+"""v0.143: maternal and perinatal death review. A review of a death in the register: the summary, the ICD-MM cause group for a woman who was
+pregnant, the three delays, whether the death was avoidable, and actions with an owner and a due date; the list of deaths waiting for review and of
+open actions; and a summary of the reviews held. All data here is made up."""
+from tests.test_v141 import Svc as Base
 from tests.test_v115 import day, iso
-from dental_os.services import maternity as M, pph as PPH, privacy
+from dental_os.services import deathreview as DR, deaths as D, privacy
 
-
-def at(minutes):                       # minutes after 06:00 on the test day, when the baby is born
-    return day() - datetime.timedelta(hours=4) + datetime.timedelta(minutes=minutes)
-
-
-def hm(minutes):
-    return at(minutes).strftime("%Y-%m-%d %H:%M")
+NO = {"delay_seeking": "no", "delay_reaching": "no", "delay_receiving": "no"}
 
 
 class Svc(Base):
-    def born(self):
-        self.book(weeks=38, at=-1)
-        self.deliver(at=iso(0) + " 06:00")
-        return self.conn.execute("SELECT id FROM deliveries").fetchone()[0]
+    def maternal(self):
+        return self.die(pid=1, causes=["Postpartum haemorrhage"], was_pregnant="yes", pregnancy_timing="within_42_days", pregnancy_contributed="yes")
 
-    def loss(self, d, ml, minute, method="drape", abnormal=False, user="asst"):
-        r = PPH.record_loss(self.conn, self.clinic, self.user(user), d, ml, method, abnormal, hm(minute), now=at(minute + 1))
+    def review(self, death_id, user="dent", group=None, avoidable="yes", delays=None, on=None, **kw):
+        r = DR.add_review(self.conn, self.clinic, self.user(user), death_id, kw.pop("summary", "Bled after birth; blood took 3 hours to arrive."), avoidable,
+                          delays or {**NO, "delay_receiving": "yes"}, reviewed_on=on, icd_mm_group=group, now=day(), **kw)
         self.conn.commit()
         return r
 
-    def mrefused(self, fn, *a, **kw):
-        tabs = ("pph_losses", "pph_episodes")
-        snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
-        kw.setdefault("now", at(120))
-        with self.assertRaises(M.MaternityError) as cm:
+    def rrefused(self, fn, *a, **kw):
+        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM death_reviews ORDER BY id")] + [tuple(r) for r in self.conn.execute("SELECT * FROM death_review_actions ORDER BY id")]
+        kw.setdefault("now", day())
+        with self.assertRaises(D.DeathError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
-        self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
+        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM death_reviews ORDER BY id")] + [tuple(r) for r in self.conn.execute("SELECT * FROM death_review_actions ORDER BY id")], snap)
         return str(cm.exception)
 
 
-class Triggers(Svc):
-    def test_triggers(self):
-        self.assertEqual([PPH.trigger_of(ml, ab) for ml, ab in ((299, True), (300, False), (300, True), (499, False), (500, False))],
-                         [None, None, "300_abnormal", None, "500"])
+class Review(Svc):
+    def test_a_maternal_review(self):
+        d = self.maternal()
+        r = self.review(d, group=3, factors=" No blood in stock ")
+        row = self.conn.execute("SELECT * FROM death_reviews WHERE id = ?", (r,)).fetchone()
+        self.assertEqual((row["death_id"], row["reviewed_on"], row["icd_mm_group"], row["delay_receiving"], row["delay_seeking"], row["avoidable"], row["factors"]),
+                         (d, iso(0), 3, "yes", "no", "yes", "No blood in stock"))
+        v = DR.for_death(self.conn, self.clinic, d, now=day())["standing"]
+        self.assertEqual((v["type"], v["delays"]), ("direct", ["delay_receiving"]))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'death_review.record'").fetchone()[0], "yes")
+        self.assertIn("already been reviewed", self.rrefused(DR.add_review, self.user(), d, "S", "no", NO))
 
-    def test_readings_open_one_episode(self):
-        d = self.born()
-        r1, e = self.loss(d, 250, 10)
-        self.assertIsNone(e)
-        self.assertEqual(self.conn.execute("SELECT taken_at, loss_ml, method, abnormal, recorded_by FROM pph_losses WHERE id = ?", (r1,)).fetchone()[:],
-                         (hm(10), 250, "drape", 0, self.user("asst")["id"]))
-        r2, e = self.loss(d, 320, 20, abnormal=True)
-        self.assertEqual(self.conn.execute("SELECT abnormal FROM pph_losses WHERE id = ?", (r2,)).fetchone()[0], 1)
-        self.assertEqual(self.conn.execute("SELECT recognised_at, trigger_kind, patient_id, delivery_id FROM pph_episodes WHERE id = ?", (e,)).fetchone()[:],
-                         (hm(20), "300_abnormal", 1, d))
-        _, again = self.loss(d, 600, 30)
-        self.assertIsNone(again)
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM pph_episodes").fetchone()[0], 1)
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'pph.recognise'").fetchone()[0], "300_abnormal")
-        PPH.strike(self.conn, self.clinic, self.user(), e, "wrong_value", now=at(40))
-        self.conn.commit()
-        _, e2 = self.loss(d, 700, 45)
-        self.assertEqual(self.conn.execute("SELECT trigger_kind FROM pph_episodes WHERE id = ?", (e2,)).fetchone()[0], "500")
-        self.assertEqual([x["id"] for x in PPH.for_delivery(self.conn, self.clinic, d, now=at(50))["episodes"]], [e2, e])
-        self.assertEqual([x["id"] for x in PPH.board(self.conn, self.clinic, now=at(50))], [e2])
-        PPH.close(self.conn, self.clinic, self.user(), e2, "controlled", 700, now=at(60))           # the final loss may equal the largest reading
-        self.conn.commit()
+    def test_the_rules(self):
+        d = self.maternal()
+        u = self.user()
+        for args, kw, words in (((u, d, "S", "yes", NO), {}, "cause group for a maternal death"), ((u, d, "S", "yes", NO), {"icd_mm_group": 10}, "from the list"),
+                                ((u, d, "S", "yes", NO), {"icd_mm_group": "3"}, "from the list"),
+                                ((u, d, "S", "yes", NO), {"icd_mm_group": True}, "from the list"), ((u, d, " ", "yes", NO), {"icd_mm_group": 3}, "summary"),
+                                ((u, d, "x" * 1001, "yes", NO), {"icd_mm_group": 3}, "1000 characters"), ((u, d, "S", "maybe", NO), {"icd_mm_group": 3}, "avoidable"),
+                                ((u, d, "S", "yes", {"delay_seeking": "no"}), {"icd_mm_group": 3}, "three delays"),
+                                ((u, d, "S", "yes", {**NO, "delay_reaching": "x"}), {"icd_mm_group": 3}, "three delays"),
+                                ((u, d, "S", "yes", ["no"]), {"icd_mm_group": 3}, "three delays"),
+                                ((u, d, "S", "yes", NO), {"icd_mm_group": 3, "factors": "x" * 501}, "500 characters"),
+                                ((u, d, "S", "yes", NO), {"icd_mm_group": 3, "reviewed_on": iso(1)}, "future"),
+                                ((u, d, "S", "yes", NO), {"icd_mm_group": 3, "reviewed_on": iso(-2)}, "before the death"),
+                                ((u, d, "S", "yes", NO), {"icd_mm_group": 3, "reviewed_on": "today"}, "2026-12-31"),
+                                ((self.user("asst"), d, "S", "yes", NO), {"icd_mm_group": 3}, "dentist or a manager"),
+                                ((u, 9999, "S", "yes", NO), {}, "not found")):
+            self.assertIn(words, self.rrefused(DR.add_review, *args, **kw), (args[2:], kw))
+        self.review(d, group=3, on=iso(-1))                      # the day of the death
 
-    def test_loss_rules(self):
-        d = self.born()
-        a = self.user("asst")
-        for args, kw, words in (((a, d, -1, "drape"), {}, "millilitres"), ((a, d, 10001, "drape"), {}, "millilitres"), ((a, d, "300", "drape"), {}, "millilitres"),
-                                ((a, d, 300, "guess"), {}, "how the blood loss"), ((a, d, 300, "drape", "yes"), {}, "abnormal"),
-                                ((a, 9999, 300, "drape"), {}, "birth was not found"), ((a, d, 300, "drape", False, hm(-1)), {}, "before the birth"),
-                                ((a, d, 300, "drape", False, hm(24 * 60 + 1)), {"now": at(24 * 60 + 2)}, "24 hours"),
-                                ((a, d, 300, "drape", False, hm(121)), {}, "future"), ((a, d, 300, "drape", False, "soon"), {}, "2026-12-31"),
-                                ((self.user("desk"), d, 300, "drape"), {}, "clinical staff")):
-            self.assertIn(words, self.mrefused(PPH.record_loss, *args, **kw), (args[2:], kw))
-        self.loss(d, 300, 0)
-        self.loss(d, 300, 24 * 60)
+    def test_cause_group_only_for_pregnancy(self):
+        d = self.die()
+        self.assertIn("woman who was pregnant", self.rrefused(DR.add_review, self.user(), d, "S", "no", NO, icd_mm_group=7))
+        self.review(d, avoidable="unknown", delays=NO)
+        self.assertIsNone(DR.for_death(self.conn, self.clinic, d)["standing"]["type"])
 
-    def test_judgement(self):
-        d = self.born()
-        e = PPH.open_on_judgement(self.conn, self.clinic, self.user("asst"), d, hm(5), now=at(10))
-        self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT trigger_kind, recognised_at FROM pph_episodes WHERE id = ?", (e,)).fetchone()[:], ("judgement", hm(5)))
-        self.assertIn("already recorded", self.mrefused(PPH.open_on_judgement, self.user("asst"), d, hm(6)))
-        self.assertIn("before the birth", self.mrefused(PPH.open_on_judgement, self.user("asst"), d, hm(-5)))
-        self.assertIn("clinical staff", self.mrefused(PPH.open_on_judgement, self.user("desk"), d))
-        self.assertIn("birth was not found", self.mrefused(PPH.open_on_judgement, self.user("asst"), 9999))
+    def test_late_maternal_needs_a_group_too(self):
+        d = self.die(pid=1, was_pregnant="yes", pregnancy_timing="43_days_to_1_year")
+        self.assertIn("cause group", self.rrefused(DR.add_review, self.user(), d, "S", "no", NO))
+        self.review(d, group=9)
+        self.assertEqual(DR.for_death(self.conn, self.clinic, d)["standing"]["type"], "coincidental")
 
-
-class Bundle(Svc):
-    def opened(self):
-        d = self.born()
-        _, e = self.loss(d, 550, 20)
-        return d, e
-
-    def test_give_and_close(self):
-        d, e = self.opened()
-        a = self.user("asst")
-        for args, kw, words in (((a, e, "prayer"), {}, "part of the bundle"), ((a, e, "massage", hm(19)), {}, "before the haemorrhage"),
-                                ((a, 9999, "massage"), {}, "not found"), ((self.user("desk"), e, "massage"), {}, "clinical staff")):
-            self.assertIn(words, self.mrefused(PPH.give, *args, **kw), (args[2:], kw))
-        for i, k in enumerate(("massage", "oxytocic", "tranexamic", "fluids")):
-            PPH.give(self.conn, self.clinic, a, e, k, hm(21 + i * 3), now=at(40))
+    def test_a_struck_death_cannot_be_reviewed_and_strike(self):
+        d = self.maternal()
+        r = self.review(d, group=2)
+        self.assertIn("dentist or a manager", self.rrefused(DR.strike_review, self.user("asst"), r, "duplicate"))
+        self.assertIn("from the list", self.rrefused(DR.strike_review, self.user(), r, "x"))
+        DR.strike_review(self.conn, self.clinic, self.user(), r, "wrong_value", now=day())
         self.conn.commit()
-        self.assertIn("already recorded", self.mrefused(PPH.give, a, e, "massage"))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'pph.give' ORDER BY id").fetchone()[0], "massage")
-        c = PPH.for_delivery(self.conn, self.clinic, d, now=at(40))["standing"]
-        self.assertEqual((c["missing"], c["minutes"]["tranexamic"], c["since"]), (["examination"], 7, 20))
-        self.assertEqual([(x["id"], x["missing"], x["name"]) for x in PPH.board(self.conn, self.clinic, now=at(40))], [(e, ["examination"], "Ama Mensah")])
-        PPH.give(self.conn, self.clinic, a, e, "examination", hm(35), now=at(40))
+        self.assertIn("not found", self.rrefused(DR.strike_review, self.user(), r, "duplicate"))
+        self.assertEqual(self.conn.execute("SELECT void_reason, voided_at FROM death_reviews").fetchone()[:], ("wrong_value", iso(0)))
+        r2 = self.review(d, group=3)
+        self.assertEqual([x["id"] for x in DR.for_death(self.conn, self.clinic, d)["rows"]], [r2, r])
+        D.strike(self.conn, self.clinic, self.user(), d, "duplicate", now=day())
         self.conn.commit()
-        self.assertEqual(PPH.board(self.conn, self.clinic, now=at(40))[0]["missing"], [])
-        for args, kw, words in (((a, e, "fine", 900), {}, "outcome"), ((a, e, "controlled", 500), {}, "less than a loss already measured"),
-                                ((a, e, "controlled", "900"), {}, "millilitres"), ((a, e, "controlled", 10001), {}, "millilitres"), ((a, e, "controlled", 900, hm(19)), {}, "before the haemorrhage"),
-                                ((self.user("desk"), e, "controlled", 900), {}, "clinical staff")):
-            self.assertIn(words, self.mrefused(PPH.close, *args, **kw), (args[2:], kw))
-        PPH.close(self.conn, self.clinic, a, e, "controlled", 1000, hm(60), now=at(70))
-        self.conn.commit()
-        c = PPH.for_delivery(self.conn, self.clinic, d, now=at(200))["standing"]
-        self.assertEqual((c["outcome"], c["final_loss_ml"], c["severe"], c["since"]), ("controlled", 1000, True, 40))
-        self.assertIn("closed", self.mrefused(PPH.give, a, e, "escalation"))
-        self.assertIn("closed", self.mrefused(PPH.close, a, e, "controlled", 1000))
-        self.assertEqual(PPH.board(self.conn, self.clinic, now=at(70)), [])
-        self.assertEqual(PPH.board(self.conn, self.other, now=at(70)), [])
-
-    def test_strikes(self):
-        d, e = self.opened()
-        r = self.conn.execute("SELECT id FROM pph_losses").fetchone()[0]
-        self.assertIn("dentist or a manager", self.mrefused(PPH.strike, self.user("asst"), e, "duplicate"))
-        self.assertIn("from the list", self.mrefused(PPH.strike, self.user(), e, "x"))
-        self.assertIn("dentist or a manager", self.mrefused(PPH.strike_loss, self.user("asst"), r, "duplicate"))
-        self.assertIn("from the list", self.mrefused(PPH.strike_loss, self.user(), r, "x"))
-        self.assertIn("not found", self.mrefused(PPH.strike_loss, self.user(), 9999, "duplicate"))
-        PPH.strike_loss(self.conn, self.clinic, self.user(), r, "wrong_value", now=at(30))
-        self.conn.commit()
-        self.assertIn("not found", self.mrefused(PPH.strike_loss, self.user(), r, "duplicate"))
-        PPH.close(self.conn, self.clinic, self.user(), e, "controlled", 100, now=at(30))          # the struck 550 no longer sets the floor
-        self.conn.commit()
-        PPH.strike(self.conn, self.clinic, self.user(), e, "wrong_value", now=at(40))
-        self.conn.commit()
-        self.assertIn("not found", self.mrefused(PPH.strike, self.user(), e, "duplicate"))
-        self.assertIn("not found", self.mrefused(PPH.give, self.user(), e, "massage"))
-        c = PPH.for_delivery(self.conn, self.clinic, d, now=at(40))
-        self.assertEqual((c["standing"], [x["id"] for x in c["episodes"]], c["losses"][0]["void_reason"]), (None, [e], "wrong_value"))
+        self.assertIn("not found", self.rrefused(DR.add_review, self.user(), d, "S", "no", NO, icd_mm_group=3))
+        self.assertIn("not found", self.rrefused(DR.add_action, self.user(), 9999, "A", "B", iso(1)))
 
 
-class Report(Svc):
-    def test_report(self):
-        d = self.born()
-        self.loss(d, 550, 20)
-        e = self.conn.execute("SELECT id FROM pph_episodes").fetchone()[0]
-        for k, m in (("massage", 22), ("oxytocic", 23), ("tranexamic", 30), ("fluids", 24), ("examination", 25)):
-            PPH.give(self.conn, self.clinic, self.user(), e, k, hm(m), now=at(40))
-        PPH.close(self.conn, self.clinic, self.user(), e, "controlled", 1200, now=at(60))
+class Actions(Svc):
+    def test_actions(self):
+        d = self.maternal()
+        r = self.review(d, group=3)
+        u = self.user()
+        for args, words in (((u, r, " ", "Matron", iso(5)), "what is to be done"), ((u, r, "Stock blood", " ", iso(5)), "who owns"),
+                            ((u, r, "x" * 201, "M", iso(5)), "200 characters"), ((u, r, "A", "x" * 101, iso(5)), "100 characters"),
+                            ((u, r, "A", "M", "soon"), "2026-12-31"), ((u, r, "A", "M", iso(-1)), "before the review"),
+                            ((self.user("asst"), r, "A", "M", iso(5)), "dentist or a manager")):
+            self.assertIn(words, self.rrefused(DR.add_action, *args), args[2:])
+        a1 = DR.add_action(self.conn, self.clinic, u, r, " Keep 4 units of O negative ", " Lab manager ", iso(0), now=day())
+        a2 = DR.add_action(self.conn, self.clinic, u, r, "Drill for haemorrhage", "Matron", iso(10), now=day())
         self.conn.commit()
-        self.loss(d, 100, 50, method="visual")
-        r = PPH.report(self.conn, self.clinic, iso(0), iso(0))
-        self.assertEqual((r["births"], r["drape"], r["episodes"], r["triggers"], r["bundle_complete"], r["median_txa"], r["severe"], r["open"]),
-                         (1, 1, 1, {"500": 1, "300_abnormal": 0, "judgement": 0}, 1, 10, 1, 0))
-        self.assertEqual(PPH.report(self.conn, self.clinic, iso(1), iso(1))["births"], 0)
-        self.assertEqual(PPH.report(self.conn, self.other, iso(0), iso(0))["episodes"], 0)
-        for s_, e_, words in (("x", iso(0), "2026-12-31"), (iso(0), iso(-1), "before the start"), (iso(-732), iso(0), "two years")):
-            with self.assertRaises(M.MaternityError) as cm:
-                PPH.report(self.conn, self.clinic, s_, e_)
+        self.assertEqual(self.conn.execute("SELECT action, owner, status FROM death_review_actions WHERE id = ?", (a1,)).fetchone()[:],
+                         ("Keep 4 units of O negative", "Lab manager", "open"))
+        self.assertEqual([a["overdue"] for a in DR.for_death(self.conn, self.clinic, d, now=day())["standing"]["actions"]], [False, False])
+        acts = DR.for_death(self.conn, self.clinic, d, now=day(1))["standing"]["actions"]
+        self.assertEqual([(a["id"], a["overdue"]) for a in acts], [(a1, True), (a2, False)])
+        self.assertIn("done or dropped", self.rrefused(DR.close_action, u, a1, "open"))
+        self.assertIn("dentist or a manager", self.rrefused(DR.close_action, self.user("asst"), a1, "done"))
+        self.assertIn("not found", self.rrefused(DR.close_action, u, 9999, "done"))
+        DR.close_action(self.conn, self.clinic, u, a1, "done", now=day())
+        self.conn.commit()
+        self.assertIn("already closed", self.rrefused(DR.close_action, u, a1, "dropped"))
+        self.assertEqual(self.conn.execute("SELECT status, closed_on, closed_by FROM death_review_actions WHERE id = ?", (a1,)).fetchone()[:], ("done", iso(0), u["id"]))
+        DR.strike_review(self.conn, self.clinic, u, r, "duplicate", now=day())
+        self.conn.commit()
+        self.assertIn("not found", self.rrefused(DR.add_action, u, r, "A", "M", iso(5)))
+
+
+class Worklist(Svc):
+    def test_worklist_and_summary(self):
+        self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-5),))
+        self.conn.commit()
+        n = self.die(pid=2, at=iso(-2) + " 08:00")
+        m = self.maternal()                                             # recorded second but died later: the list goes by the time of death
+        w = DR.worklist(self.conn, self.clinic, now=day())
+        self.assertEqual([(x["id"], x["marks"]) for x in w["waiting"]], [(m, ["maternal"])])   # 0.145: a newborn death alone waits on the perinatal list
+        self.assertIn(n, [x["id"] for x in __import__("dental_os.services.perinatal", fromlist=["x"]).worklist(self.conn, self.clinic, now=day())["waiting"]])
+        r = self.review(m, group=3)
+        DR.add_action(self.conn, self.clinic, self.user(), r, "A", "M", iso(0), now=day())
+        DR.add_action(self.conn, self.clinic, self.user(), r, "B", "M", iso(3), now=day())
+        DR.add_action(self.conn, self.clinic, self.user(), r, "C", "M", iso(4), now=day())
+        self.conn.commit()
+        self.assertEqual(DR.worklist(self.conn, self.clinic, now=day())["overdue"], 0)           # due today is not yet overdue
+        w = DR.worklist(self.conn, self.clinic, now=day(1))
+        # 0.145: the newborn death n now waits on the perinatal list, not here
+        self.assertEqual(([x["id"] for x in w["waiting"]], [a["action"] for a in w["actions"]], w["overdue"], w["actions"][0]["name"]),
+                         ([], ["A", "B", "C"], 1, "Ama Mensah"))
+        self.assertEqual(DR.worklist(self.conn, self.other, now=day())["waiting"], [])
+        r2 = self.review(n, avoidable="no", delays={**NO, "delay_seeking": "yes", "delay_reaching": "unknown"})
+        ids = {row["action"]: row["id"] for row in self.conn.execute("SELECT id, action FROM death_review_actions")}
+        DR.close_action(self.conn, self.clinic, self.user(), ids["A"], "done", now=day())
+        DR.close_action(self.conn, self.clinic, self.user(), ids["C"], "dropped", now=day())
+        self.conn.commit()
+        self.assertEqual([a["action"] for a in DR.worklist(self.conn, self.clinic, now=day())["actions"]], ["B"])
+        s = DR.summary(self.conn, self.clinic, iso(0), iso(0))
+        self.assertEqual((s["reviews"], s["groups"][3], s["types"]["direct"], s["delays"], s["avoidable"], s["actions"], s["actions_done"]),
+                         (2, 1, 1, {"delay_seeking": 1, "delay_reaching": 0, "delay_receiving": 1}, {"no": 1, "yes": 1, "unknown": 0}, 3, 1))
+        self.assertEqual(DR.summary(self.conn, self.clinic, iso(1), iso(1))["reviews"], 0)
+        DR.strike_review(self.conn, self.clinic, self.user(), r2, "duplicate", now=day())
+        self.conn.commit()
+        self.assertEqual(DR.summary(self.conn, self.clinic, iso(0), iso(0))["reviews"], 1)
+        self.assertEqual([x["id"] for x in DR.worklist(self.conn, self.clinic, now=day())["waiting"]], [])      # 0.145: n waits on the perinatal list instead
+        self.assertEqual(DR.summary(self.conn, self.other, iso(0), iso(0))["reviews"], 0)
+        for s_, e, words in (("x", iso(0), "2026-12-31"), (iso(0), iso(-1), "before the start"), (iso(-732), iso(0), "two years")):
+            with self.assertRaises(D.DeathError) as cm:
+                DR.summary(self.conn, self.clinic, s_, e)
             self.assertIn(words, str(cm.exception))
+        DR.strike_review(self.conn, self.clinic, self.user(), r, "duplicate", now=day())
+        self.conn.commit()
+        self.assertEqual(DR.worklist(self.conn, self.clinic, now=day())["actions"], [])
+        D.strike(self.conn, self.clinic, self.user(), n, "wrong_person", now=day())
+        self.conn.commit()
+        self.assertEqual([x["id"] for x in DR.worklist(self.conn, self.clinic, now=day())["waiting"]], [m])     # a struck death drops out
 
-    def test_median_of_two(self):
-        d = self.born()
-        _, e = self.loss(d, 600, 0)
-        PPH.give(self.conn, self.clinic, self.user(), e, "tranexamic", hm(5), now=at(10))
-        self.conn.execute("UPDATE patients SET gender = 'Female', dob = '1995-01-01' WHERE id = 2")
+    def test_a_death_with_no_mark_is_not_waiting(self):
+        self.die(pid=2)
+        self.assertEqual(DR.worklist(self.conn, self.clinic, now=day())["waiting"], [])
+
+    def test_privacy(self):
+        d = self.maternal()
+        r = self.review(d, group=3, factors="Dr Named was late")
+        DR.add_action(self.conn, self.clinic, self.user(), r, "A", "M", iso(3), now=day())
         self.conn.commit()
-        self.book(weeks=38, at=-1, pid=2)
-        self.deliver(at=iso(0) + " 06:00", pid=2)
-        d2 = self.conn.execute("SELECT id FROM deliveries WHERE patient_id = 2").fetchone()[0]
-        _, e2 = self.loss(d2, 600, 0, method="visual")
-        PPH.give(self.conn, self.clinic, self.user(), e2, "tranexamic", hm(10), now=at(20))
+        self.assertEqual(privacy.CHILD["death_reviews"], ("death_id", "deaths"))
+        privacy.anonymise(self.conn, self.clinic, self.user("mgr")["id"], 1, "Asked to be forgotten", privacy.ANONYMISE_WORD)
         self.conn.commit()
-        r = PPH.report(self.conn, self.clinic, iso(0), iso(0))
-        self.assertEqual((r["median_txa"], r["births"], r["drape"], r["episodes"], r["bundle_complete"], r["open"]), (7.5, 2, 1, 2, 0, 2))
-        reading = self.conn.execute("SELECT id FROM pph_losses WHERE delivery_id = ?", (d,)).fetchone()[0]
-        PPH.strike_loss(self.conn, self.clinic, self.user(), reading, "wrong_value", now=at(30))
-        PPH.strike(self.conn, self.clinic, self.user(), e2, "duplicate", now=at(30))
-        self.conn.commit()
-        r = PPH.report(self.conn, self.clinic, iso(0), iso(0))
-        self.assertEqual((r["drape"], r["episodes"], r["median_txa"]), (0, 1, 5))
+        self.assertEqual(self.conn.execute("SELECT summary, factors FROM death_reviews").fetchone()[:], ("Removed", ""))
 
 
 class Database(Svc):
-    def test_checks_and_privacy(self):
-        d = self.born()
-        _, e = self.loss(d, 600, 0)
-        for sql in ("UPDATE pph_episodes SET outcome = 'controlled'", "UPDATE pph_episodes SET closed_at = '2026-12-08 07:00'",
-                    "UPDATE pph_episodes SET trigger_kind = 'feel'", "UPDATE pph_losses SET method = 'guess'", "UPDATE pph_losses SET loss_ml = -1",
-                    f"INSERT INTO pph_episodes(clinic_id, delivery_id, patient_id, recognised_at, trigger_kind, recorded_by) VALUES (1, {d}, 1, '2026-12-08 07:00', '500', 1)"):
-            with self.assertRaises(Exception, msg=sql):
-                self.conn.execute(sql)
+    def test_checks(self):
+        d = self.maternal()
+        r = self.review(d, group=3)
+        cols = "clinic_id, death_id, reviewed_on, summary, delay_seeking, delay_reaching, delay_receiving, avoidable, recorded_by"
+        ok = [1, d, iso(0), "S", "no", "no", "no", "no", self.user()["id"]]
+        with self.assertRaises(Exception):
+            self.conn.execute(f"INSERT INTO death_reviews({cols}) VALUES (?,?,?,?,?,?,?,?,?)", ok)
+        self.conn.rollback()
+        DR.strike_review(self.conn, self.clinic, self.user(), r, "duplicate", now=day())
+        self.conn.commit()
+        for i, bad in ((3, ""), (4, "x"), (7, "maybe")):
+            row = list(ok)
+            row[i] = bad
+            with self.assertRaises(Exception):
+                self.conn.execute(f"INSERT INTO death_reviews({cols}) VALUES (?,?,?,?,?,?,?,?,?)", row)
             self.conn.rollback()
-        self.assertIn("pph_episodes", privacy.DIRECT)
-        self.assertEqual(privacy.CHILD["pph_losses"], ("delivery_id", "deliveries"))
+        with self.assertRaises(Exception):
+            self.conn.execute(f"INSERT INTO death_reviews({cols}, icd_mm_group) VALUES (?,?,?,?,?,?,?,?,?,?)", ok + [10])
+        self.conn.rollback()
+        for sql in ("INSERT INTO death_review_actions(clinic_id, review_id, action, owner, due_on, status) VALUES (1, ?, 'A', 'M', '2026-12-31', 'done')",
+                    "INSERT INTO death_review_actions(clinic_id, review_id, action, owner, due_on) VALUES (1, ?, '', 'M', '2026-12-31')"):
+            with self.assertRaises(Exception):
+                self.conn.execute(sql, (r,))
+            self.conn.rollback()
 
 
 class Pages(Svc):
     def test_pages(self):
-        d = self.born()
-        asst = self.login("asst")
-        self.assertIn(f"/antenatal/pph/delivery/{d}", self.page(asst, "/antenatal/patient/1"))
-        self.assertIn("/antenatal/pph", self.page(asst, "/antenatal"))
-        page = self.page(asst, f"/antenatal/pph/delivery/{d}")
-        self.assertIn("Start the bundle on clinical judgement", page)
-        self.post(asst, f"/antenatal/pph/delivery/{d}/loss", {"loss_ml": "650", "method": "drape", "taken_at": hm(30)})
-        e = self.conn.execute("SELECT id FROM pph_episodes").fetchone()[0]
-        bad = self.post(asst, f"/antenatal/pph/delivery/{d}/loss", {"loss_ml": "abc", "method": "drape"}, follow_redirects=True)
-        self.assertIn("millilitres", bad.get_data(as_text=True))
-        page = self.page(asst, f"/antenatal/pph/delivery/{d}")
-        for word in ("Blood loss of 500 mL or more", "Given now", "Tranexamic acid", "Close the record"):
+        d = self.maternal()
+        dent = self.login("dent")
+        page = self.page(dent, "/deaths/patient/1")
+        for word in ("Death review", "Cause group (ICD-MM)", "Delay in reaching care", "Record the review"):
             self.assertIn(word, page)
-        self.post(asst, f"/antenatal/pph/{e}/give/tranexamic", {"at": hm(35)})
-        self.assertEqual(self.conn.execute("SELECT tranexamic_at FROM pph_episodes").fetchone()[0], hm(35))
-        board = self.page(asst, "/antenatal/pph")
-        self.assertIn("Massage of the uterus", board)
-        self.post(asst, f"/antenatal/pph/{e}/close", {"outcome": "referred", "final_loss_ml": "900", "at": hm(60)})
-        self.assertEqual(self.conn.execute("SELECT outcome FROM pph_episodes").fetchone()[0], "referred")
-        self.post(self.login("dent"), f"/antenatal/pph/{e}/strike", {"reason": "duplicate"})
-        self.assertEqual(self.conn.execute("SELECT void_reason FROM pph_episodes").fetchone()[0], "duplicate")
-        for url in ("/antenatal/pph/delivery/9999/loss", "/antenatal/pph/delivery/9999/judgement", "/antenatal/pph/9999/give/massage",
-                    "/antenatal/pph/9999/close", "/antenatal/pph/9999/strike", "/antenatal/pph/loss/9999/strike"):
-            self.assertEqual(self.post(asst, url, {"reason": "duplicate"}).status_code, 404, url)
-        self.assertEqual(asst.get("/antenatal/pph/delivery/9999").status_code, 404)
-        self.assertNotEqual(self.login("desk").get("/antenatal/pph").status_code, 200)
+        self.assertIn("Ama Mensah", self.page(dent, "/deaths/reviews"))
+        self.post(dent, f"/deaths/{d}/review", {"reviewed_on": "", "summary": "<b>s</b>", "icd_mm_group": "3", "delay_seeking": "no", "delay_reaching": "yes",
+                                               "delay_receiving": "no", "avoidable": "yes", "factors": ""})
+        r = self.conn.execute("SELECT id, icd_mm_group, delay_reaching FROM death_reviews").fetchone()
+        self.assertEqual(tuple(r)[1:], (3, "yes"))
+        bad = self.post(dent, f"/deaths/{d}/review", {"summary": "s", "icd_mm_group": "x", "delay_seeking": "no", "delay_reaching": "no", "delay_receiving": "no",
+                                                     "avoidable": "yes"}, follow_redirects=True)
+        self.assertIn("already been reviewed", bad.get_data(as_text=True))
+        self.post(dent, f"/deaths/review/{r['id']}/action", {"action": "Stock blood", "owner": "Lab", "due_on": iso(400)})
+        a = self.conn.execute("SELECT id FROM death_review_actions").fetchone()[0]
+        page = self.page(dent, "/deaths/patient/1")
+        for word in ("&lt;b&gt;s&lt;/b&gt;", "Obstetric haemorrhage", "Direct maternal death", "Delay in reaching care", "Stock blood"):
+            self.assertIn(word, page)
+        self.assertIn("Stock blood", self.page(dent, "/deaths/reviews"))
+        r2 = self.post(dent, f"/deaths/action/{a}/close", {"status": "done", "back": "list"})
+        self.assertIn("/deaths/reviews", r2.headers["Location"])
+        self.assertEqual(self.conn.execute("SELECT status FROM death_review_actions").fetchone()[0], "done")
+        self.post(dent, f"/deaths/review/{r['id']}/strike", {"reason": "duplicate"})
+        self.assertEqual(self.conn.execute("SELECT void_reason FROM death_reviews").fetchone()[0], "duplicate")
+        for url in (f"/deaths/9999/review", "/deaths/review/9999/strike", "/deaths/review/9999/action", "/deaths/action/9999/close"):
+            self.assertEqual(self.post(dent, url, {"reason": "duplicate"}).status_code, 404, url)
+        self.assertIn("/deaths/reviews", self.page(dent, "/deaths"))

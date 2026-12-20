@@ -1,37 +1,38 @@
-# Changes in 0.157: nursing shift handover
+# Changes in 0.157: antibiotic stewardship by WHO AWaRe group
 
-Handover between shifts is where information is most often lost. Nursing (0.90) had readings, notes and care items, but no signed handover. This
-version adds a structured shift handover for each ward.
+Prescriptions (0.62) keep every antibiotic a clinic writes, but nothing showed whether the clinic leans on the antibiotics that drive
+resistance. This version adds an antibiotic stewardship page built on the WHO AWaRe classification (Access, Watch, Reserve) and the target that
+world leaders set at the UN General Assembly in September 2024: at least 70% of antibiotics used for human health should come from Access.
 
 ## What changes
 
-- **Shift handover** pages (`/handover`, linked from the wards page), for clinical staff:
-  - the person going off shift starts a handover for a ward and writes an entry for everyone in a bed there, in a set order: the person and the
-    bed identify them, then the situation, the background (optional), the assessment and the recommendation for the next shift;
-  - the handover can be given only when everyone in a bed on the ward has an entry;
-  - a different member of clinical staff accepts it, and from then it cannot change;
-  - each ward page shows the handover being written or waiting, and the last one accepted.
-- **Handover report** for up to a year: handovers given, accepted, the median minutes from giving to accepting, and how many still wait.
+- A manager marks each drug in the clinic's own drug list as Access, Watch, Reserve or not an antibiotic (`/stewardship`, linked from the
+  registers page and the drug list).
+- **Antibiotic stewardship report** for up to a year: antibiotic lines on issued prescriptions by group, the Access share against the 70% line
+  with a mark when it is below, each Reserve line (date, person, prescriber, drug) for review, and how many active drugs nobody has marked yet.
+- The report uses each drug's group as marked now, so marking a drug later also sorts its earlier prescriptions.
 
 ## Rules the code keeps
 
-- One open handover per ward at a time: a new one starts only once the last one is accepted, and the database refuses a second. Only the person who started it can write or give it; only someone else can accept it.
-- An entry only for a person in a bed on that ward whose visit is going on; situation, assessment and recommendation are needed, each part up to
-  300 characters; writing an entry again replaces it.
-- The database refuses a second handover being written on a ward, a given or accepted handover without its time, acceptance by the person who
-  started it, times out of order, and an entry without its situation, assessment or recommendation.
-- The activity log says what happened, never the words written. Anonymising a person clears their entries.
+- Only a manager marks groups; anyone on the staff who can see clinical records can read the report; front desk cannot.
+- The database refuses any group other than Access, Watch, Reserve, not an antibiotic, or blank (not marked yet).
+- Cancelled prescriptions are left out, and so are drugs marked as not an antibiotic or not marked.
+- The activity log says a group was set and which group, never a person or a medicine name.
 
 ## Sources
 
-- Eggins S and Slade D, "Communication in clinical handover: improving the safety and quality of the patient experience", Journal of Public
-  Health Research 2015: the World Health Organization lists improved communication in handover among its top five patient safety solutions, and
-  SBAR and its variants (iSBAR, iSoBAR) are the tools most often recommended.
-- Australian Commission on Safety and Quality in Health Care, OSSIE guide to clinical handover improvement.
+- World Health Organization, news release of 26 September 2024 on the UN General Assembly political declaration on antimicrobial resistance:
+  "at least 70% of antibiotics used for human health globally should belong to the WHO Access group".
+- WHO AWaRe classification of antibiotics: Access, Watch and Reserve groups.
 
 ## Not in this version
 
-- No shift times or rota, no handover for one person moving between wards, no medical handover, no reminder when a handover waits, and no
-  printing.
+- No AWaRe list is shipped: WHO updates it, and a group typed from memory would be wrong, so each clinic marks its own list.
+- No days of therapy or defined daily doses, no per-prescriber league table, no ward or diagnosis breakdown, no alerts when a Reserve drug is
+  written, and no link to lab culture results.
 
-Tests: `tests/test_v157.py` (11). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. Of 59 deliberate breaks of the new code, 58 are caught. The one left changes nothing: with one open handover per ward, the order of the open ones does not matter. Not yet run on PostgreSQL or in a browser.
+## Tests
+
+`tests.test_v157` (5).
+
+Tests near the change (217) passed on SQLite. 26 deliberate breaks of the new code: all caught, after one test was added for the one that first got through (rounding of the Access share).

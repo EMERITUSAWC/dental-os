@@ -1,4 +1,4 @@
-"""Emergency department flow pages (version 0.165): people waiting for admission with the report, and one visit's senior review and bed
+"""Emergency department flow pages (version 0.171): people waiting for admission with the report, and one visit's senior review and bed
 request. Clinical staff only."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 

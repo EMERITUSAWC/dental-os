@@ -1,45 +1,43 @@
-# Changes in 0.159: nutrition screening with 'MUST'
+# Changes in 0.159: ambulance pre-alerts and handovers
 
-Malnutrition in hospital is common and often missed. Nursing (0.90) had weights in the readings but no screen for malnutrition risk. This
-version adds screening on admission and each week with BAPEN's Malnutrition Universal Screening Tool ('MUST').
+The emergency department (0.86) records that a person came by ambulance, but not the ambulance itself: when the crew rang ahead, when it arrived
+outside, or how long the crew waited to hand the person over. Long handover waits keep ambulances off the road. This version records each
+ambulance from the pre-alert to the handover and measures the wait against the limits NHS England set in a letter of 15 November 2017.
 
 ## What changes
 
-- **Nutrition screening** pages (`/nutrition`, linked from the wards page), for clinical staff:
-  - on an inpatient stay or day case for a person aged 18 or over, a clinician records each screen: today's weight and the height (the body
-    mass index is worked out to one decimal place), the usual weight 3 to 6 months ago if known (the weight loss is worked out), and the acute
-    disease effect (acutely ill with no intake for more than 5 days, or likely);
-  - the 'MUST' score: body mass index above 20 scores 0, 18.5 to 20 scores 1, below 18.5 scores 2; weight loss under 5% scores 0, 5 to 10%
-    scores 1, over 10% scores 2; the acute disease effect adds 2. A total of 0 is low risk, 1 medium, 2 or more high;
-  - when neither the body mass index nor the weight loss can be found, the clinician picks the risk judged;
-  - each screen shows the next step: routine care and screen again weekly; record food intake for 3 days and screen again weekly; refer to a
-    dietitian or the nutrition support team. A clinician marks the referral for a person at high risk.
-- **Board**: adults on a stay not screened yet, screens more than 7 days old, and people whose latest screen is high risk with no referral.
-- **Report** for up to a year: stays started for adults, the share screened, the risk at the latest screen, and the share at high risk referred.
+- **Ambulances** page (`/ed/ambulances`, linked from the emergency department board), for clinical staff:
+  - a **pre-alert**: the ambulance service, the call sign, when it is expected and what the crew said (for example age, time, mechanism,
+    injuries, signs and treatment);
+  - the **arrival** outside the department, which starts the clock, for an expected ambulance or for one that came without a pre-alert;
+  - the **handover**: a clinician accepts the person from a named crew member onto the emergency visit of a person registered as arriving by
+    ambulance;
+  - an expected ambulance that does not come is taken off with a reason: taken to another hospital, not brought in, entered twice, other.
+- Ambulances waiting to hand over are shown longest first, with the minutes waited marked within 15 minutes, past 15, past 30 (escalate) and
+  past 60 (serious incident).
+- **Handover report** for up to a year: ambulances arrived, how many had a pre-alert, how many were handed over, the median minutes to
+  handover, the share within 15 minutes, how many went past 30 and past 60, and how many have not been handed over.
 
 ## Rules the code keeps
 
-- Weights from 2 to 400 kg with at most one decimal place, kept as written; heights in whole centimetres from 50 to 250; the usual weight only
-  with today's weight; a judged risk only when nothing can be worked out; no screen before the stay began or the last screen; the first on a
-  stay is the admission one; a referral only for high risk, once, not before the screen.
-- The database refuses a risk that does not match the total, a measured screen with nothing measured, a judged screen with a total or a
-  measurement, a body mass index without the weight and height, a weight loss without both weights, a referral for anything but high risk or
-  before the screen, and a second admission screen on a stay.
-- The activity log says the risk, never the weights.
+- An arrival cannot be before its pre-alert, a handover cannot be before the arrival, and no time can be in the future.
+- A handover needs an emergency visit that is going on, for a person registered as arriving by ambulance; each visit takes one ambulance.
+- Only an expected ambulance can arrive from a pre-alert or be cancelled; a handed over ambulance cannot be handed over again.
+- The database refuses the same visit on two ambulances, a handover without a person, a visit, a crew member or an accepting clinician, a
+  handover before the arrival, an arrival before the pre-alert, a pre-alert without an expected time, and a cancel without a reason or after
+  an arrival.
+- The activity log says what happened (and the cancel reason), never the crew's words or the crew member's name. Anonymising a person clears
+  both.
 
 ## Sources
 
-- NICE guideline CG32, Nutrition support for adults: all hospital inpatients screened on admission, and screening repeated weekly for
-  inpatients.
-- BAPEN, A Guide to the 'Malnutrition Universal Screening Tool' ('MUST') for Adults, and the 'MUST' flowchart: the three steps, their scores,
-  the risk bands and the management in hospital.
+- NHS England, letter on ambulance handovers from Professor Keith Willett, Professor Jonathan Benger and Pauline Philip, 15 November 2017:
+  hospitals must always accept handover within 15 minutes of an ambulance arriving at the emergency department, must enact an escalation
+  protocol when handover passes 30 minutes, and must raise a serious incident for any handover longer than 60 minutes.
 
 ## Not in this version
 
-- No food and fluid chart for the 3 days of intake, no dietitian worklist or care plan, no screening for children, no use of the weight readings
-  already in nursing, and the subjective criteria are not asked one by one.
+- No link to an ambulance service's own system, no automatic arrival time from a vehicle, no escalation message to a manager, no crew
+  turnaround (clear) time, and the limits are the same for every clinic.
 
-Tests: `tests/test_v159.py` (11). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. Of 78 deliberate breaks of
-the new code, 75 are caught. The 3 left change nothing: the database already refuses a referral for anything but high risk, an empty weight
-and no weight are the same, and the other checks already refuse any method but the two.
-Not yet run on PostgreSQL or in a browser.
+Tests: `tests/test_v159.py` (12). 60 deliberate breaks of the new code: all caught, after 2 tests were added for the 7 that first got through.

@@ -1,4 +1,4 @@
-"""Delirium screening pages (version 0.160): the board, the report, and one stay's page with the 4AT. Clinical staff only."""
+"""Delirium screening pages (version 0.166): the board, the report, and one stay's page with the 4AT. Clinical staff only."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
 from .auth import clinical_required

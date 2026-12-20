@@ -1,4 +1,4 @@
-"""Maternal and perinatal death review (version 0.137). A death in the register (0.135) that is marked for review (a possible maternal or late
+"""Maternal and perinatal death review (version 0.143). A death in the register (0.141) that is marked for review (a possible maternal or late
 maternal death, or a death in the first 28 days of life), or any other death the clinic chooses, is reviewed once at a review meeting. The review
 records:
 
@@ -12,7 +12,7 @@ records:
 - whether the death was avoidable, and the factors that contributed;
 - the actions agreed, each with who owns it and when it is due, closed as done or dropped.
 
-The review list shows every death marked for review that has no review yet, and every open action, overdue ones first. From 0.139 a death whose
+The review list shows every death marked for review that has no review yet, and every open action, overdue ones first. From 0.145 a death whose
 only mark is a death in the first 28 days of life is listed for the perinatal death review instead.
 Audit entries say what happened, never the summary, factors or an action's words."""
 from datetime import date
@@ -180,7 +180,7 @@ def worklist(db, clinic, now=None):
                            WHERE d.clinic_id = ? AND d.void_reason = '' AND NOT EXISTS (SELECT 1 FROM death_reviews r WHERE r.clinic_id = d.clinic_id
                            AND r.death_id = d.id AND r.void_reason = '') ORDER BY d.died_at, d.id""", (cid,)):
         marks = marks_of(d)
-        if [m for m in marks if m != "neonatal"]:          # 0.139: a newborn death is reviewed on the perinatal review list
+        if [m for m in marks if m != "neonatal"]:          # 0.145: a newborn death is reviewed on the perinatal review list
             waiting.append({**dict(d), "marks": marks, "name": f"{d['first_name']} {d['last_name']}"})
     actions = [dict(a, overdue=a["due_on"] < today.isoformat(), name=f"{a['first_name']} {a['last_name']}")
                for a in db.execute("""SELECT a.*, d.patient_id, p.first_name, p.last_name FROM death_review_actions a

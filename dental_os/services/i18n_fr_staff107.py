@@ -1,4 +1,4 @@
-"""French for version 0.150: the anaesthetic record."""
+"""French for version 0.156: the anaesthetic record."""
 
 STAFF107 = {
     'ASA class': 'Classe ASA',

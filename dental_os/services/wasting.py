@@ -1,4 +1,4 @@
-"""Children with wasting or nutritional oedema (version 0.146): the community and outpatient treatment register for children of 6 to 59 months.
+"""Children with wasting or nutritional oedema (version 0.152): the community and outpatient treatment register for children of 6 to 59 months.
 
 The child welfare clinic (0.125) already marks a visit where a criterion for severe acute malnutrition is met. This register follows the child
 through treatment. Each treatment visit keeps the mid-upper arm circumference (MUAC), any weight-for-height z-score the clinic worked out from the WHO

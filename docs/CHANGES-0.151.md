@@ -1,38 +1,34 @@
-# Changes in 0.151: antibiotic stewardship by WHO AWaRe group
+# Changes in 0.151: kangaroo mother care
 
-Prescriptions (0.62) keep every antibiotic a clinic writes, but nothing showed whether the clinic leans on the antibiotics that drive
-resistance. This version adds an antibiotic stewardship page built on the WHO AWaRe classification (Access, Watch, Reserve) and the target that
-world leaders set at the UN General Assembly in September 2024: at least 70% of antibiotics used for human health should come from Access.
+Being born early is now the leading cause of death in children under five. In November 2022 WHO advised that every baby born before 37 weeks or
+under 2.5 kg should have skin-to-skin care with a parent straight after birth, with no first period in an incubator, for as many hours a day as
+possible. This version lets a ward see which small babies are getting it and which are not.
 
 ## What changes
 
-- A manager marks each drug in the clinic's own drug list as Access, Watch, Reserve or not an antibiotic (`/stewardship`, linked from the
-  registers page and the drug list).
-- **Antibiotic stewardship report** for up to a year: antibiotic lines on issued prescriptions by group, the Access share against the 70% line
-  with a mark when it is below, each Reserve line (date, person, prescriber, drug) for review, and how many active drugs nobody has marked yet.
-- The report uses each drug's group as marked now, so marking a drug later also sorts its earlier prescriptions.
+- **Kangaroo care**, linked from each qualifying baby on the delivery record: spells of skin-to-skin care with their start, end and carer (mother,
+  father, or another family member or carer). The page shows the minutes from birth to the first spell, the hours in the last 24 hours and the
+  spell going on now.
+- **Kangaroo care board** (`/antenatal/kmc`, linked from the maternity board): babies born early or small in the last 28 days, with the first
+  spell and the hours in the last 24 hours, and for any dates how many such babies there were, how many had any kangaroo care and the median
+  minutes from birth to the first spell.
 
 ## Rules the code keeps
 
-- Only a manager marks groups; anyone on the staff who can see clinical records can read the report; front desk cannot.
-- The database refuses any group other than Access, Watch, Reserve, not an antibiotic, or blank (not marked yet).
-- Cancelled prescriptions are left out, and so are drugs marked as not an antibiotic or not marked.
-- The activity log says a group was set and which group, never a person or a medicine name.
+- A baby qualifies when born alive at under 2500 g or under 37 weeks (259 days) of gestation.
+- One spell can be open at a time, a spell cannot start before the birth or overlap the one before it, and an end comes after its start. The
+  database refuses a second open spell too.
+- Striking out a spell needs a dentist or a manager; front desk staff cannot record anything here.
+- WHO sets no minimum number of hours, so none is enforced; the hours are shown so that teams can push them up.
 
-## Sources
+## Source
 
-- World Health Organization, news release of 26 September 2024 on the UN General Assembly political declaration on antimicrobial resistance:
-  "at least 70% of antibiotics used for human health globally should belong to the WHO Access group".
-- WHO AWaRe classification of antibiotics: Access, Watch and Reserve groups.
+- WHO, WHO advises immediate skin to skin care for survival of small and preterm babies (news release, 15 November 2022), on the WHO
+  recommendations for care of the preterm or low birth weight infant.
 
 ## Not in this version
 
-- No AWaRe list is shipped: WHO updates it, and a group typed from memory would be wrong, so each clinic marks its own list.
-- No days of therapy or defined daily doses, no per-prescriber league table, no ward or diagnosis breakdown, no alerts when a Reserve drug is
-  written, and no link to lab culture results.
+- No feeding, weight gain or discharge criteria for small babies yet.
+- A baby's own record is not linked to the birth, so kangaroo care sits on the mother's record with the baby's number.
 
-## Tests
-
-`tests.test_v151` (5).
-
-Tests near the change (217) passed on SQLite. 26 deliberate breaks of the new code: all caught, after one test was added for the one that first got through (rounding of the Access share).
+Tests: `tests/test_v151.py` (13). Of 34 deliberate breaks of the new code, all 34 are caught.

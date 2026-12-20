@@ -1,194 +1,265 @@
-"""v0.165: emergency department flow: the senior review (a dentist or a manager, after the first clinician contact), the bed request after a
-decision to admit, people waiting for admission with a mark past 12 hours, and the report (NHS England A&E definitions). All data here is made up."""
+"""v0.165: nutrition screening for adults admitted with 'MUST' (body mass index, unplanned weight loss, acute disease effect; low, medium, high;
+judged risk when nothing can be measured), referral to a dietitian for high risk, screens due weekly; board and report (NICE CG32; BAPEN
+'MUST'). All data here is made up."""
+from decimal import Decimal
+
 from tests.test_v86 import Svc as Base, mins, stamp, TODAY
-from dental_os.services import edflow as EF, merge, privacy, visits as V
+from dental_os.services import merge, nutrition as NU, privacy, visits as V
 
 
 class Svc(Base):
-    def person(self):
-        pid = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, dob, phone) VALUES (1, 'Kofi', 'Test', '1970-01-01', '0200000000')").lastrowid
+    def setUp(self):
+        super().setUp()
+        self.conn.execute("UPDATE patients SET dob = '1950-01-01' WHERE id IN (1, 2)")
+        self.conn.commit()
+
+    def person(self, dob="1960-01-01"):
+        pid = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, dob, phone) VALUES (1, 'Esi', 'Test', ?, '0200000000')",
+                                (dob,)).lastrowid
         self.conn.commit()
         return pid
 
-    def frefused(self, fn, *a, **kw):
-        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM ed_milestones ORDER BY id")]
+    def stay(self, pid=1, at=0, kind="inpatient"):
+        vid = V.arrive(self.conn, self.clinic, 1, pid, kind, now=mins(at))
+        self.conn.commit()
+        return vid
+
+    def scr(self, vid, weight="70", height=170, usual=None, acute=False, judged=None, at=30):
+        s = NU.screen(self.conn, self.clinic, self.user("asst"), vid, weight, height, usual, acute, judged, at=stamp(mins(at)), now=mins(at))
+        self.conn.commit()
+        return self.conn.execute("SELECT * FROM nutrition_screens WHERE id = ?", (s,)).fetchone()
+
+    def nrefused(self, fn, *a, **kw):
+        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM nutrition_screens ORDER BY id")]
         kw.setdefault("now", mins(3000))
-        with self.assertRaises(EF.FlowError) as cm:
+        with self.assertRaises(NU.NutritionError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
-        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM ed_milestones ORDER BY id")], snap)
+        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM nutrition_screens ORDER BY id")], snap)
         return str(cm.exception)
 
 
-class Marks(Svc):
-    def test_senior_review(self):
-        vid = self.reg(1, at=0)
+class Scores(Svc):
+    def test_bands(self):
+        h = 170
+        for w, b, s in (("58", "20.1", 0), ("57.9", "20.0", 1), ("53.4", "18.5", 1), ("53.3", "18.4", 2)):
+            value = NU.bmi(Decimal(w), h)
+            self.assertEqual((str(value), NU.bmi_score(value)), (b, s), w)
+        for now_, p, s in (("76.1", "4.9", 0), ("76", "5.0", 1), ("72", "10.0", 1), ("71.9", "10.1", 2), ("81", "-1.3", 0)):
+            pct = NU.loss_percent(Decimal(now_), Decimal("80"))
+            self.assertEqual((str(pct), NU.loss_score(pct)), (p, s), now_)
+        self.assertEqual([NU.risk_of(t) for t in (0, 1, 2, 4, 6)], ["low", "medium", "high", "high", "high"])
+
+    def test_screen(self):
+        vid = self.stay()
+        a = self.user("asst")
+        self.assertIn("clinical staff", self.nrefused(NU.screen, self.user("desk"), vid, "70", 170))
+        out = self.reg(pid=2, at=0)
         self.conn.commit()
-        d = self.user("dent")
-        self.assertIn("dentist or a manager", self.frefused(EF.senior_review, self.user("asst"), vid))
-        self.assertIn("seen the person first", self.frefused(EF.senior_review, d, vid))
-        self.see(vid, at=10)
-        self.conn.commit()
-        for v, words in ((9999, "not found"), (True, "not found"), (str(vid), "not found")):
-            self.assertIn(words, self.frefused(EF.senior_review, d, v))
-        stay = V.arrive(self.conn, self.clinic, 1, 2, "inpatient", now=mins(0))
-        self.conn.commit()
-        self.assertIn("emergency visit that is going on", self.frefused(EF.senior_review, d, stay))
-        for at, words in (("soon", "2026-12-31 14:30"), (stamp(mins(9)), "before the person was first seen"), (stamp(mins(3001)), "future")):
-            self.assertIn(words, self.frefused(EF.senior_review, d, vid, at=at))
-        EF.senior_review(self.conn, self.clinic, d, vid, at=stamp(mins(25)), now=mins(40))
-        self.conn.commit()
-        r = self.conn.execute("SELECT kind, at, recorded_by, patient_id FROM ed_milestones").fetchone()
-        self.assertEqual(tuple(r), ("senior_review", stamp(mins(25)), d["id"], 1))
-        self.assertIn("already recorded", self.frefused(EF.senior_review, d, vid))
-        self.assertEqual(EF.for_visit(self.conn, 1, vid), {"senior_review": stamp(mins(25))})
-        self.assertEqual(self.conn.execute("SELECT action, detail FROM audit_log WHERE action LIKE 'ed.senior%'").fetchone()[:], ("ed.senior_review", ""))
-        with self.assertRaises(EF.FlowError):
-            EF.senior_review(self.conn, self.other, self.user("mgr2"), vid, now=mins(50))
+        for v in (9999, True, str(vid), out):
+            self.assertIn("going on", self.nrefused(NU.screen, a, v, "70", 170))
+        for args, words in ((("1.5", 170), "weight in kg"), (("401", 170), "weight in kg"), (("70.25", 170), "weight in kg"), (("x", 170), "weight in kg"),
+                            ((70.5, 170), "weight in kg"), ((True, 170), "weight in kg"), (("NaN", 170), "weight in kg"), (("70", 49), "whole centimetres"),
+                            (("70", 251), "whole centimetres"), (("70", "170"), "whole centimetres"), (("70", True), "whole centimetres"),
+                            (("70", 170, "1"), "usual weight"), ((None, None, "80"), "today's weight"), (("70", 170, None, "yes"), "acutely ill"),
+                            ((None, None), "pick the risk judged"), ((None, None, None, False, "severe"), "pick the risk judged"),
+                            (("70", 170, None, False, "low"), "leave the judged risk empty"), (("70", None), "pick the risk judged")):
+            self.assertIn(words, self.nrefused(NU.screen, a, vid, *args))
+        for at, words in (("soon", "2026-12-31 14:30"), (stamp(mins(-5)), "before the stay"), (stamp(mins(3001)), "future")):
+            self.assertIn(words, self.nrefused(NU.screen, a, vid, "70", 170, at=at))
+        r = self.scr(vid, "53.3", 170, "60", at=30)
+        self.assertEqual((r["kind"], r["weight_kg"], r["bmi"], r["usual_weight_kg"], r["loss_percent"], r["total"], r["risk"], r["method"], r["acute"],
+                          r["screened_at"], r["patient_id"]), ("admission", "53.3", "18.4", "60.0", "11.2", 4, "high", "measured", 0, stamp(mins(30)), 1))
+        self.assertIn("before the stay began or the last", self.nrefused(NU.screen, a, vid, "70", 170, at=stamp(mins(20))))
+        r = self.scr(vid, "70", None, "71", at=40)
+        self.assertEqual((r["kind"], r["bmi"], r["loss_percent"], r["total"], r["risk"]), ("review", None, "1.4", 0, "low"))
+        r = self.scr(vid, "70", 170, None, True, at=50)
+        self.assertEqual((r["total"], r["risk"]), (2, "high"))
+        r = self.scr(vid, None, None, None, True, "medium", at=60)
+        self.assertEqual((r["method"], r["total"], r["risk"], r["weight_kg"]), ("judged", None, "medium", None))
+        self.assertEqual([x[0] for x in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'nutrition.screen'")], ["high", "low", "high", "medium"])
+
+    def test_age(self):
+        child = self.stay(self.person("2010-01-01"))
+        self.assertIn("18 or over", self.nrefused(NU.screen, self.user("asst"), child, "50", 160))
+        self.assertIn("date of birth", self.nrefused(NU.screen, self.user("asst"), self.stay(self.person(None)), "50", 160))
+        eighteen = self.stay(self.person("2008-12-08"))
+        self.assertEqual(self.scr(eighteen)["risk"], "low")
+        self.assertIn("18 or over", self.nrefused(NU.screen, self.user("asst"), self.stay(self.person("2008-12-11")), "50", 160))
+
+
+class Refer(Svc):
+    def test_refer(self):
+        vid = self.stay()
+        low = self.scr(vid, at=30)
+        high = self.scr(vid, "50", 170, at=40)
+        a = self.user("asst")
+        self.assertIn("clinical staff", self.nrefused(NU.refer, self.user("desk"), high["id"]))
+        for s in (9999, True, str(high["id"])):
+            self.assertIn("not found", self.nrefused(NU.refer, a, s))
+        with self.assertRaises(NU.NutritionError):
+            NU.refer(self.conn, self.other, self.user("mgr2"), high["id"], now=mins(50))
         self.conn.rollback()
-
-    def test_bed_request(self):
-        vid = self.reg(1, at=0)
-        self.see(vid, at=10)
+        self.assertIn("high risk", self.nrefused(NU.refer, a, low["id"]))
+        self.assertIn("before the screen", self.nrefused(NU.refer, a, high["id"], at=stamp(mins(39))))
+        NU.refer(self.conn, self.clinic, a, high["id"], at=stamp(mins(45)), now=mins(60))
         self.conn.commit()
-        a = self.user("asst")
-        self.assertIn("clinical staff", self.frefused(EF.bed_request, self.user("desk"), vid))
-        self.assertIn("after a decision to admit", self.frefused(EF.bed_request, a, vid))
-        self.decide(vid, "home", at=20)
-        self.conn.commit()
-        self.assertIn("after a decision to admit", self.frefused(EF.bed_request, a, vid))
-        self.decide(vid, "admit", at=30)
-        self.conn.commit()
-        self.assertIn("before the decision to admit", self.frefused(EF.bed_request, a, vid, at=stamp(mins(29))))
-        EF.bed_request(self.conn, self.clinic, a, vid, at=stamp(mins(45)), now=mins(60))
-        self.conn.commit()
-        self.assertEqual(EF.for_visit(self.conn, 1, vid), {"bed_request": stamp(mins(45))})
-        self.assertIn("already recorded", self.frefused(EF.bed_request, a, vid))
-        self.leave(vid, at=70)
-        self.conn.commit()
-        self.assertIn("going on", self.frefused(EF.senior_review, self.user("dent"), vid))
+        r = self.conn.execute("SELECT referred_at, referred_by FROM nutrition_screens WHERE id = ?", (high["id"],)).fetchone()
+        self.assertEqual(tuple(r), (stamp(mins(45)), a["id"]))
+        self.assertIn("already recorded", self.nrefused(NU.refer, a, high["id"]))
 
 
-class Waiting(Svc):
-    def test_waiting_and_report(self):
-        a = self.user("asst")
-        v1 = self.reg(1, at=0)
-        v2 = self.reg(2, at=0)
-        v3 = self.reg(self.person(), at=0)
-        for v in (v1, v2, v3):
-            self.see(v, at=10)
-        self.decide(v1, "admit", at=20)
-        self.decide(v2, "admit", at=30)
-        self.decide(v3, "home", at=30)
+class Board(Svc):
+    def test_board_and_page(self):
+        new = self.stay(1)
+        high = self.stay(2)
+        self.stay(self.person("2010-01-01"))
+        s = self.scr(high, "50", 170, at=30)
+        b = NU.board(self.conn, self.clinic, now=mins(60))
+        self.assertEqual(([v["id"] for v in b["unscreened"]], b["due"], [(v["id"], v["screen_id"]) for v in b["not_referred"]]), ([new], [], [(high, s["id"])]))
+        later = self.scr(high, "70", 170, at=40)
+        b = NU.board(self.conn, self.clinic, now=mins(60))
+        self.assertEqual(b["not_referred"], [])
+        week = mins(40 + 7 * 24 * 60)
+        self.assertEqual(NU.board(self.conn, self.clinic, now=week)["due"], [])
+        due = NU.board(self.conn, self.clinic, now=week + (mins(1) - mins(0)))["due"]
+        self.assertEqual([(v["id"], v["last"]) for v in due], [(high, later["screened_at"])])
+        V.finish(self.conn, self.clinic, 1, new, "home", now=mins(70))
         self.conn.commit()
-        EF.bed_request(self.conn, self.clinic, a, v2, now=mins(40))
+        self.assertEqual(NU.board(self.conn, self.clinic, now=mins(80))["unscreened"], [])
+        self.assertEqual(NU.board(self.conn, self.other, now=mins(80)), {"unscreened": [], "due": [], "not_referred": []})
+        self.assertEqual([x["id"] for x in NU.for_visit(self.conn, 1, high)], [s["id"], later["id"]])
+
+
+class Report(Svc):
+    def test_report(self):
+        empty = NU.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual(empty, {"stays": 0, "screened": None, "risks": {"low": 0, "medium": 0, "high": 0}, "referred": None})
+        s1, s2, s3 = self.stay(1), self.stay(2), self.stay(self.person())
+        self.stay(self.person("2010-01-01"))
+        a = self.scr(s1, "50", 170, at=30)
+        self.scr(s2, "50", 170, at=30)
+        self.scr(s2, "70", 170, at=31)
+        b = self.scr(s3, "50", 170, at=30)
+        NU.refer(self.conn, self.clinic, self.user("asst"), a["id"], now=mins(40))
         self.conn.commit()
-        w = EF.waiting(self.conn, self.clinic, now=mins(20 + 12 * 60))
-        self.assertEqual([(r["id"], r["minutes"], r["over_12"], r["bed_request"]) for r in w], [(v1, 720, False, None), (v2, 710, False, stamp(mins(40)))])
-        w = EF.waiting(self.conn, self.clinic, now=mins(21 + 12 * 60))
-        self.assertEqual([r["over_12"] for r in w], [True, False])
-        self.assertEqual(EF.waiting(self.conn, self.other, now=mins(100)), [])
-        V.admit_from_emergency(self.conn, self.clinic, 1, v1, now=mins(20 + 13 * 60))
-        V.admit_from_emergency(self.conn, self.clinic, 1, v2, now=mins(30 + 60))
-        EF.senior_review(self.conn, self.clinic, self.user("dent"), v3, now=mins(15))
-        self.conn.commit()
-        self.assertEqual(EF.waiting(self.conn, self.clinic, now=mins(2000)), [])
-        r = EF.report(self.conn, self.clinic, TODAY, TODAY)
-        self.assertEqual(r, {"admits": 2, "bed_requested": 1, "median_to_bed": 10, "admitted": 2, "median_to_admission": (780 + 60) / 2, "over_12": 1,
-                             "arrivals": 3, "senior_reviewed": 33, "median_to_review": 15})
-        self.assertEqual(EF.report(self.conn, self.clinic, "2026-12-09", "2026-12-09")["admits"], 0)
-        self.assertEqual(EF.report(self.conn, self.other, TODAY, TODAY)["arrivals"], 0)
-        empty = EF.report(self.conn, self.clinic, "2026-11-01", "2026-11-01")
-        self.assertEqual((empty["median_to_bed"], empty["median_to_admission"], empty["senior_reviewed"], empty["median_to_review"]), (None, None, None, None))
+        self.assertTrue(b)
+        r = NU.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual(r, {"stays": 3, "screened": 100, "risks": {"low": 1, "medium": 0, "high": 2}, "referred": 50})
+        self.stay(self.person(), at=24 * 60)
+        self.assertEqual(NU.report(self.conn, self.clinic, TODAY, TODAY)["stays"], 3)
+        self.assertEqual(NU.report(self.conn, self.clinic, "2026-12-09", "2026-12-09"), {"stays": 1, "screened": 0, "risks": {"low": 0, "medium": 0, "high": 0}, "referred": None})
+        self.stay(self.person(), at=1)
+        self.stay(self.person(), at=2)
+        self.assertEqual(NU.report(self.conn, self.clinic, TODAY, TODAY)["screened"], 60)
+        self.assertEqual(NU.report(self.conn, self.other, TODAY, TODAY)["stays"], 0)
         for s_, e_, words in (("x", TODAY, "2026-12-31"), (TODAY, "2026-12-07", "before the start"), ("2025-12-06", TODAY, "one year")):
-            with self.assertRaises(EF.FlowError) as cm:
-                EF.report(self.conn, self.clinic, s_, e_)
+            with self.assertRaises(NU.NutritionError) as cm:
+                NU.report(self.conn, self.clinic, s_, e_)
             self.assertIn(words, str(cm.exception))
-        self.assertEqual(EF.report(self.conn, self.clinic, "2025-12-07", TODAY)["admits"], 2)
+        self.assertEqual(NU.report(self.conn, self.clinic, "2025-12-07", TODAY)["stays"], 5)
 
-    def test_database_and_merge(self):
-        vid = self.reg(2, at=0)
-        self.see(vid, at=10)
-        self.conn.commit()
-        EF.senior_review(self.conn, self.clinic, self.user("dent"), vid, now=mins(20))
-        self.conn.commit()
-        for sql in ("UPDATE ed_milestones SET kind = 'other'",
-                    "INSERT INTO ed_milestones(clinic_id, patient_id, visit_id, kind, at, recorded_by) SELECT clinic_id, patient_id, visit_id, kind, at, recorded_by FROM ed_milestones"):
+
+class Database(Svc):
+    def test_checks_privacy_merge(self):
+        vid = self.stay(2)
+        self.scr(vid, "50", 170, at=10)
+        for sql in ("UPDATE nutrition_screens SET risk = 'low'", "UPDATE nutrition_screens SET total = NULL", "UPDATE nutrition_screens SET method = 'judged'",
+                    "UPDATE nutrition_screens SET bmi = NULL, loss_percent = NULL", "UPDATE nutrition_screens SET height_cm = NULL",
+                    "UPDATE nutrition_screens SET loss_percent = '5.0'", "UPDATE nutrition_screens SET acute = 2", "UPDATE nutrition_screens SET kind = 'other'",
+                    "UPDATE nutrition_screens SET referred_at = '2026-12-08 10:30'", "UPDATE nutrition_screens SET referred_at = '2026-12-08 10:05', referred_by = 1",
+                    "UPDATE nutrition_screens SET total = 7, risk = 'high'", "UPDATE nutrition_screens SET height_cm = 300",
+                    "UPDATE nutrition_screens SET method = 'judged', total = NULL", "UPDATE nutrition_screens SET risk = 'none'"):
             with self.assertRaises(Exception, msg=sql):
                 self.conn.execute(sql)
             self.conn.rollback()
-        self.assertIn("ed_milestones", privacy.DIRECT)
-        self.leave(vid, at=30)
+        self.conn.execute("UPDATE nutrition_screens SET total = 1, risk = 'medium'")
+        self.conn.rollback()
+        with self.assertRaises(Exception):
+            self.conn.execute("INSERT INTO nutrition_screens(clinic_id, patient_id, visit_id, kind, acute, method, risk, screened_at, screened_by) "
+                              "SELECT clinic_id, patient_id, visit_id, 'admission', 0, 'judged', 'low', screened_at, screened_by FROM nutrition_screens")
+        self.conn.rollback()
+        self.assertIn("nutrition_screens", privacy.DIRECT)
+        V.finish(self.conn, self.clinic, 1, vid, "home", now=mins(80))
         self.conn.commit()
         merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
         self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT patient_id FROM ed_milestones").fetchone()[0], 1)
+        self.assertEqual(self.conn.execute("SELECT patient_id FROM nutrition_screens").fetchone()[0], 1)
 
 
 class Pages(Svc):
     def test_pages(self):
         from dental_os.services.timeutil import now_local
-        from dental_os.services import emergency as E
-        now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
-        vid = E.register(self.conn, self.clinic, self.user("dent"), 1, 3, "walk_in", "Fall", now=now)
+        now = now_local(self.clinic["timezone"])
+        vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
         self.conn.commit()
-        dent, asst = self.login("dent"), self.login("asst")
-        self.assertIn("/ed/admissions", self.page(dent, "/ed"))
-        self.assertIn(f"/ed/{vid}/flow", self.page(dent, "/ed/patient/1"))
-        page = self.page(dent, f"/ed/{vid}/flow")
-        self.assertNotIn("Record the senior review", page)
-        E.see(self.conn, self.clinic, self.user("dent"), vid, 1, now=now)
-        E.decide(self.conn, self.clinic, self.user("dent"), vid, "admit", now=now)
-        self.conn.commit()
-        self.assertIn("Record the senior review", self.page(dent, f"/ed/{vid}/flow"))
-        page = self.page(asst, f"/ed/{vid}/flow")
-        self.assertNotIn("Record the senior review", page)
-        self.assertIn("Record the bed request", page)
-        self.assertIn("(Admit)", page)
-        self.post(asst, f"/ed/{vid}/bed-request", {})
-        self.post(dent, f"/ed/{vid}/senior-review", {})
-        page = self.page(dent, f"/ed/{vid}/flow")
-        self.assertNotIn("Record the bed request", page)
-        self.assertNotIn("Record the senior review", page)
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM ed_milestones").fetchone()[0], 2)
-        adm = self.page(asst, "/ed/admissions")
-        self.assertIn(f"/ed/{vid}/flow", adm)
-        self.assertIn("Decisions to admit", adm)
-        self.assertIn("dentist or a manager", self.post(asst, f"/ed/{vid}/senior-review", {}, follow_redirects=True).get_data(as_text=True))
-        for url in ("/ed/9999/senior-review", "/ed/9999/bed-request"):
-            self.assertEqual(self.post(dent, url, {}).status_code, 404, url)
-        self.assertEqual(dent.get("/ed/9999/flow").status_code, 404)
-        self.assertIn("one year or less", self.page(dent, "/ed/admissions?start=2020-01-01&end=2026-12-31"))
-        self.assertNotEqual(self.login("desk").get("/ed/admissions").status_code, 200)
+        asst = self.login("asst")
+        self.assertIn("/nutrition", self.page(asst, "/wards"))
+        self.assertIn(f"/nutrition/visit/{vid}", self.page(asst, "/nutrition"))
+        self.assertIn("Record the screen", self.page(asst, f"/nutrition/visit/{vid}"))
+        for form, words in (({"weight": "70", "height": "1.7"}, "whole centimetres"), ({}, "pick the risk judged")):
+            self.assertIn(words, self.post(asst, f"/nutrition/visit/{vid}/screen", form, follow_redirects=True).get_data(as_text=True))
+        self.post(asst, f"/nutrition/visit/{vid}/screen", {"weight": " 50.0 ", "height": "170", "usual_weight": "", "acute": "1"})
+        r = self.conn.execute("SELECT id, weight_kg, bmi, total, risk, acute FROM nutrition_screens").fetchone()
+        self.assertEqual(tuple(r)[1:], ("50.0", "17.3", 4, "high", 1))
+        page = self.page(asst, f"/nutrition/visit/{vid}")
+        for word in ("17.3", "High risk", "Refer to a dietitian or the nutrition support team", f"/nutrition/screen/{r[0]}/refer"):
+            self.assertIn(word, page)
+        self.post(asst, f"/nutrition/screen/{r[0]}/refer", {})
+        self.assertIsNotNone(self.conn.execute("SELECT referred_at FROM nutrition_screens").fetchone()[0])
+        self.assertNotIn(f"/nutrition/screen/{r[0]}/refer", self.page(asst, f"/nutrition/visit/{vid}"))
+        self.post(asst, f"/nutrition/visit/{vid}/screen", {"judged": "medium"})
+        self.assertEqual(self.conn.execute("SELECT method FROM nutrition_screens ORDER BY id DESC").fetchone()[0], "judged")
+        for url in ("/nutrition/visit/9999/screen", "/nutrition/screen/9999/refer"):
+            self.assertEqual(self.post(asst, url, {}).status_code, 404, url)
+        self.assertEqual(asst.get("/nutrition/visit/9999").status_code, 404)
+        self.assertIn("one year or less", self.page(asst, "/nutrition?start=2020-01-01&end=2026-12-31"))
+        self.assertNotEqual(self.login("desk").get("/nutrition").status_code, 200)
 
 
 class Gaps(Svc):
-    def test_report_edges(self):
+    def test_edges(self):
         a = self.user("asst")
-        v1, v2, v3 = self.reg(1, at=0), self.reg(2, at=0), self.reg(self.person(), at=0)
-        for v in (v1, v2, v3):
-            self.see(v, at=10)
-            self.decide(v, "admit", at=20)
+        done = self.stay(2)
+        V.finish(self.conn, self.clinic, 1, done, "home", now=mins(5))
         self.conn.commit()
-        EF.bed_request(self.conn, self.clinic, a, v1, now=mins(30))
-        EF.bed_request(self.conn, self.clinic, a, v2, now=mins(50))
-        EF.senior_review(self.conn, self.clinic, self.user("dent"), v1, now=mins(15))
-        EF.senior_review(self.conn, self.clinic, self.user("dent"), v2, now=mins(15))
-        V.admit_from_emergency(self.conn, self.clinic, 1, v1, now=mins(20 + 720))
-        self.leave(v2, "home", at=30 + 900)
+        self.assertIn("going on", self.nrefused(NU.screen, a, done, "70", 170))
+        vid = self.stay(1)
+        for w in ("Infinity", "-Infinity", "sNaN"):
+            self.assertIn("weight in kg", self.nrefused(NU.screen, a, vid, w, 170))
+        high = self.scr(vid, "50", 170, at=30)
+        NU.refer(self.conn, self.clinic, a, high["id"], now=mins(40))
         self.conn.commit()
-        r = EF.report(self.conn, self.clinic, TODAY, TODAY)
-        self.assertEqual((r["median_to_bed"], r["admitted"], r["median_to_admission"], r["over_12"], r["senior_reviewed"]), (20, 1, 720, 0, 67))
+        self.assertEqual(NU.board(self.conn, self.clinic, now=mins(50))["not_referred"], [])
 
-    def test_pages_edges(self):
-        from dental_os.services.timeutil import now_local
-        from dental_os.services import emergency as E
-        now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
-        stay = V.arrive(self.conn, self.clinic, 1, 2, "inpatient", now=now)
-        vid = E.register(self.conn, self.clinic, self.user("dent"), 1, 3, "walk_in", "Fall", now=now)
-        E.see(self.conn, self.clinic, self.user("dent"), vid, 1, now=now)
-        E.decide(self.conn, self.clinic, self.user("dent"), vid, "home", now=now)
+    def test_shares_pages_and_database(self):
+        s = [self.stay(1), self.stay(2), self.stay(self.person())]
+        for vid in s[:2]:
+            self.scr(vid, "50", 170, at=30)
+        self.assertEqual(NU.report(self.conn, self.clinic, TODAY, TODAY)["screened"], 67)
+        self.scr(s[2], "50", 170, at=30)
+        for row in self.conn.execute("SELECT id FROM nutrition_screens ORDER BY id LIMIT 2").fetchall():
+            NU.refer(self.conn, self.clinic, self.user("asst"), row[0], now=mins(40))
         self.conn.commit()
-        dent = self.login("dent")
-        self.assertEqual(dent.get(f"/ed/{stay}/flow").status_code, 404)
-        self.assertNotIn("Record the bed request", self.page(dent, f"/ed/{vid}/flow"))
+        self.assertEqual(NU.report(self.conn, self.clinic, TODAY, TODAY)["referred"], 67)
+        low = self.scr(s[0], "70", 170, at=50)
+        with self.assertRaises(Exception):
+            self.conn.execute("UPDATE nutrition_screens SET referred_at = '2026-12-08 11:00', referred_by = 1 WHERE id = ?", (low["id"],))
+        self.conn.rollback()
+        judged = self.scr(s[1], None, None, None, False, "low", at=50)
+        with self.assertRaises(Exception):
+            self.conn.execute("UPDATE nutrition_screens SET risk = 'none' WHERE id = ?", (judged["id"],))
+        self.conn.rollback()
+
+    def test_page_inputs(self):
+        from dental_os.services.timeutil import now_local
+        now = now_local(self.clinic["timezone"])
+        vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
+        self.conn.commit()
+        asst = self.login("asst")
+        self.assertIn("whole centimetres", self.post(asst, f"/nutrition/visit/{vid}/screen", {"weight": "70", "height": "170.5"},
+                                                     follow_redirects=True).get_data(as_text=True))
+        self.post(asst, f"/nutrition/visit/{vid}/screen", {"weight": "70", "height": "170", "judged": " "})
+        r = self.conn.execute("SELECT id, risk FROM nutrition_screens").fetchone()
+        self.assertEqual(r[1], "low")
+        self.assertNotIn(f"/nutrition/screen/{r[0]}/refer", self.page(asst, f"/nutrition/visit/{vid}"))

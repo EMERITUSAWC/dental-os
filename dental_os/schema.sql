@@ -1070,7 +1070,7 @@ CREATE TABLE IF NOT EXISTS drugs (                       -- the clinic's own lis
   warnings TEXT NOT NULL DEFAULT '',
   source TEXT,                                           -- where a starter regimen came from
   active INTEGER NOT NULL DEFAULT 1,
-  aware TEXT NOT NULL DEFAULT '' CHECK (aware IN ('','none','access','watch','reserve'))   -- 0.151: WHO AWaRe group, 'none' if not an antibiotic
+  aware TEXT NOT NULL DEFAULT '' CHECK (aware IN ('','none','access','watch','reserve'))   -- 0.157: WHO AWaRe group, 'none' if not an antibiotic
 );
 
 CREATE TABLE IF NOT EXISTS prescriptions (
@@ -3978,7 +3978,7 @@ CREATE INDEX IF NOT EXISTS idx_malaria_cases_seen ON malaria_cases(clinic_id, se
 CREATE INDEX IF NOT EXISTS idx_malaria_cases_patient ON malaria_cases(clinic_id, patient_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_malaria_cases_day ON malaria_cases(clinic_id, patient_id, seen_on) WHERE void_reason = '';
 
--- 0.132: intermittent preventive treatment of malaria in pregnancy with sulfadoxine-pyrimethamine (IPTp-SP). One row per dose given in a pregnancy.
+-- 0.138: intermittent preventive treatment of malaria in pregnancy with sulfadoxine-pyrimethamine (IPTp-SP). One row per dose given in a pregnancy.
 CREATE TABLE IF NOT EXISTS iptp_doses (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),
@@ -3996,7 +3996,7 @@ CREATE TABLE IF NOT EXISTS iptp_doses (
 CREATE INDEX IF NOT EXISTS idx_iptp_doses_pregnancy ON iptp_doses(clinic_id, pregnancy_id, given_on);
 CREATE INDEX IF NOT EXISTS idx_iptp_doses_patient ON iptp_doses(clinic_id, patient_id);
 
--- 0.133: malaria supplies from stock. A manager links each kind of malaria supply (the RDT kit, each antimalarial, SP for IPTp) to a stock item
+-- 0.139: malaria supplies from stock. A manager links each kind of malaria supply (the RDT kit, each antimalarial, SP for IPTp) to a stock item
 -- and how many units one use takes. Recording a case or an SP dose then takes them from stock, soonest expiry first, and the moves are kept.
 CREATE TABLE IF NOT EXISTS malaria_stock_links (
   id INTEGER PRIMARY KEY,
@@ -4022,7 +4022,7 @@ CREATE TABLE IF NOT EXISTS iptp_dose_moves (
 );
 CREATE INDEX IF NOT EXISTS idx_iptp_dose_moves_dose ON iptp_dose_moves(clinic_id, dose_id);
 
--- 0.134: the maternity early warning score (MEWS). One set of six readings for a woman who is pregnant or within 42 days of a birth here, with the
+-- 0.140: the maternity early warning score (MEWS). One set of six readings for a woman who is pregnant or within 42 days of a birth here, with the
 -- score worked out from the national MEWS bands (antenatal, or postnatal with its own pulse bands) and whether a midwife or clinician was concerned.
 CREATE TABLE IF NOT EXISTS mews_readings (
   id INTEGER PRIMARY KEY,
@@ -4048,7 +4048,7 @@ CREATE TABLE IF NOT EXISTS mews_readings (
 );
 CREATE INDEX IF NOT EXISTS idx_mews_readings_patient ON mews_readings(clinic_id, patient_id, taken_at);
 
--- 0.135: the death register. One standing record of a death per person, laid out as the WHO international form of medical certificate of cause of
+-- 0.141: the death register. One standing record of a death per person, laid out as the WHO international form of medical certificate of cause of
 -- death (the fields of WHO's DORIS exchange format): Part 1, the chain of conditions from the immediate cause (line a) down to the underlying cause,
 -- each with the time from onset to death; Part 2, other conditions that contributed; the manner of death; external causes; surgery; autopsy;
 -- pregnancy for women of reproductive age; and details for a baby who died before age one.
@@ -4099,7 +4099,7 @@ CREATE TABLE IF NOT EXISTS deaths (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_deaths_standing ON deaths(clinic_id, patient_id) WHERE void_reason = '';
 CREATE INDEX IF NOT EXISTS idx_deaths_died ON deaths(clinic_id, died_at);
 
--- 0.136: the WHO Labour Care Guide. A labour record starts in the active first stage (from 5 cm) of a pregnancy going on here; observations are
+-- 0.142: the WHO Labour Care Guide. A labour record starts in the active first stage (from 5 cm) of a pregnancy going on here; observations are
 -- recorded against it, each row holding whichever readings were taken at that time. The birth itself is still recorded as a delivery (0.116).
 CREATE TABLE IF NOT EXISTS labour_records (
   id INTEGER PRIMARY KEY,
@@ -4158,7 +4158,7 @@ CREATE TABLE IF NOT EXISTS labour_observations (
 );
 CREATE INDEX IF NOT EXISTS idx_labour_observations_labour ON labour_observations(clinic_id, labour_id, taken_at);
 
--- 0.137: maternal and perinatal death review. A review of a death in the register (0.135): when the review meeting sat, a short summary, the cause
+-- 0.143: maternal and perinatal death review. A review of a death in the register (0.141): when the review meeting sat, a short summary, the cause
 -- group of a death in pregnancy (WHO ICD-MM groups 1 to 9), the three delays (seeking care, reaching care, receiving care), whether the death was
 -- avoidable and the factors that contributed; and the actions agreed, each with who owns it, when it is due and whether it is done.
 CREATE TABLE IF NOT EXISTS death_reviews (
@@ -4198,7 +4198,7 @@ CREATE TABLE IF NOT EXISTS death_review_actions (
 );
 CREATE INDEX IF NOT EXISTS idx_death_review_actions_review ON death_review_actions(clinic_id, review_id);
 
--- 0.139: perinatal death review. A review of a stillbirth recorded with a delivery (0.116) or of a baby's death in the first 28 days (0.135): the
+-- 0.145: perinatal death review. A review of a stillbirth recorded with a delivery (0.116) or of a baby's death in the first 28 days (0.141): the
 -- timing (antepartum, intrapartum, neonatal), the cause group and the mother's condition from WHO's ICD-PM, the three delays, whether the death was
 -- avoidable, and the actions agreed.
 CREATE TABLE IF NOT EXISTS perinatal_reviews (
@@ -4246,7 +4246,7 @@ CREATE TABLE IF NOT EXISTS perinatal_review_actions (
 );
 CREATE INDEX IF NOT EXISTS idx_perinatal_review_actions_review ON perinatal_review_actions(clinic_id, review_id);
 
--- 0.140: notices to the civil registry. Ghana's Registration of Births and Deaths Act, 2020 (Act 1027) asks the person in charge of a health facility
+-- 0.146: notices to the civil registry. Ghana's Registration of Births and Deaths Act, 2020 (Act 1027) asks the person in charge of a health facility
 -- to notify the District Registrar of each birth (s.16) and each death (s.23) in the facility within seven days, and a foetal death is registered
 -- on a certificate signed by a medical practitioner or midwife (s.24, s.25). One standing notice per birth or death; a wrong one is struck out and kept.
 CREATE TABLE IF NOT EXISTS civil_notices (
@@ -4270,9 +4270,9 @@ CREATE TABLE IF NOT EXISTS civil_notices (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_civil_notices_birth ON civil_notices(clinic_id, birth_id) WHERE void_reason = '' AND birth_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_civil_notices_death ON civil_notices(clinic_id, death_id) WHERE void_reason = '' AND death_id IS NOT NULL;
 
--- 0.141: blood groups and blood stock. A person's ABO and RhD group is recorded from each grouping sample; the group counts as confirmed only when two
+-- 0.147: blood groups and blood stock. A person's ABO and RhD group is recorded from each grouping sample; the group counts as confirmed only when two
 -- standing groupings from different samples agree. A unit of blood received into the fridge is kept with its unit number, product, group and expiry,
--- and leaves stock when it is issued (0.142) or discarded with a reason.
+-- and leaves stock when it is issued (0.148) or discarded with a reason.
 CREATE TABLE IF NOT EXISTS blood_groupings (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),
@@ -4312,7 +4312,7 @@ CREATE TABLE IF NOT EXISTS blood_units (
 );
 CREATE INDEX IF NOT EXISTS idx_blood_units_stock ON blood_units(clinic_id, status, expires_on);
 
--- 0.142: transfusions. A unit is issued from stock for one person, checked at the bedside by two staff (the unit number typed from the bag must match),
+-- 0.148: transfusions. A unit is issued from stock for one person, checked at the bedside by two staff (the unit number typed from the bag must match),
 -- started after a baseline set of observations, observed again at about fifteen minutes and after the end, and finished or stopped (with any signs
 -- of a reaction). A unit that is issued and not used is discarded, never put back into stock.
 CREATE TABLE IF NOT EXISTS transfusions (
@@ -4360,7 +4360,7 @@ CREATE TABLE IF NOT EXISTS transfusion_observations (
 );
 CREATE INDEX IF NOT EXISTS idx_transfusion_observations ON transfusion_observations(clinic_id, transfusion_id);
 
--- 0.143: postpartum haemorrhage, early detection and first response (WHO, FIGO and ICM, 2025; the E-MOTIVE trial, 2023). Blood loss after a birth
+-- 0.149: postpartum haemorrhage, early detection and first response (WHO, FIGO and ICM, 2025; the E-MOTIVE trial, 2023). Blood loss after a birth
 -- is measured, ideally with a calibrated drape; 500 mL, or 300 mL with an abnormal observation, or the clinician's judgement, starts an episode,
 -- and the time each part of the MOTIVE bundle is given is kept.
 CREATE TABLE IF NOT EXISTS pph_losses (
@@ -4406,7 +4406,7 @@ CREATE TABLE IF NOT EXISTS pph_episodes (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_pph_episodes_delivery ON pph_episodes(clinic_id, delivery_id) WHERE void_reason = '';
 CREATE INDEX IF NOT EXISTS idx_pph_episodes_patient ON pph_episodes(clinic_id, patient_id);
 
--- 0.144: blood charges. A manager keeps a price for each blood product; a unit given (in full or stopped after the start) puts its price on the
+-- 0.150: blood charges. A manager keeps a price for each blood product; a unit given (in full or stopped after the start) puts its price on the
 -- person's account as finished work, once.
 CREATE TABLE IF NOT EXISTS blood_prices (
   id INTEGER PRIMARY KEY,
@@ -4418,7 +4418,7 @@ CREATE TABLE IF NOT EXISTS blood_prices (
   UNIQUE (clinic_id, product)
 );
 
--- 0.145: kangaroo mother care. WHO (15 November 2022) advises skin-to-skin care straight after birth, with no first period in an incubator, for
+-- 0.151: kangaroo mother care. WHO (15 November 2022) advises skin-to-skin care straight after birth, with no first period in an incubator, for
 -- every baby born before 37 weeks or under 2.5 kg, for as many hours a day as possible. Each spell of skin-to-skin care is kept with who gave it.
 CREATE TABLE IF NOT EXISTS kmc_sessions (
   id INTEGER PRIMARY KEY,
@@ -4437,7 +4437,7 @@ CREATE TABLE IF NOT EXISTS kmc_sessions (
 CREATE INDEX IF NOT EXISTS idx_kmc_sessions_birth ON kmc_sessions(clinic_id, birth_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_kmc_sessions_open ON kmc_sessions(clinic_id, birth_id) WHERE ended_at IS NULL AND void_reason = '';
 
--- 0.146: children with wasting or nutritional oedema (6 to 59 months). A case is opened from a measurement that shows wasting, followed at visits,
+-- 0.152: children with wasting or nutritional oedema (6 to 59 months). A case is opened from a measurement that shows wasting, followed at visits,
 -- and closed with an outcome; recovery needs two visits in a row with the arm circumference at 125 mm or more, no oedema, and any weight-for-height
 -- z-score at -2 or more (WHO guideline on the prevention and management of wasting and nutritional oedema, 2023).
 CREATE TABLE IF NOT EXISTS wasting_cases (
@@ -4479,7 +4479,7 @@ CREATE TABLE IF NOT EXISTS wasting_visits (
 CREATE INDEX IF NOT EXISTS idx_wasting_visits_case ON wasting_visits(clinic_id, case_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_wasting_visits_day ON wasting_visits(clinic_id, case_id, seen_on) WHERE void_reason = '';
 
--- 0.147: sickle cell register. Haemoglobin test results (confirmed when two tests on different days agree) and follow-up reviews for sickle cell
+-- 0.153: sickle cell register. Haemoglobin test results (confirmed when two tests on different days agree) and follow-up reviews for sickle cell
 -- disease: penicillin, hydroxyurea and transcranial Doppler speed (NHLBI Expert Panel Report 2014).
 CREATE TABLE IF NOT EXISTS sickle_tests (
   id INTEGER PRIMARY KEY,
@@ -4516,7 +4516,7 @@ CREATE TABLE IF NOT EXISTS sickle_reviews (
 CREATE INDEX IF NOT EXISTS idx_sickle_reviews_patient ON sickle_reviews(clinic_id, patient_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_sickle_reviews_day ON sickle_reviews(clinic_id, patient_id, seen_on) WHERE void_reason = '';
 
--- 0.148: HIV care and treatment register. One case going on per person: diagnosis, start of ART, regimen, viral loads (copies a millilitre,
+-- 0.154: HIV care and treatment register. One case going on per person: diagnosis, start of ART, regimen, viral loads (copies a millilitre,
 -- 0 = not detected), adherence counselling and how care ended. Viral load schedule and the 1,000 copies line from WHO/HIV/2017.22.
 CREATE TABLE IF NOT EXISTS hiv_cases (
   id INTEGER PRIMARY KEY,
@@ -4569,7 +4569,7 @@ CREATE TABLE IF NOT EXISTS hiv_counselling (
 CREATE INDEX IF NOT EXISTS idx_hiv_counselling_case ON hiv_counselling(clinic_id, case_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_hiv_counselling_day ON hiv_counselling(clinic_id, case_id, held_on) WHERE void_reason = '';
 
--- 0.149: cervical cancer screening register. One row per screen: HPV DNA, VIA or cytology, the result, a triage result for a positive HPV
+-- 0.155: cervical cancer screening register. One row per screen: HPV DNA, VIA or cytology, the result, a triage result for a positive HPV
 -- DNA test, and the treatment of a positive screen (WHO guideline for screening and treatment of cervical pre-cancer lesions, 2021).
 CREATE TABLE IF NOT EXISTS cervical_screens (
   id INTEGER PRIMARY KEY,
@@ -4593,7 +4593,7 @@ CREATE TABLE IF NOT EXISTS cervical_screens (
 CREATE INDEX IF NOT EXISTS idx_cervical_screens_patient ON cervical_screens(clinic_id, patient_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_cervical_screens_day ON cervical_screens(clinic_id, patient_id, screened_on) WHERE void_reason = '';
 
--- 0.150: the anaesthetic record for a theatre case (WHO-WFSA International Standards for a Safe Practice of Anaesthesia, 2018): assessment
+-- 0.156: the anaesthetic record for a theatre case (WHO-WFSA International Standards for a Safe Practice of Anaesthesia, 2018): assessment
 -- with consent, equipment check, start, readings, drugs, end with complications, and handover to recovery with a pain score.
 CREATE TABLE IF NOT EXISTS anaesthetic_records (
   id INTEGER PRIMARY KEY,
@@ -4657,7 +4657,7 @@ CREATE TABLE IF NOT EXISTS anaesthetic_drugs (
 );
 CREATE INDEX IF NOT EXISTS idx_anaesthetic_drugs_record ON anaesthetic_drugs(clinic_id, record_id);
 
--- 0.152: alerts for critical, urgent and significant unexpected imaging findings (services/imagingalerts.py)
+-- 0.158: alerts for critical, urgent and significant unexpected imaging findings (services/imagingalerts.py)
 CREATE TABLE IF NOT EXISTS imaging_alerts (              -- open until a different clinician takes responsibility for acting on the report
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),
@@ -4678,7 +4678,7 @@ CREATE TABLE IF NOT EXISTS imaging_alerts (              -- open until a differe
 CREATE INDEX IF NOT EXISTS idx_imaging_alerts_open ON imaging_alerts(clinic_id, acknowledged_at);
 CREATE INDEX IF NOT EXISTS idx_imaging_alerts_patient ON imaging_alerts(clinic_id, patient_id);
 
--- 0.153: ambulance pre-alerts and handovers (services/ambulance.py)
+-- 0.159: ambulance pre-alerts and handovers (services/ambulance.py)
 CREATE TABLE IF NOT EXISTS ambulance_arrivals (          -- one ambulance, from the pre-alert (if any) to the handover of the person to a clinician
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),
@@ -4712,7 +4712,7 @@ CREATE TABLE IF NOT EXISTS ambulance_arrivals (          -- one ambulance, from 
 CREATE INDEX IF NOT EXISTS idx_ambulance_arrivals_open ON ambulance_arrivals(clinic_id, status);
 CREATE INDEX IF NOT EXISTS idx_ambulance_arrivals_patient ON ambulance_arrivals(clinic_id, patient_id);
 
--- 0.154: screens for suspected sepsis in people aged 16 or over (services/sepsis.py)
+-- 0.160: screens for suspected sepsis in people aged 16 or over (services/sepsis.py)
 CREATE TABLE IF NOT EXISTS sepsis_screens (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),
@@ -4746,7 +4746,7 @@ CREATE TABLE IF NOT EXISTS sepsis_screens (
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_sepsis_screen ON sepsis_screens(visit_id) WHERE closed_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_sepsis_screens_patient ON sepsis_screens(clinic_id, patient_id);
 
--- 0.155: venous thromboembolism risk assessment for people admitted aged 16 or over (services/vte.py)
+-- 0.161: venous thromboembolism risk assessment for people admitted aged 16 or over (services/vte.py)
 CREATE TABLE IF NOT EXISTS vte_assessments (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),
@@ -4775,7 +4775,7 @@ CREATE TABLE IF NOT EXISTS vte_doses (                    -- the first dose of d
 );
 CREATE INDEX IF NOT EXISTS idx_vte_doses_patient ON vte_doses(clinic_id, patient_id);
 
--- 0.156: pressure ulcer prevention and care for adults admitted (services/pressure.py)
+-- 0.162: pressure ulcer prevention and care for adults admitted (services/pressure.py)
 CREATE TABLE IF NOT EXISTS pressure_assessments (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),
@@ -4821,7 +4821,7 @@ CREATE TABLE IF NOT EXISTS pressure_ulcers (
 );
 CREATE INDEX IF NOT EXISTS idx_pressure_ulcers_patient ON pressure_ulcers(clinic_id, patient_id);
 
--- 0.157: nursing shift handover for a ward in ISBAR order, signed by the person taking over (services/handover.py)
+-- 0.163: nursing shift handover for a ward in ISBAR order, signed by the person taking over (services/handover.py)
 CREATE TABLE IF NOT EXISTS shift_handovers (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),
@@ -4999,7 +4999,7 @@ CREATE TABLE IF NOT EXISTS ed_milestones (
 );
 CREATE INDEX IF NOT EXISTS idx_ed_milestones_patient ON ed_milestones(clinic_id, patient_id);
 
--- 0.166: repeat prescriptions, laid out like NHS England's electronic repeat dispensing. A written prescription is authorised as issue 1 of a
+-- 0.172: repeat prescriptions, laid out like NHS England's electronic repeat dispensing. A written prescription is authorised as issue 1 of a
 -- repeat of 2 to 13 issues at a fixed interval, covering at most a year; each later issue is a new prescription made after the two questions
 -- are asked. One repeat per authorising prescription, one row per issue, and an issue's prescription belongs to one repeat only.
 CREATE TABLE IF NOT EXISTS repeat_series (
@@ -5041,7 +5041,7 @@ CREATE TABLE IF NOT EXISTS repeat_issues (
   UNIQUE (prescription_id)
 );
 
--- 0.167: part supply and owings. A dispense of part of an item can owe the rest: one owing per dispense, open until the rest is handed over
+-- 0.173: part supply and owings. A dispense of part of an item can owe the rest: one owing per dispense, open until the rest is handed over
 -- (as the same dispense, with its own charge at the first part's unit price), closed as not needed with a reason, or closed when the dispense
 -- is taken back.
 CREATE TABLE IF NOT EXISTS dispense_owings (
@@ -5066,7 +5066,7 @@ CREATE TABLE IF NOT EXISTS dispense_owings (
 );
 CREATE INDEX IF NOT EXISTS idx_owings_patient ON dispense_owings(clinic_id, patient_id);
 CREATE INDEX IF NOT EXISTS idx_owings_open ON dispense_owings(clinic_id, status);
-CREATE TABLE IF NOT EXISTS owing_batches (                -- 0.167: the batches the rest of an owing came from, so taking it back returns each part
+CREATE TABLE IF NOT EXISTS owing_batches (                -- 0.173: the batches the rest of an owing came from, so taking it back returns each part
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),
   owing_id INTEGER NOT NULL REFERENCES dispense_owings(id),
@@ -5079,7 +5079,7 @@ CREATE TABLE IF NOT EXISTS owing_batches (                -- 0.167: the batches 
 );
 CREATE INDEX IF NOT EXISTS idx_owing_batches_batch ON owing_batches(clinic_id, batch_move_id);
 
--- 0.168: surgical counts. Swabs, sharps and instruments for a theatre case: one baseline, items added, and closing counts at set points, each
+-- 0.174: surgical counts. Swabs, sharps and instruments for a theatre case: one baseline, items added, and closing counts at set points, each
 -- made by two people. A closing count keeps whether it matched the baseline plus what was added; a wrong one can be resolved once by a dentist
 -- or a manager, found or cleared by a radiograph, with a note.
 CREATE TABLE IF NOT EXISTS theatre_counts (
@@ -5117,7 +5117,7 @@ CREATE TABLE IF NOT EXISTS theatre_count_resolutions (
   resolved_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- 0.169: implants and consumables used in theatre. A price list of stock items for theatre (one row per item), and each use in a case: the
+-- 0.175: implants and consumables used in theatre. A price list of stock items for theatre (one row per item), and each use in a case: the
 -- quantity, the price copied, the charge, and for an implant one unit with its lot (and a serial, device identifier and site when given).
 CREATE TABLE IF NOT EXISTS theatre_item_prices (
   id INTEGER PRIMARY KEY,
@@ -5172,7 +5172,7 @@ CREATE TABLE IF NOT EXISTS theatre_use_batches (
   UNIQUE (use_id, batch_move_id)
 );
 
--- 0.170: the WHO Surgical Safety Checklist questions. One answered phase (sign in, time out, sign out) per case, with an answer per question,
+-- 0.176: the WHO Surgical Safety Checklist questions. One answered phase (sign in, time out, sign out) per case, with an answer per question,
 -- and for the time out the time an antibiotic was given.
 CREATE TABLE IF NOT EXISTS theatre_checklists (
   id INTEGER PRIMARY KEY,
@@ -5197,7 +5197,7 @@ CREATE TABLE IF NOT EXISTS theatre_checklist_answers (
   UNIQUE (checklist_id, question)
 );
 
--- 0.171: surgeon preference cards. The consumables usually opened for an operation, for one surgeon or (surgeon left empty) for any surgeon,
+-- 0.177: surgeon preference cards. The consumables usually opened for an operation, for one surgeon or (surgeon left empty) for any surgeon,
 -- each opened for every case or held. One card per operation and surgeon, and one for any surgeon. No patient data.
 CREATE TABLE IF NOT EXISTS theatre_pref_cards (
   id INTEGER PRIMARY KEY,
@@ -5223,7 +5223,7 @@ CREATE TABLE IF NOT EXISTS theatre_pref_items (
   UNIQUE (card_id, item_id)
 );
 
--- 0.172: theatre sessions. A theatre open and staffed on a day from a start to an end, with the surgeon whose list it is (empty for a shared
+-- 0.178: theatre sessions. A theatre open and staffed on a day from a start to an end, with the surgeon whose list it is (empty for a shared
 -- list). Planned or cancelled with a reason. No patient data.
 CREATE TABLE IF NOT EXISTS theatre_sessions (
   id INTEGER PRIMARY KEY,

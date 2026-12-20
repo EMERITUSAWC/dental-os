@@ -1,50 +1,39 @@
-# Changes in 0.158: falls in hospital
+# Changes in 0.158: alerts for critical, urgent and significant unexpected imaging findings
 
-Falls are among the most common incidents on hospital wards. Wards (0.81), nursing (0.90) and the safety steps since 0.154 had no falls
-assessment and no record of what happened after a fall. This version adds both.
+Imaging orders (0.85) keep the report, but a finding that needs someone to act could sit unread in the record. Lab results have had critical
+alerts since 0.95; imaging had none. This version adds fail-safe alerts on imaging reports, built on the Royal College of Radiologists (RCR)
+standards for communicating reports and alert notification (2016), as quoted by the Health Services Safety Investigations Body (HSSIB).
 
 ## What changes
 
-- **Falls in hospital** pages (`/falls`, linked from the wards page), for clinical staff:
-  - on an inpatient stay or day case, a clinician records each falls assessment: which of the six audited parts were done (vision, lying and
-    standing blood pressure, a delirium screen with the 4AT, a medicines review, walking and transfers, continence), and for a person aged 50 to
-    64 the condition that raises their risk;
-  - each fall during the stay: when, whether the person was checked for injury before being moved, any signs of a fracture or spinal injury
-    and then whether they were moved with safe manual handling, a head injury, and whether the fall is fast-tracked (signs of injury or a head
-    injury always are; a clinician can also fast-track a person highly vulnerable to injury or who could not be moved);
-  - a dentist or a manager records the medical examination and the harm the fall caused (none, low, moderate, severe, death).
-- **Board**: people 65 or over with no assessment yet, assessments due again (more than 7 days old, or older than a fall), and falls waiting for
-  the medical examination with the time it is due (12 hours, or 30 minutes when fast-tracked) and an overdue mark.
-- **Falls report** for up to a year: stays of people 65 or over, the share assessed and the share with a good assessment (5 or more of the 6
-  parts), the falls, with signs of injury, with a head injury, the share checked before moving, the share examined in time, the falls not yet
-  examined, and the falls by harm.
+- On a person's imaging page, a clinician can raise one alert on a written report (checked or not): **critical or urgent** (action needed at
+  once, or a medical review within 24 hours) or **significant unexpected finding** (the reporter judges it important; no set time).
+- **Imaging alerts** page (`/imagingorders/alerts`, linked from the imaging worklist with the number open): every open alert, critical first,
+  with how long it has been open; a critical or urgent alert open more than 24 hours is marked. A different clinician takes responsibility by
+  saying who told them and how, and what happens next. The last 20 acknowledged alerts are listed.
+- **Alerts report** for up to a year: alerts raised by kind, how many acknowledged, the median hours to acknowledgement, the share of critical or
+  urgent alerts acknowledged within 24 hours, and how many are still open past 24 hours.
 
 ## Rules the code keeps
 
-- The assessment is for people aged 50 or over; aged 50 to 64 it needs the condition; at least one part must be done; no assessment before the
-  stay began or the last one; the first on a stay is the admission one.
-- Safe handling is recorded only when there were signs of injury; one fall per stay per minute; the examination only once, not before the fall.
-- The database refuses an assessment with no part done, a second admission assessment on a stay, safe handling without signs of injury, a fall
-  with signs of injury or a head injury that is not fast-tracked, an examination without its time, examiner and harm, an examination before the
-  fall, and two falls at the same minute on one stay.
-- The activity log says what happened (the number of parts done, a fast-track, the harm), never the condition written. Anonymising a person
-  clears the condition.
+- Only clinical staff raise or acknowledge alerts; front desk cannot see the page.
+- One alert per exam, and only once a report is written.
+- The person who raised an alert cannot acknowledge it (the RCR asks for a record of who took responsibility for acting on the report).
+- The database refuses a second alert on an exam, another kind of alert, an acknowledgement by the person who raised it, an acknowledgement
+  without who told them or the next step, and an acknowledgement dated before the alert.
+- The activity log says an alert was raised (with its kind) or acknowledged, never the words typed. Anonymising a person clears them.
 
 ## Sources
 
-- NICE guideline NG249, Falls: assessment and prevention in older people and in people 50 and over at higher risk (2025): offer a
-  comprehensive falls assessment to people in hospital inpatient settings.
-- Royal College of Physicians, National Audit of Inpatient Falls, comprehensive falls assessment for inpatients: inpatients 65 or over, and 50 to
-  64 with a condition that raises the risk; the six audited parts; 5 or more of the 6 counts as a high-quality assessment; repeat weekly or
-  sooner after a fall or a change in condition.
-- NICE quality standard QS86, Falls in older people, statements 4 to 6 (2015): check for signs of fracture and potential for spinal injury
-  before moving, move with safe manual handling, and a medical examination; its post-fall protocol puts the examination within 12 hours, or 30
-  minutes if fast-tracked.
+- Health Services Safety Investigations Body, "Failures in communication or follow-up of unexpected significant radiological findings",
+  investigation report, quoting the RCR standards for the communication of radiological reports and fail-safe alert notification (2016):
+  critical and urgent findings need emergency action as soon as possible or medical evaluation within 24 hours; significant unexpected
+  findings have no set time frame; IT systems should keep a permanent audit trail of who has read the report and who has taken responsibility
+  for acting upon it.
 
 ## Not in this version
 
-- No falls per 1,000 bed days, no lying and standing blood pressure readings or 4AT score stored with the assessment, no care plan from the
-  assessment, no link to the incident log, and no head injury pathway (scan timing).
+- No text message, email or page to the referrer; no escalation to a second person when the 24 hours pass; no read receipts (the HSSIB found
+  opening a report is not a reliable acknowledgement); no alert raised by the reporting screen itself; no link to the lab alerts list.
 
-Tests: `tests/test_v158.py` (11). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. All 85 deliberate breaks of
-the new code are caught. Not yet run on PostgreSQL or in a browser.
+Tests: `tests/test_v158.py` (9). Tests near the change (1,490) passed on SQLite. 53 deliberate breaks of the new code: 52 caught after 2 tests were added for 6 that first got through. The one left (dropping the guard for an empty list of exams) changes nothing on SQLite, which accepts an empty `IN ()`; PostgreSQL refuses it, and the test of an empty list covers that there.

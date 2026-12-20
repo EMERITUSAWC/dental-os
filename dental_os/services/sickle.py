@@ -1,4 +1,4 @@
-"""Sickle cell register (version 0.147): haemoglobin test results, from a newborn screen or a later test, and follow-up reviews for people with
+"""Sickle cell register (version 0.153): haemoglobin test results, from a newborn screen or a later test, and follow-up reviews for people with
 sickle cell disease.
 
 A result is a haemoglobin type picked from a fixed list (HbAA, the two traits, HbSS, HbSC, HbS beta-zero and beta-plus thalassaemia, or another

@@ -1,283 +1,194 @@
-"""v0.171: surgeon preference cards. A dentist or manager keeps a card of the consumables usually opened for an operation, for one surgeon or
-for any surgeon, each marked "open for every case" or "hold, open if needed" (American College of Surgeons, "7 steps to optimize a
-preference card"). In theatre, the card fills the quantities and the items are recorded in one go, through the 0.169 item uses. The card page
-shows how often each item was used in the last cases of that operation, so a rarely used item can be moved to hold. All data here is made up."""
-import datetime
-
-from tests.test_v169 import Svc as Base, mins
-from dental_os.services import prefcards as PC, stock as ST, theatre as T, theatreitems as TI
+"""v0.171: emergency department flow: the senior review (a dentist or a manager, after the first clinician contact), the bed request after a
+decision to admit, people waiting for admission with a mark past 12 hours, and the report (NHS England A&E definitions). All data here is made up."""
+from tests.test_v86 import Svc as Base, mins, stamp, TODAY
+from dental_os.services import edflow as EF, merge, privacy, visits as V
 
 
 class Svc(Base):
-    def setUp(self):
-        super().setUp()
-        self.suture = ST.save_item(self.conn, self.clinic, 1, None, "Suture 2-0", unit="each")
-        self.drape = ST.save_item(self.conn, self.clinic, 1, None, "Drape pack", unit="pack")
-        ST.move(self.conn, self.clinic, 1, self.suture, "receive", 40, unit_cost_p=10, batch_no="S1")
-        ST.move(self.conn, self.clinic, 1, self.drape, "receive", 20, unit_cost_p=20, batch_no="D1")
-        TI.set_price(self.conn, self.clinic, self.user("mgr"), self.suture, "consumable", "3")
-        TI.set_price(self.conn, self.clinic, self.user("mgr"), self.drape, "consumable", "0")
+    def person(self):
+        pid = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, dob, phone) VALUES (1, 'Kofi', 'Test', '1970-01-01', '0200000000')").lastrowid
         self.conn.commit()
+        return pid
 
-    def prefused(self, fn, *a, **kw):
-        self.conn.commit()
-        tabs = ("theatre_pref_cards", "theatre_pref_items", "theatre_item_uses", "theatre_use_batches", "stock_moves", "procedures")
-        snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
-        with self.assertRaises(T.TheatreError) as cm:
+    def frefused(self, fn, *a, **kw):
+        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM ed_milestones ORDER BY id")]
+        kw.setdefault("now", mins(3000))
+        with self.assertRaises(EF.FlowError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
-        self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
+        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM ed_milestones ORDER BY id")], snap)
         return str(cm.exception)
 
-    def card(self, name="Appendicectomy", surgeon=None, who="dent"):
-        cid = PC.save_card(self.conn, self.clinic, self.user(who), name, surgeon)
+
+class Marks(Svc):
+    def test_senior_review(self):
+        vid = self.reg(1, at=0)
         self.conn.commit()
-        return cid
-
-    def put(self, card, item, qty, how="open"):
-        PC.set_item(self.conn, self.clinic, self.user("dent"), card, item, qty, how)
-        self.conn.commit()
-
-
-class Cards(Svc):
-    def test_a_card_for_an_operation(self):
         d = self.user("dent")
-        self.assertIn("dentist or a manager", self.prefused(PC.save_card, self.user("asst"), "Appendicectomy"))
-        self.assertIn("operation", self.prefused(PC.save_card, d, "  "))
-        self.assertIn("operation", self.prefused(PC.save_card, d, "A"))
-        self.assertIn("120", self.prefused(PC.save_card, d, "x" * 121))
-        self.assertIn("surgeon", self.prefused(PC.save_card, d, "Appendicectomy", 999))
-        self.assertIn("surgeon", self.prefused(PC.save_card, d, "Appendicectomy", True))
-        self.assertIn("surgeon", self.prefused(PC.save_card, d, "Appendicectomy", "1"))
-        anyone = self.card("  Appendicectomy  ")
-        mine = self.card("APPENDICECTOMY", self.surgeon, who="mgr")
-        row = self.conn.execute("SELECT clinic_id, procedure_name, procedure_key, surgeon_provider_id, active FROM theatre_pref_cards WHERE id = ?",
-                                (anyone,)).fetchone()
-        self.assertEqual(tuple(row), (1, "Appendicectomy", "appendicectomy", None, 1))
-        self.assertEqual(self.conn.execute("SELECT surgeon_provider_id FROM theatre_pref_cards WHERE id = ?", (mine,)).fetchone()[0], self.surgeon)
-        self.assertIn("already a card", self.prefused(PC.save_card, d, "appendicectomy"))
-        self.assertIn("already a card", self.prefused(PC.save_card, d, "Appendicectomy ", self.surgeon))
-        self.assertEqual(self.card("Appendicectomy", self.second), mine + 1)
-        self.assertIsNone(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'theatre.pref_card' ORDER BY id").fetchall()[0][0])
-        self.assertEqual([c["id"] for c in PC.cards(self.conn, 1)], [anyone, mine, mine + 1])
-        off = PC.save_card(self.conn, self.clinic, d, "Tonsillectomy", active=False)
+        self.assertIn("dentist or a manager", self.frefused(EF.senior_review, self.user("asst"), vid))
+        self.assertIn("seen the person first", self.frefused(EF.senior_review, d, vid))
+        self.see(vid, at=10)
         self.conn.commit()
-        self.assertEqual(PC.get(self.conn, 1, off)["active"], 0)
-        self.assertEqual((PC.key("  Hip   Replacement "), PC.key(None)), ("hip replacement", ""))
-
-    def test_a_card_can_be_changed_and_stopped(self):
-        d = self.user("dent")
-        c = self.card("Hernia repair")
-        other = self.card("Appendicectomy")
-        PC.save_card(self.conn, self.clinic, d, "Inguinal hernia repair", self.surgeon, card_id=c, active=False)
+        for v, words in ((9999, "not found"), (True, "not found"), (str(vid), "not found")):
+            self.assertIn(words, self.frefused(EF.senior_review, d, v))
+        stay = V.arrive(self.conn, self.clinic, 1, 2, "inpatient", now=mins(0))
         self.conn.commit()
-        row = PC.get(self.conn, 1, c)
-        self.assertEqual((row["procedure_name"], row["procedure_key"], row["surgeon_provider_id"], row["active"]),
-                         ("Inguinal hernia repair", "inguinal hernia repair", self.surgeon, 0))
-        self.assertIn("already a card", self.prefused(PC.save_card, d, "appendicectomy", card_id=c))
-        self.assertIn("not found", self.prefused(PC.save_card, d, "Other", card_id=other + 50))
-        self.assertIn("not found", self.prefused(PC.save_card, d, "Other", card_id="1"))
-        self.assertIn("dentist or a manager", self.prefused(PC.save_card, self.user("asst"), "Other", card_id=c))
-        self.assertIsNone(PC.get(self.conn, 2, c))
-        self.assertIn("surgeon", self.prefused(PC.save_card, d, "Other", self.foreign_doc))
-
-
-class Items(Svc):
-    def test_items_on_a_card(self):
-        c = self.card()
-        d = self.user("dent")
-        self.put(c, self.suture, 2)
-        self.put(c, self.drape, 1, "hold")
-        self.put(c, self.gauze, 5)
-        rows = PC.items(self.conn, 1, c)
-        self.assertEqual([(r["name"], r["qty"], r["open_how"], r["unit_price_p"]) for r in rows],
-                         [("Drape pack", 1, "hold", 0), ("Gauze swab pack", 5, "open", self.p("2")), ("Suture 2-0", 2, "open", self.p("3"))])
-        self.put(c, self.suture, 4, "hold")
-        self.assertEqual([(r["qty"], r["open_how"]) for r in PC.items(self.conn, 1, c) if r["item_id"] == self.suture], [(4, "hold")])
-        self.put(c, self.gauze, 0)
-        self.assertEqual([r["item_id"] for r in PC.items(self.conn, 1, c)], [self.drape, self.suture])
-        self.assertIn("dentist or a manager", self.prefused(PC.set_item, self.user("asst"), c, self.gauze, 1, "open"))
-        self.assertIn("implant", self.prefused(PC.set_item, d, c, self.hip, 1, "open"))
-        self.assertIn("price list", self.prefused(PC.set_item, d, c, self.hip + 999, 1, "open"))
-        self.assertIn("opened for every case or held", self.prefused(PC.set_item, d, c, self.gauze, 1, "maybe"))
-        for bad in (-1, 1000, "2", True, 2.0, None):
-            self.assertIn("0 to 999", self.prefused(PC.set_item, d, c, self.gauze, bad, "open"))
-        self.assertIn("not found", self.prefused(PC.set_item, d, c + 50, self.gauze, 1, "open"))
-        self.assertIn("not on the card", self.prefused(PC.set_item, d, c, self.gauze, 0, "open"))
-        TI.set_price(self.conn, self.clinic, self.user("mgr"), self.gauze, "consumable", "2", active=False)
+        self.assertIn("emergency visit that is going on", self.frefused(EF.senior_review, d, stay))
+        for at, words in (("soon", "2026-12-31 14:30"), (stamp(mins(9)), "before the person was first seen"), (stamp(mins(3001)), "future")):
+            self.assertIn(words, self.frefused(EF.senior_review, d, vid, at=at))
+        EF.senior_review(self.conn, self.clinic, d, vid, at=stamp(mins(25)), now=mins(40))
         self.conn.commit()
-        self.assertIn("price list", self.prefused(PC.set_item, d, c, self.gauze, 1, "open"))
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'theatre.pref_item'").fetchone()[0], 5)
+        r = self.conn.execute("SELECT kind, at, recorded_by, patient_id FROM ed_milestones").fetchone()
+        self.assertEqual(tuple(r), ("senior_review", stamp(mins(25)), d["id"], 1))
+        self.assertIn("already recorded", self.frefused(EF.senior_review, d, vid))
+        self.assertEqual(EF.for_visit(self.conn, 1, vid), {"senior_review": stamp(mins(25))})
+        self.assertEqual(self.conn.execute("SELECT action, detail FROM audit_log WHERE action LIKE 'ed.senior%'").fetchone()[:], ("ed.senior_review", ""))
+        with self.assertRaises(EF.FlowError):
+            EF.senior_review(self.conn, self.other, self.user("mgr2"), vid, now=mins(50))
+        self.conn.rollback()
 
-
-class InTheatre(Svc):
-    def test_the_surgeons_own_card_comes_first(self):
-        cid = self.in_theatre()
-        case = self.case(cid)
-        self.assertIsNone(PC.card_for_case(self.conn, 1, case))
-        anyone = self.card(" appendicectomy ")
-        self.assertEqual(PC.card_for_case(self.conn, 1, case)["id"], anyone)
-        other = self.card("Appendicectomy", self.second)
-        self.assertEqual(PC.card_for_case(self.conn, 1, case)["id"], anyone)
-        mine = self.card("Appendicectomy", self.surgeon)
-        self.assertEqual(PC.card_for_case(self.conn, 1, case)["id"], mine)
-        PC.save_card(self.conn, self.clinic, self.user("dent"), "Appendicectomy", self.surgeon, card_id=mine, active=False)
+    def test_bed_request(self):
+        vid = self.reg(1, at=0)
+        self.see(vid, at=10)
         self.conn.commit()
-        self.assertEqual(PC.card_for_case(self.conn, 1, case)["id"], anyone)
-        PC.save_card(self.conn, self.clinic, self.user("dent"), "Appendicectomy", card_id=anyone, active=False)
-        self.conn.commit()
-        self.assertIsNone(PC.card_for_case(self.conn, 1, case))
-        self.assertNotEqual(other, anyone)
-
-    def test_recording_from_the_card(self):
-        c = self.card()
-        self.put(c, self.suture, 2)
-        self.put(c, self.gauze, 5)
-        self.put(c, self.drape, 1, "hold")
-        cid = self.in_theatre()
         a = self.user("asst")
-        before = self.balance()
-        ids = PC.use_card(self.conn, self.clinic, a, cid, c, {self.suture: 3, self.gauze: 5, self.drape: 0}, now=mins(70))
+        self.assertIn("clinical staff", self.frefused(EF.bed_request, self.user("desk"), vid))
+        self.assertIn("after a decision to admit", self.frefused(EF.bed_request, a, vid))
+        self.decide(vid, "home", at=20)
         self.conn.commit()
-        rows = TI.for_case(self.conn, 1, cid)
-        self.assertEqual([r["id"] for r in rows], ids)
-        self.assertEqual(sorted((r["item_id"], r["qty"], r["amount_p"]) for r in rows),
-                         sorted([(self.suture, 3, self.p("9")), (self.gauze, 5, self.p("10"))]))
-        self.assertEqual(self.balance() - before, self.p("19"))
-        self.assertEqual(ST.level(self.conn, 1, self.suture), 37)
-        self.assertEqual(ST.level(self.conn, 1, self.drape), 20)
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'theatre.pref_card_use'").fetchone()[0], "2 items")
+        self.assertIn("after a decision to admit", self.frefused(EF.bed_request, a, vid))
+        self.decide(vid, "admit", at=30)
+        self.conn.commit()
+        self.assertIn("before the decision to admit", self.frefused(EF.bed_request, a, vid, at=stamp(mins(29))))
+        EF.bed_request(self.conn, self.clinic, a, vid, at=stamp(mins(45)), now=mins(60))
+        self.conn.commit()
+        self.assertEqual(EF.for_visit(self.conn, 1, vid), {"bed_request": stamp(mins(45))})
+        self.assertIn("already recorded", self.frefused(EF.bed_request, a, vid))
+        self.leave(vid, at=70)
+        self.conn.commit()
+        self.assertIn("going on", self.frefused(EF.senior_review, self.user("dent"), vid))
 
-    def test_one_refusal_records_nothing(self):
-        c = self.card()
-        self.put(c, self.suture, 2)
-        self.put(c, self.gauze, 5)
-        cid = self.in_theatre()
+
+class Waiting(Svc):
+    def test_waiting_and_report(self):
         a = self.user("asst")
-        self.assertIn("Only clinical staff", self.prefused(PC.use_card, self.user("desk"), cid, c, {self.suture: 1}))
-        self.assertIn("Give at least one", self.prefused(PC.use_card, a, cid, c, {self.suture: 0, self.gauze: 0}))
-        self.assertIn("Give at least one", self.prefused(PC.use_card, a, cid, c, {}))
-        self.assertIn("Give at least one", self.prefused(PC.use_card, a, cid, c, None))
-        self.assertIn("not on the card", self.prefused(PC.use_card, a, cid, c, {self.drape: 1}))
-        self.assertEqual(self.prefused(PC.use_card, a, cid, c, {self.suture: 1, self.gauze: 1000}),
-                         "Give each quantity as a whole number from 1 to 999, or 0 when it was not opened.")
-        theirs = self.card("Appendicectomy", self.second)
-        self.put(theirs, self.suture, 1)
-        self.assertIn("not for this operation", self.prefused(PC.use_card, a, cid, theirs, {self.suture: 1}))
-        self.assertIn("1 to 999", self.prefused(PC.use_card, a, cid, c, {self.suture: "2"}))
-        self.assertIn("not found", self.prefused(PC.use_card, a, cid, c + 50, {self.suture: 1}))
-        self.assertIn("stock", self.prefused(PC.use_card, a, cid, c, {self.suture: 2, self.gauze: 999}))
-        other = self.card("Hernia repair")
-        self.put(other, self.suture, 1)
-        self.assertIn("not for this operation", self.prefused(PC.use_card, a, cid, other, {self.suture: 1}))
-        PC.save_card(self.conn, self.clinic, self.user("dent"), "Appendicectomy", card_id=c, active=False)
+        v1 = self.reg(1, at=0)
+        v2 = self.reg(2, at=0)
+        v3 = self.reg(self.person(), at=0)
+        for v in (v1, v2, v3):
+            self.see(v, at=10)
+        self.decide(v1, "admit", at=20)
+        self.decide(v2, "admit", at=30)
+        self.decide(v3, "home", at=30)
         self.conn.commit()
-        self.assertIn("no longer in use", self.prefused(PC.use_card, a, cid, c, {self.suture: 1}))
-        self.assertEqual(self.count("theatre_item_uses"), 0)
+        EF.bed_request(self.conn, self.clinic, a, v2, now=mins(40))
+        self.conn.commit()
+        w = EF.waiting(self.conn, self.clinic, now=mins(20 + 12 * 60))
+        self.assertEqual([(r["id"], r["minutes"], r["over_12"], r["bed_request"]) for r in w], [(v1, 720, False, None), (v2, 710, False, stamp(mins(40)))])
+        w = EF.waiting(self.conn, self.clinic, now=mins(21 + 12 * 60))
+        self.assertEqual([r["over_12"] for r in w], [True, False])
+        self.assertEqual(EF.waiting(self.conn, self.other, now=mins(100)), [])
+        V.admit_from_emergency(self.conn, self.clinic, 1, v1, now=mins(20 + 13 * 60))
+        V.admit_from_emergency(self.conn, self.clinic, 1, v2, now=mins(30 + 60))
+        EF.senior_review(self.conn, self.clinic, self.user("dent"), v3, now=mins(15))
+        self.conn.commit()
+        self.assertEqual(EF.waiting(self.conn, self.clinic, now=mins(2000)), [])
+        r = EF.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual(r, {"admits": 2, "bed_requested": 1, "median_to_bed": 10, "admitted": 2, "median_to_admission": (780 + 60) / 2, "over_12": 1,
+                             "arrivals": 3, "senior_reviewed": 33, "median_to_review": 15})
+        self.assertEqual(EF.report(self.conn, self.clinic, "2026-12-09", "2026-12-09")["admits"], 0)
+        self.assertEqual(EF.report(self.conn, self.other, TODAY, TODAY)["arrivals"], 0)
+        empty = EF.report(self.conn, self.clinic, "2026-11-01", "2026-11-01")
+        self.assertEqual((empty["median_to_bed"], empty["median_to_admission"], empty["senior_reviewed"], empty["median_to_review"]), (None, None, None, None))
+        for s_, e_, words in (("x", TODAY, "2026-12-31"), (TODAY, "2026-12-07", "before the start"), ("2025-12-06", TODAY, "one year")):
+            with self.assertRaises(EF.FlowError) as cm:
+                EF.report(self.conn, self.clinic, s_, e_)
+            self.assertIn(words, str(cm.exception))
+        self.assertEqual(EF.report(self.conn, self.clinic, "2025-12-07", TODAY)["admits"], 2)
 
-    def test_not_before_or_after_theatre(self):
-        c = self.card()
-        self.put(c, self.suture, 2)
-        booked = self.book(start=300)
+    def test_database_and_merge(self):
+        vid = self.reg(2, at=0)
+        self.see(vid, at=10)
         self.conn.commit()
-        self.assertIn("in theatre", self.prefused(PC.use_card, self.user("asst"), booked, c, {self.suture: 1}))
-
-
-class Usage(Svc):
-    def test_how_often_each_item_was_used(self):
-        c = self.card()
-        self.put(c, self.suture, 2)
-        self.put(c, self.gauze, 5)
-        a = self.user("asst")
-        cid = self.in_theatre()
-        PC.use_card(self.conn, self.clinic, a, cid, c, {self.suture: 2, self.gauze: 5}, now=mins(70))
-        TI.use(self.conn, self.clinic, a, cid, self.suture, 1, now=mins(75))
+        EF.senior_review(self.conn, self.clinic, self.user("dent"), vid, now=mins(20))
         self.conn.commit()
-        self.run_to(cid, "patient_out", skip=1)
-        self.conn.commit()
-        self.assertEqual(PC.usage(self.conn, 1, c), {"cases": 1, "used": {self.suture: 1, self.gauze: 1}})
-        second = self.book(start=300)
-        self.step("bring_in", second, 290)
-        TI.use(self.conn, self.clinic, a, second, self.suture, 1, now=mins(300))
-        gone = TI.use(self.conn, self.clinic, a, second, self.gauze, 1, now=mins(301))
-        TI.take_back(self.conn, self.clinic, self.user("mgr"), gone, "Recorded in error")
-        self.conn.commit()
-        self.assertEqual(PC.usage(self.conn, 1, c)["cases"], 1)
-        self.run_to(second, "patient_out", base=300, skip=1)
-        other = self.book(procedure="Hernia repair", start=500)
-        self.step("bring_in", other, 490)
-        TI.use(self.conn, self.clinic, a, other, self.gauze, 1, now=mins(500))
-        self.run_to(other, "patient_out", base=500, skip=1)
-        self.conn.commit()
-        self.assertEqual(PC.usage(self.conn, 1, c), {"cases": 2, "used": {self.suture: 2, self.gauze: 1}})
-        mine = self.card("Appendicectomy", self.second)
-        self.assertEqual(PC.usage(self.conn, 1, mine), {"cases": 0, "used": {}})
-
-
-class DatabaseRules(Svc):
-    def test_database_rules(self):
-        c = self.card()
-        self.put(c, self.suture, 2)
-        d = self.user("dent")["id"]
-        bad = [("UPDATE theatre_pref_items SET qty = 0 WHERE card_id = ?", (c,)),
-               ("UPDATE theatre_pref_items SET qty = 1000 WHERE card_id = ?", (c,)),
-               ("UPDATE theatre_pref_items SET open_how = 'maybe' WHERE card_id = ?", (c,)),
-               ("INSERT INTO theatre_pref_items(clinic_id, card_id, item_id, qty, open_how) VALUES (1, ?, ?, 1, 'open')", (c, self.suture)),
-               ("INSERT INTO theatre_pref_cards(clinic_id, procedure_name, procedure_key, created_by) VALUES (1, 'Appendicectomy', 'appendicectomy', ?)", (d,)),
-               ("INSERT INTO theatre_pref_cards(clinic_id, procedure_name, procedure_key, created_by) VALUES (1, 'A', 'a', ?)", (d,)),
-               ("INSERT INTO theatre_pref_cards(clinic_id, procedure_name, procedure_key, created_by) VALUES (1, 'Other', '', ?)", (d,)),
-               ("UPDATE theatre_pref_cards SET active = 2 WHERE id = ?", (c,))]
-        mine = self.card("Appendicectomy", self.surgeon)
-        bad.append(("INSERT INTO theatre_pref_cards(clinic_id, procedure_name, procedure_key, surgeon_provider_id, created_by) VALUES (1, 'Appendix', 'appendicectomy', ?, ?)",
-                    (self.surgeon, d)))
-        for sql, args in bad:
+        for sql in ("UPDATE ed_milestones SET kind = 'other'",
+                    "INSERT INTO ed_milestones(clinic_id, patient_id, visit_id, kind, at, recorded_by) SELECT clinic_id, patient_id, visit_id, kind, at, recorded_by FROM ed_milestones"):
             with self.assertRaises(Exception, msg=sql):
-                self.conn.execute(sql, args)
+                self.conn.execute(sql)
             self.conn.rollback()
-        self.assertNotEqual(mine, c)
+        self.assertIn("ed_milestones", privacy.DIRECT)
+        self.leave(vid, at=30)
+        self.conn.commit()
+        merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT patient_id FROM ed_milestones").fetchone()[0], 1)
 
 
 class Pages(Svc):
     def test_pages(self):
-        from dental_os.services import visits as V
         from dental_os.services.timeutil import now_local
+        from dental_os.services import emergency as E
         now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
-        start = (now - datetime.timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M")
-        cid = T.book(self.conn, self.clinic, self.user(), 1, self.t1, "Hip replacement", "elective", self.surgeon, start, 60, now=now - datetime.timedelta(minutes=60))
-        V.arrive(self.conn, self.clinic, 1, 1, "day_case", now=now - datetime.timedelta(minutes=50))
-        T.bring_in(self.conn, self.clinic, self.user(), cid, now=now - datetime.timedelta(minutes=10))
+        vid = E.register(self.conn, self.clinic, self.user("dent"), 1, 3, "walk_in", "Fall", now=now)
         self.conn.commit()
-        asst, dent = self.login("asst"), self.login("dent")
-        self.assertIn("/theatre/cards", self.page(asst, f"/theatre/case/{cid}/items"))
-        self.assertIn("/theatre/cards", self.page(asst, "/theatre?date=" + start[:10]))
-        self.assertNotIn("Save the card", self.page(asst, "/theatre/cards"))
-        self.post(asst, "/theatre/cards", {"procedure_name": "Hip replacement"})
-        self.assertEqual(self.count("theatre_pref_cards"), 0)
-        self.post(dent, "/theatre/cards", {"procedure_name": "<b>Hip</b> replacement", "surgeon_id": ""})
-        self.post(dent, "/theatre/cards", {"procedure_name": "Hip replacement", "surgeon_id": str(self.surgeon)})
-        self.assertEqual(self.count("theatre_pref_cards"), 2)
-        mine = self.conn.execute("SELECT id FROM theatre_pref_cards WHERE surgeon_provider_id IS NOT NULL").fetchone()[0]
-        self.assertIn("&lt;b&gt;Hip&lt;/b&gt;", self.page(asst, "/theatre/cards"))
-        self.post(dent, f"/theatre/cards/{mine}/items", {"item_id": str(self.suture), "qty": "2", "open_how": "open"})
-        self.post(dent, f"/theatre/cards/{mine}/items", {"item_id": str(self.drape), "qty": "1", "open_how": "hold"})
-        self.post(asst, f"/theatre/cards/{mine}/items", {"item_id": str(self.gauze), "qty": "1", "open_how": "open"})
-        self.assertEqual(self.count("theatre_pref_items"), 2)
-        self.assertEqual(asst.get("/theatre/cards/9999").status_code, 404)
-        self.assertNotIn("Save the item", self.page(asst, f"/theatre/cards/{mine}"))
-        page = self.page(dent, f"/theatre/cards/{mine}")
-        self.assertIn("Suture 2-0", page)
-        self.assertIn("Hold, open if needed", page)
-        self.assertIn("Used in 0 of the last 0 cases", page)
-        items = self.page(asst, f"/theatre/case/{cid}/items")
-        self.assertIn("From the preference card", items)
-        self.assertIn(f'name="qty_{self.suture}" inputmode="numeric" maxlength="3" value="2"', items)
-        self.assertIn(f'name="qty_{self.drape}" inputmode="numeric" maxlength="3" value="0"', items)
-        out = self.post(asst, f"/theatre/case/{cid}/items/card", {"card_id": str(mine), f"qty_{self.suture}": "2", f"qty_{self.drape}": "x"},
-                        follow_redirects=True).get_data(as_text=True)
-        self.assertIn("1 to 999", out)
-        self.assertEqual(self.count("theatre_item_uses"), 0)
-        self.post(asst, f"/theatre/case/{cid}/items/card", {"card_id": str(mine), f"qty_{self.suture}": "2", f"qty_{self.drape}": ""})
-        self.assertEqual(self.count("theatre_item_uses"), 1)
-        self.post(dent, f"/theatre/cards/{mine}", {"procedure_name": "Hip replacement", "surgeon_id": str(self.surgeon), "active": ""})
-        self.assertEqual(self.conn.execute("SELECT active FROM theatre_pref_cards WHERE id = ?", (mine,)).fetchone()[0], 0)
-        self.assertIn("Stopped", self.page(asst, "/theatre/cards"))
+        dent, asst = self.login("dent"), self.login("asst")
+        self.assertIn("/ed/admissions", self.page(dent, "/ed"))
+        self.assertIn(f"/ed/{vid}/flow", self.page(dent, "/ed/patient/1"))
+        page = self.page(dent, f"/ed/{vid}/flow")
+        self.assertNotIn("Record the senior review", page)
+        E.see(self.conn, self.clinic, self.user("dent"), vid, 1, now=now)
+        E.decide(self.conn, self.clinic, self.user("dent"), vid, "admit", now=now)
+        self.conn.commit()
+        self.assertIn("Record the senior review", self.page(dent, f"/ed/{vid}/flow"))
+        page = self.page(asst, f"/ed/{vid}/flow")
+        self.assertNotIn("Record the senior review", page)
+        self.assertIn("Record the bed request", page)
+        self.assertIn("(Admit)", page)
+        self.post(asst, f"/ed/{vid}/bed-request", {})
+        self.post(dent, f"/ed/{vid}/senior-review", {})
+        page = self.page(dent, f"/ed/{vid}/flow")
+        self.assertNotIn("Record the bed request", page)
+        self.assertNotIn("Record the senior review", page)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM ed_milestones").fetchone()[0], 2)
+        adm = self.page(asst, "/ed/admissions")
+        self.assertIn(f"/ed/{vid}/flow", adm)
+        self.assertIn("Decisions to admit", adm)
+        self.assertIn("dentist or a manager", self.post(asst, f"/ed/{vid}/senior-review", {}, follow_redirects=True).get_data(as_text=True))
+        for url in ("/ed/9999/senior-review", "/ed/9999/bed-request"):
+            self.assertEqual(self.post(dent, url, {}).status_code, 404, url)
+        self.assertEqual(dent.get("/ed/9999/flow").status_code, 404)
+        self.assertIn("one year or less", self.page(dent, "/ed/admissions?start=2020-01-01&end=2026-12-31"))
+        self.assertNotEqual(self.login("desk").get("/ed/admissions").status_code, 200)
+
+
+class Gaps(Svc):
+    def test_report_edges(self):
+        a = self.user("asst")
+        v1, v2, v3 = self.reg(1, at=0), self.reg(2, at=0), self.reg(self.person(), at=0)
+        for v in (v1, v2, v3):
+            self.see(v, at=10)
+            self.decide(v, "admit", at=20)
+        self.conn.commit()
+        EF.bed_request(self.conn, self.clinic, a, v1, now=mins(30))
+        EF.bed_request(self.conn, self.clinic, a, v2, now=mins(50))
+        EF.senior_review(self.conn, self.clinic, self.user("dent"), v1, now=mins(15))
+        EF.senior_review(self.conn, self.clinic, self.user("dent"), v2, now=mins(15))
+        V.admit_from_emergency(self.conn, self.clinic, 1, v1, now=mins(20 + 720))
+        self.leave(v2, "home", at=30 + 900)
+        self.conn.commit()
+        r = EF.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual((r["median_to_bed"], r["admitted"], r["median_to_admission"], r["over_12"], r["senior_reviewed"]), (20, 1, 720, 0, 67))
+
+    def test_pages_edges(self):
+        from dental_os.services.timeutil import now_local
+        from dental_os.services import emergency as E
+        now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
+        stay = V.arrive(self.conn, self.clinic, 1, 2, "inpatient", now=now)
+        vid = E.register(self.conn, self.clinic, self.user("dent"), 1, 3, "walk_in", "Fall", now=now)
+        E.see(self.conn, self.clinic, self.user("dent"), vid, 1, now=now)
+        E.decide(self.conn, self.clinic, self.user("dent"), vid, "home", now=now)
+        self.conn.commit()
+        dent = self.login("dent")
+        self.assertEqual(dent.get(f"/ed/{stay}/flow").status_code, 404)
+        self.assertNotIn("Record the bed request", self.page(dent, f"/ed/{vid}/flow"))

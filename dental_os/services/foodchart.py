@@ -1,4 +1,4 @@
-"""Food and drink chart for a person at medium nutrition risk, and its review after 3 days (version 0.162).
+"""Food and drink chart for a person at medium nutrition risk, and its review after 3 days (version 0.168).
 
 BAPEN's 'MUST' asks, in hospital, for a person at medium risk: observe, by recording food intake for 3 days; if intake is adequate there is
 little concern and screening is repeated weekly; if it is inadequate there is clinical concern, so follow local policy, set goals and improve
@@ -6,7 +6,7 @@ overall intake. This adds that record.
 
 Here, on an inpatient stay or day case, a clinician records each meal or snack (which meal, how much of it was eaten, whether a nutritional
 supplement was taken) and any drinks in millilitres; an entry put in by mistake is struck out with a reason, never deleted. After a 'MUST' screen
-of medium risk (0.159), once 3 days have passed since the screen, a clinician reviews the chart and records whether intake was adequate. The
+of medium risk (0.165), once 3 days have passed since the screen, a clinician reviews the chart and records whether intake was adequate. The
 board shows, for stays going on, people whose latest screen is medium risk and who have no review yet, with the day of the 3 they are on and
 whether the review is due, and people whose intake was found inadequate. The chart shows each day's entries, the drinks total and the share of
 meals with half or more eaten. Nothing here decides adequacy: the clinician does."""

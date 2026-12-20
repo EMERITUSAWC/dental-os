@@ -1,4 +1,4 @@
-"""French for version 0.161: charts of nursing readings."""
+"""French for version 0.167: charts of nursing readings."""
 
 STAFF118 = {
     '%(m)s, %(n)s readings, latest %(v)s': '%(m)s, %(n)s mesures, dernière %(v)s',

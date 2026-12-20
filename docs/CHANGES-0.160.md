@@ -1,41 +1,45 @@
-# Changes in 0.160: delirium screening with the 4AT
+# Changes in 0.160: screens for suspected sepsis in people aged 16 or over
 
-Delirium is common in older people in hospital, and often missed. The falls assessment (0.158) asks whether a delirium screen was done, but
-there was nowhere to record one. This version adds the 4AT and the clinical assessment that follows a positive screen.
+Sepsis kills when antibiotics come late. The emergency board (0.136) shows NEWS2 scores, but nothing timed the steps that follow a suspicion of
+sepsis. This version adds sepsis screens built on the NICE guidance for suspected sepsis in people aged 16 or over in acute hospital settings
+(NG253; its recommendations are dated 2024 and 2025).
 
 ## What changes
 
-- **Delirium screening** pages (`/delirium`, linked from the wards page), for clinical staff:
-  - on an inpatient stay or day case for a person aged 18 or over, a clinician records a 4AT screen: alertness (normal 0, clearly abnormal 4),
-    the AMT4 (no mistakes 0, one 1, two or more or untestable 2), months of the year backwards (7 or more 0, fewer or refuses 1, untestable 2)
-    and an acute change or fluctuating course (no 0, yes 4), with the reason when a test could not be tried;
-  - the total and its band: 0 delirium unlikely, 1 to 3 possible cognitive impairment, 4 or more possible delirium;
-  - a dentist or a manager records the clinical assessment after a score of 4 or more: delirium or not.
-- **Board**: people 65 or over on a stay not screened yet, screens of 4 or more waiting for the clinical assessment, and people with delirium.
-- **Report** for up to a year: stays started for people 65 or over, the share screened, their screens by band, the assessments done and the
-  stays with delirium.
-- The pages carry the 4AT's licence line and say that this form is adapted (shortened wording).
+- On a person's **sepsis screens** page (linked from their emergency page), a clinician records a screen on the visit going on: the NEWS2 score
+  and whether there is another high-risk criterion (or a single parameter scoring 3 caused by the infection), another moderate-risk criterion,
+  or clinical concern. The band is worked out from these:
+  - high risk: NEWS2 7 or more, or a high-risk criterion: antibiotics within 1 hour;
+  - moderate risk: NEWS2 5 or 6, or a moderate-risk criterion: a review with the lactate result within 1 hour;
+  - low risk: NEWS2 1 to 4, or 0 with concern: a review within 1 hour, and antibiotics may be held back for up to 6 hours;
+  - very low risk: NEWS2 0 with no concern: no set times.
+- The steps are recorded with their times: the clinical review, the lactate and the antibiotics. The screen is closed as treated for sepsis or as
+  not sepsis.
+- **Sepsis screens** board (`/sepsis`, linked from the emergency board): open screens, high risk first, with the minutes since the screen and
+  what is overdue. **Sepsis report** for up to a year: screens by band and outcome, still open, the share of high-risk screens with antibiotics
+  within 1 hour, the median minutes to antibiotics, and the share of moderate and low-risk screens reviewed within 1 hour.
 
 ## Rules the code keeps
 
-- A reason is needed when the AMT4 or the months backwards could not be tried, and only then (up to 80 characters); no screen before the stay
-  began or the last screen; the clinical assessment only after a score of 4 or more, once, not before the screen.
-- The database refuses a total that does not match the four items, a band that does not match the total, a reason without an untestable item or
-  an untestable item without a reason, an outcome without its time and assessor, and an outcome on a screen under 4 or before the screen.
-- The activity log says the total and the outcome, never the reason. Anonymising a person clears the reason.
+- Only clinical staff; only on a visit that is going on; only for a person with a date of birth who is 16 or over on the day of the screen.
+- One open screen per visit. Each step once, not before the screen and not in the future.
+- A screen is closed only after the review; closed as treated only after the antibiotics; not before its last step.
+- The database refuses a band that does not match the score and criteria, a step before the screen, an outcome without a closing time (or the
+  other way round), a closed screen without a review, and a treated screen without antibiotics.
+- The code does not read observations or decide that someone has sepsis: the score and the criteria are the clinician's.
+- The activity log gives the band and the outcome, nothing else.
 
 ## Sources
 
-- NICE guideline CG103, Delirium: prevention, diagnosis and management in hospital and long-term care: check people at risk on admission,
-  including everyone 65 or over, and have a trained professional carry out a clinical assessment when there are signs of delirium.
-- The 4AT user guide (www.the4at.com, version 1.2): the four items, their scores, the meaning of the total, and the rule for untestable items.
-  4AT (c) 2011-2014 Alasdair MacLullich, Tracy Ryan and Helen Cash, CC BY 4.0. Adapted here; the published validation of the official 4AT should
-  not be assumed to apply to this form.
+- NICE, suspected sepsis in people aged 16 or over, "Managing suspected sepsis" (NG253), recommendations 1.8: high risk (NEWS2 7 or above, or
+  below 7 with other high-risk criteria) needs broad-spectrum antibiotics within 1 hour of calculating the NEWS2 score; moderate risk (NEWS2 5 or
+  6) needs a review with venous lactate results within 1 hour; low risk (NEWS2 1 to 4, or 0 with clinical concern) needs a review within 1 hour
+  and antibiotics may be deferred for up to 6 hours after the first score.
 
 ## Not in this version
 
-- No delirium care plan or prevention bundle, no CAM or other tools, no reminder to screen again when a change is noticed, no link from the
-  falls assessment's delirium part to the screen, and no screen for children.
+- The NEWS2 score is typed in, not taken from the readings on the nursing page; no list of the high and moderate-risk criteria themselves (the
+  clinician ticks that one applies); no children's screen; no separate screen for pregnancy (the maternity early warning chart is 0.140); no
+  fluids, blood cultures or senior review times; no alert to a manager when a step is overdue.
 
-Tests: `tests/test_v160.py` (7). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. All 70 deliberate breaks of
-the new code are caught. Not yet run on PostgreSQL or in a browser.
+Tests: `tests/test_v160.py` (10). 66 deliberate breaks of the new code: all caught, after 3 tests were added for the 8 that first got through.

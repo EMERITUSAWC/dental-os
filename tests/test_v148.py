@@ -1,357 +1,255 @@
-"""v0.148: HIV care and treatment register: one case going on per person; the start of ART is due until recorded; viral loads due at 6 and 12
-months after the start and every 12 months after; over 1,000 copies a millilitre, counselling is due and a repeat after 3 months; two high
-results at least three months apart with counselling between are treatment failure (WHO/HIV/2017.22). Board, report, privacy, merge, pages.
-All data here is made up."""
-from datetime import timedelta
+"""v0.148: transfusions. Issue a unit that suits a person with a confirmed group, a two-person bedside check with the unit number typed from the bag,
+a baseline set of observations within the hour before the start, observations at about 15 minutes and within the hour after the end, the four-hour
+limit, and an end that is given, stopped for a reaction with its signs, or stopped for another reason. All data here is made up."""
+import datetime
 
 from tests.test_v147 import Svc as Base
 from tests.test_v115 import day, iso
-from dental_os.services import hiv as H, merge, privacy
+from dental_os.services import bloodbank as BB, privacy, transfusion as TR
+
+
+def at(minutes):
+    return day() + datetime.timedelta(minutes=minutes)
+
+
+def hm(minutes):
+    return at(minutes).strftime("%Y-%m-%d %H:%M")
 
 
 class Svc(Base):
-    def case(self, pid=1, diag=-400, art=-380, regimen="TLD"):
-        c = H.open_case(self.conn, self.clinic, self.user("asst"), pid, iso(diag), None if art is None else iso(art), regimen, now=day())
+    def ready(self, pid=1, number="U-1", abo="A", rhd="pos", product="red_cells"):
+        self.grp(pid=pid, abo="A", rhd="pos", on=-5)
+        self.grp(pid=pid, abo="A", rhd="pos", on=-1)
+        return self.unit(number, product=product, abo=abo, rhd=rhd, expires=10)
+
+    def issued(self, minute=0, **kw):
+        u = self.ready(**kw)
+        t = TR.issue(self.conn, self.clinic, self.user("asst"), kw.get("pid", 1), u, now=at(minute))
         self.conn.commit()
-        return c
+        return t, u
 
-    def vl(self, c, copies, on):
-        v = H.add_viral_load(self.conn, self.clinic, self.user("asst"), c, copies, iso(on), now=day())
+    def obs(self, t, minute, temp="36.8", now=None):
+        o = TR.observe(self.conn, self.clinic, self.user("asst"), t, temp, 80, 120, 70, 16, hm(minute), now=at(now if now is not None else minute))
         self.conn.commit()
-        return v
+        return o
 
-    def eac(self, c, on, note=""):
-        s = H.add_counselling(self.conn, self.clinic, self.user("asst"), c, iso(on), note, now=day())
+    def check(self, t, minute=5, number="U-1"):
+        TR.bedside_check(self.conn, self.clinic, self.user("asst"), t, self.user("dent")["id"], number, now=at(minute))
         self.conn.commit()
-        return s
 
-    def show(self, pid=1, now=None):
-        return H.for_patient(self.conn, self.clinic, pid, now=now or day())["open"]
+    def running(self, start=10):
+        t, u = self.issued()
+        self.check(t)
+        self.obs(t, start - 2)
+        TR.start(self.conn, self.clinic, self.user("asst"), t, hm(start), now=at(start))
+        self.conn.commit()
+        return t, u
 
-    def hrefused(self, fn, *a, **kw):
-        tabs = ("hiv_cases", "hiv_viral_loads", "hiv_counselling")
+    def trefused(self, fn, *a, **kw):
+        tabs = ("transfusions", "transfusion_observations", "blood_units")
         snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
-        kw.setdefault("now", day())
-        with self.assertRaises(H.HivError) as cm:
+        kw.setdefault("now", at(30))
+        with self.assertRaises(BB.BloodError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
         self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
         return str(cm.exception)
 
 
-class Schedule(Svc):
-    def test_start_art_is_due(self):
-        c = self.case(art=None, regimen="")
-        self.assertEqual((self.show()["due"], self.show()["next_vl"]), (["start_art"], None))
-        H.start_art(self.conn, self.clinic, self.user("asst"), c, iso(-10), "TLD", now=day())
+class Issue(Svc):
+    def test_issue_rules(self):
+        u = self.unit("U-1", abo="A", rhd="pos", expires=10)
+        a = self.user("asst")
+        self.assertIn("two samples", self.trefused(TR.issue, a, 1, u))
+        self.grp(on=-5, rhd="neg")
+        self.grp(on=-1, rhd="neg")
+        self.assertIn("does not suit", self.trefused(TR.issue, a, 1, u))           # an RhD negative person
+        old = self.unit("U-old", abo="A", rhd="neg", expires=0, received=-3)
+        self.assertIn("expired", self.trefused(TR.issue, a, 1, old, now=at(24 * 60)))
+        self.assertIn("not in stock", self.trefused(TR.issue, a, 1, 9999))
+        self.assertIn("person was not found", self.trefused(TR.issue, a, 3, old))
+        self.assertIn("clinical staff", self.trefused(TR.issue, self.user("desk"), 1, old))
+        t = TR.issue(self.conn, self.clinic, a, 1, old, now=at(0))
         self.conn.commit()
-        s = self.show()
-        self.assertEqual((s["art_started_on"], s["regimen"], s["due"], s["next_vl"].isoformat()), (iso(-10), "TLD", [], iso(172)))
+        self.assertEqual(self.conn.execute("SELECT status FROM blood_units WHERE id = ?", (old,)).fetchone()[0], "issued")
+        self.assertEqual(self.conn.execute("SELECT patient_id, unit_id, issued_at, issued_by, outcome FROM transfusions WHERE id = ?", (t,)).fetchone()[:],
+                         (1, old, hm(0), a["id"], ""))
+        self.assertIn("not in stock", self.trefused(TR.issue, a, 1, old))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'transfusion.issue'").fetchone()[0], "red_cells")
 
-    def test_routine_schedule(self):
-        c = self.case(art=-181)
-        self.assertEqual(self.show()["due"], [])
-        self.assertEqual(self.show()["next_vl"].isoformat(), iso(1))
-        c2 = self.case(pid=2, art=-182, diag=-200)
-        self.assertEqual(self.show(2)["due"], ["viral_load"])
-        self.vl(c2, 40, -1)                                          # the 6-month test
-        self.assertEqual((self.show(2)["due"], self.show(2)["next_vl"].isoformat()), ([], iso(-182 + 365)))
-        self.vl(c, 0, -2)
-        self.vl(c, 0, -1)
-        self.assertEqual(self.show()["next_vl"].isoformat(), iso(364))  # two tests: then a year after the last
+    def test_bedside_check(self):
+        t, u = self.issued()
+        a, d = self.user("asst"), self.user("dent")
+        for args, words in (((a, t, d["id"], "U-2"), "does not match"), ((a, t, a["id"], "U-1"), "another person"),
+                            ((a, t, self.user("desk")["id"], "U-1"), "second checker"), ((a, t, self.user("mgr2")["id"], "U-1"), "second checker"),
+                            ((a, t, None, "U-1"), "second checker"), ((self.user("desk"), t, d["id"], "U-1"), "clinical staff"),
+                            ((a, 9999, d["id"], "U-1"), "not found"), ((a, t, d["id"], "u-1"), "does not match")):
+            self.assertIn(words, self.trefused(TR.bedside_check, *args), args[2:])
+        self.assertIn("Check the unit at the bedside", self.trefused(TR.start, a, t, hm(10)))
+        self.check(t, number=" U-1 ")
+        self.assertEqual(self.conn.execute("SELECT checked_at, checked_by, second_checker FROM transfusions WHERE id = ?", (t,)).fetchone()[:], (hm(5), a["id"], d["id"]))
+        self.assertIn("already been checked", self.trefused(TR.bedside_check, a, t, d["id"], "U-1"))
 
-    def test_late_first_test_counts_as_the_year_test(self):
-        c = self.case(art=-380)
-        self.vl(c, 0, -60)                                           # 320 days after the start: within 60 days of the 12-month mark
-        self.assertEqual(self.show()["next_vl"].isoformat(), iso(305))
-        c2 = self.case(pid=2, art=-380, diag=-390)
-        self.vl(c2, 0, -76)                                          # 304 days after the start: still the 6-month test, done late
-        self.assertEqual(self.show(2)["next_vl"].isoformat(), iso(-380 + 365))
-        self.assertEqual(self.show(2)["due"], ["viral_load"])
-
-    def test_high_viral_load_and_failure(self):
-        c = self.case(art=-400)
-        self.vl(c, 1000, -300)
-        self.assertEqual(self.show()["due"], ["viral_load"])          # 1,000 is suppressed; a year after it is due
-        self.vl(c, 1001, -100)
-        s = self.show()
-        self.assertEqual((s["due"], s["next_vl"].isoformat(), s["overdue"]), (["counselling", "repeat_vl"], iso(-9), False))
-        self.assertEqual(self.show(now=day() - timedelta(days=12))["due"], ["counselling"])
-        self.eac(c, -95)
-        self.assertEqual(self.show()["due"], ["repeat_vl"])
-        self.vl(c, 5000, -15)                                         # 85 days later: too soon to call it failure
-        self.assertEqual(self.show()["due"], ["counselling"])
-        H.strike_viral_load(self.conn, self.clinic, self.user("dent"), self.conn.execute("SELECT id FROM hiv_viral_loads ORDER BY id DESC").fetchone()[0], "wrong_value", now=day())
+    def test_check_refused_when_group_no_longer_confirmed(self):
+        t, u = self.issued()
+        g = self.conn.execute("SELECT id FROM blood_groupings ORDER BY id DESC").fetchone()[0]
+        BB.strike_grouping(self.conn, self.clinic, self.user(), g, "wrong_value", now=day())
         self.conn.commit()
-        self.vl(c, 5000, -5)                                          # 95 days later, counselling between: failure
-        self.assertEqual(self.show()["due"], ["review_switch", "counselling"])
-        self.eac(c, 0)
-        self.assertEqual(self.show()["due"], ["review_switch"])
-        self.vl(c, 0, 0)
-        self.assertEqual(self.show()["due"], [])
+        self.assertIn("two samples", self.trefused(TR.bedside_check, self.user("asst"), t, self.user("dent")["id"], "U-1"))
 
-    def test_failure_needs_counselling_between(self):
-        c = self.case(art=-400)
-        self.vl(c, 2000, -200)
-        self.eac(c, -201)
-        self.vl(c, 3000, -50)
-        self.assertNotIn("review_switch", self.show()["due"])
-        c2 = self.case(pid=2, art=-400, diag=-410)
-        self.vl(c2, 2000, -200)
-        self.eac(c2, -200)
-        self.vl(c2, 3000, -110)
-        self.assertIn("review_switch", self.show(2)["due"])
 
-    def test_overdue_repeat(self):
-        c = self.case(art=-400)
-        self.vl(c, 5000, -182)
-        self.assertFalse(self.show()["overdue"])
-        c2 = self.case(pid=2, art=-400, diag=-410)
-        self.vl(c2, 5000, -183)
-        self.assertTrue(self.show(2)["overdue"])
-        self.assertEqual(H.suppressed(1000), True)
-        self.assertEqual(H.suppressed(1001), False)
-
-    def test_closed_cases_owe_nothing(self):
-        c = self.case(art=None)
-        H.close(self.conn, self.clinic, self.user("asst"), c, "transferred_out", iso(0), now=day())
+class Running(Svc):
+    def test_start_needs_a_baseline(self):
+        t, u = self.issued()
+        self.check(t)
+        a = self.user("asst")
+        self.assertIn("baseline", self.trefused(TR.start, a, t, hm(10)))
+        self.obs(t, -50, now=5)
+        self.assertIn("baseline", self.trefused(TR.start, a, t, hm(30)))     # 80 minutes after the only set
+        self.assertIn("baseline", self.trefused(TR.start, a, t, hm(11)))     # 61 minutes after the only set
+        self.assertIn("clinical staff", self.trefused(TR.start, self.user("desk"), t, hm(10)))
+        self.obs(t, 20, now=25)                                              # a set after the start time is not a baseline
+        self.assertIn("baseline", self.trefused(TR.start, a, t, hm(15)))
+        self.assertIn("before the bedside check", self.trefused(TR.start, a, t, hm(4)))
+        self.assertIn("future", self.trefused(TR.start, a, t, hm(40)))
+        self.assertIn("2026-12-31", self.trefused(TR.start, a, t, "now"))
+        TR.start(self.conn, self.clinic, a, t, hm(10), now=at(30))          # 60 minutes after the set: still within the hour
         self.conn.commit()
-        h = H.for_patient(self.conn, self.clinic, 1, now=day())
-        self.assertEqual((h["open"], h["cases"][0]["due"]), (None, []))
+        self.assertIn("already started", self.trefused(TR.start, a, t, hm(10)))
+        self.assertIn("already started", self.trefused(TR.not_used, a, t))
+
+    def test_observations(self):
+        t, u = self.issued()
+        a = self.user("asst")
+        good = ("36.8", 80, 120, 70, 16)
+        for vals, kw, words in ((("hot", 80, 120, 70, 16), {}, "temperature"), (("50", 80, 120, 70, 16), {}, "temperature"), (("45.1", 80, 120, 70, 16), {}, "temperature"),
+                                (("36.8", 10, 120, 70, 16), {}, "pulse"), (("36.8", "80", 120, 70, 16), {}, "pulse"),
+                                (("36.8", 80, 301, 70, 16), {}, "systolic"), (("36.8", 80, 120, 201, 16), {}, "diastolic"),
+                                (("36.8", 80, 120, 120, 16), {}, "lower blood pressure"), (("36.8", 80, 120, 70, 3), {}, "breathing rate"),
+                                (good, {"taken_at": hm(-61)}, "before this unit was issued"), (good, {"taken_at": hm(31)}, "future"),
+                                (good, {"taken_at": "x"}, "2026-12-31")):
+            self.assertIn(words, self.trefused(TR.observe, a, t, *vals, **kw), (vals, kw))
+        o = TR.observe(self.conn, self.clinic, a, t, "37.25", 90, 110, 60, 18, hm(-60), now=at(30))
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT taken_at, temperature, pulse, systolic, diastolic, resp_rate FROM transfusion_observations WHERE id = ?", (o,)).fetchone()[:],
+                         (hm(-60), 37.2 if round(37.25, 1) == 37.2 else 37.3, 90, 110, 60, 18))
+        self.assertIn("clinical staff", self.trefused(TR.observe, self.user("desk"), t, *good))
+
+    def test_finish(self):
+        t, u = self.running()
+        a = self.user("asst")
+        for args, kw, words in (((a, t, "done"), {}, "how the transfusion ended"), ((a, t, "stopped_reaction"), {}, "at least one sign"),
+                                ((a, t, "stopped_reaction", ["sneezing"]), {}, "from the list"), ((a, t, "given", ["fever"]), {}, "go with a transfusion stopped"),
+                                ((a, t, "stopped_other"), {}, "Say why"), ((a, t, "given"), {"ended_at": hm(9)}, "before the start"),
+                                ((a, t, "given"), {"note": "x" * 301}, "300 characters")):
+            self.assertIn(words, self.trefused(TR.finish, *args, **kw), (args[2:], kw))
+        self.assertIn("clinical staff", self.trefused(TR.finish, self.user("desk"), t, "given"))
+        TR.finish(self.conn, self.clinic, a, t, "stopped_reaction", ["rigors", "fever"], hm(25), " Shivering ", now=at(30))
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT ended_at, outcome, reaction_signs, note FROM transfusions WHERE id = ?", (t,)).fetchone()[:],
+                         (hm(25), "stopped_reaction", "fever,rigors", "Shivering"))
+        self.assertEqual(self.conn.execute("SELECT status FROM blood_units WHERE id = ?", (u,)).fetchone()[0], "transfused")
+        self.assertIn("already finished", self.trefused(TR.finish, a, t, "given"))
+        self.assertEqual(TR.for_patient(self.conn, self.clinic, 1, now=at(30))[0]["missing"], ["fifteen"])   # ended before 15 minutes were up
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'transfusion.finish'").fetchone()[0], "stopped_reaction")
+        t2, u2 = self.issued(number="U-2")
+        self.assertIn("not started", self.trefused(TR.finish, a, t2, "given"))
+
+    def test_not_used(self):
+        t, u = self.issued()
+        a = self.user("asst")
+        self.assertIn("300 characters", self.trefused(TR.not_used, a, t, "x" * 301))
+        self.assertIn("clinical staff", self.trefused(TR.not_used, self.user("desk"), t))
+        TR.not_used(self.conn, self.clinic, a, t, "Patient refused", now=at(20))
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT status, discard_reason, discarded_on FROM blood_units WHERE id = ?", (u,)).fetchone()[:],
+                         ("discarded", "returned_late", iso(0)))
+        self.assertIn("already finished", self.trefused(TR.not_used, a, t))
+        self.assertIn("not used", self.trefused(TR.observe, a, t, "36.8", 80, 120, 70, 16))
+        self.assertEqual(TR.for_patient(self.conn, self.clinic, 1, now=at(300))[0]["over_limit"], False)
 
 
-class Checks(Svc):
-    def test_open_checks(self):
-        asst = self.user("asst")
-        self.assertIn("clinical staff", self.hrefused(H.open_case, self.user("desk"), 1, iso(0)))
-        for args, words in (((9999, iso(0)), "not found"), ((3, iso(0)), "not found"), ((1, "x"), "2026-12-31"), ((1, iso(1)), "future"),
-                            ((1, iso(-50 * 366 - 1)), "too long ago"), ((1, iso(-5), iso(-6)), "before the diagnosis"),
-                            ((1, iso(-5), iso(1)), "future"), ((1, iso(-5), None, "x" * 61), "60 characters")):
-            self.assertIn(words, self.hrefused(H.open_case, asst, *args))
-        c = self.case(regimen="  TLD  ")
-        self.assertEqual(self.conn.execute("SELECT regimen FROM hiv_cases").fetchone()[0], "TLD")
-        self.assertIn("already on the register", self.hrefused(H.open_case, asst, 1, iso(0)))
-        self.conn.execute("UPDATE patients SET anonymised_on = '2026-12-01' WHERE id = 2")
-        self.assertIn("anonymised", self.hrefused(H.open_case, asst, 2, iso(0)))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'hiv.open'").fetchone()[0], "")
-        self.assertTrue(c)
+class Flags(Svc):
+    def test_missing_and_over_limit(self):
+        t, u = self.running(start=10)
+        show = lambda m: TR.for_patient(self.conn, self.clinic, 1, now=at(m))[0]
+        self.assertEqual((show(30)["missing"], show(30)["step"]), ([], "running"))
+        self.assertEqual(show(41)["missing"], ["fifteen"])
+        self.obs(t, 19, now=45)                                         # 9 minutes in: too early to count as the 15-minute set
+        self.obs(t, 20 + 21, now=45)                                    # 31 minutes in: too late to count as the 15-minute set
+        self.assertEqual(show(45)["missing"], ["fifteen"])
+        self.obs(t, 20, now=45)                                         # 10 minutes in: counts
+        self.assertEqual(show(45)["missing"], [])
+        self.assertFalse(show(240)["over_limit"])
+        self.assertTrue(show(241)["over_limit"])
+        TR.finish(self.conn, self.clinic, self.user("asst"), t, "given", ended_at=hm(130), now=at(130))
+        self.conn.commit()
+        self.assertEqual(show(190)["missing"], [])
+        self.assertEqual(show(191)["missing"], ["end"])
+        self.assertFalse(show(500)["over_limit"])
+        self.assertEqual([x["id"] for x in TR.board(self.conn, self.clinic, now=at(191))], [t])
+        self.obs(t, 190, now=191)
+        self.assertEqual(show(191)["missing"], [])
+        self.assertEqual(TR.board(self.conn, self.clinic, now=at(191)), [])
+        t2, u2 = self.issued(number="U-2", minute=200)
+        b = TR.board(self.conn, self.clinic, now=at(210))
+        self.assertEqual([(x["id"], x["step"], x["name"]) for x in b], [(t2, "check", "Ama Mensah")])
+        self.assertEqual(TR.board(self.conn, self.other, now=at(210)), [])
 
-    def test_art_and_regimen_checks(self):
-        asst = self.user("asst")
-        c = self.case(art=None, regimen="")
-        self.assertIn("clinical staff", self.hrefused(H.start_art, self.user("desk"), c, iso(0)))
-        self.assertIn("before the diagnosis", self.hrefused(H.start_art, asst, c, iso(-401)))
-        self.assertIn("not found", self.hrefused(H.start_art, asst, 9999, iso(0)))
-        self.assertIn("start of ART first", self.hrefused(H.set_regimen, asst, c, "TLD"))
-        self.assertIn("start of ART first", self.hrefused(H.add_viral_load, asst, c, 10, iso(0)))
-        H.start_art(self.conn, self.clinic, asst, c, None, "", now=day())
+    def test_over_limit_when_finished_late(self):
+        t, u = self.running(start=10)
+        TR.finish(self.conn, self.clinic, self.user("asst"), t, "given", ended_at=hm(241), now=at(245))
         self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT art_started_on FROM hiv_cases").fetchone()[0], iso(0))
-        self.assertIn("already started", self.hrefused(H.start_art, asst, c, iso(0)))
-        self.assertIn("Give the regimen", self.hrefused(H.set_regimen, asst, c, "  "))
-        self.assertIn("60 characters", self.hrefused(H.set_regimen, asst, c, "x" * 61))
-        self.assertIn("clinical staff", self.hrefused(H.set_regimen, self.user("desk"), c, "TLD"))
-        H.set_regimen(self.conn, self.clinic, asst, c, "TLD", now=day())
-        self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT regimen FROM hiv_cases").fetchone()[0], "TLD")
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM audit_log WHERE action IN ('hiv.art_start', 'hiv.regimen') AND detail = ''").fetchone()[0], 2)
-
-    def test_viral_load_and_counselling_checks(self):
-        asst = self.user("asst")
-        c = self.case(art=-100)
-        self.assertIn("clinical staff", self.hrefused(H.add_viral_load, self.user("desk"), c, 10, iso(0)))
-        for args, words in (((c, -1, iso(0)), "whole number"), ((c, 10_000_001, iso(0)), "whole number"), ((c, "10", iso(0)), "whole number"),
-                            ((c, 10, iso(-101)), "before the start of ART"), ((c, 10, iso(1)), "future"), ((9999, 10, iso(0)), "not found")):
-            self.assertIn(words, self.hrefused(H.add_viral_load, asst, *args))
-        self.vl(c, 0, 0)
-        self.vl(c, 10_000_000, -100)
-        self.assertIn("already a viral load", self.hrefused(H.add_viral_load, asst, c, 10, iso(0)))
-        self.assertIn("clinical staff", self.hrefused(H.add_counselling, self.user("desk"), c, iso(0)))
-        self.assertIn("300 characters", self.hrefused(H.add_counselling, asst, c, iso(0), "x" * 301))
-        self.assertIn("future", self.hrefused(H.add_counselling, asst, c, iso(1)))
-        self.eac(c, 0, "  Spoke about doses  ")
-        self.assertEqual(self.conn.execute("SELECT note FROM hiv_counselling").fetchone()[0], "Spoke about doses")
-        self.assertIn("already a counselling", self.hrefused(H.add_counselling, asst, c, iso(0)))
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM audit_log WHERE action IN ('hiv.viral_load', 'hiv.counselling') AND detail = ''").fetchone()[0], 3)
-
-    def test_close_and_strike(self):
-        asst, dent = self.user("asst"), self.user("dent")
-        c = self.case()
-        v = self.vl(c, 50, -10)
-        s = self.eac(c, -5)
-        self.assertIn("clinical staff", self.hrefused(H.close, self.user("desk"), c, "died", iso(0)))
-        self.assertIn("from the list", self.hrefused(H.close, asst, c, "cured", iso(0)))
-        self.assertIn("before the diagnosis", self.hrefused(H.close, asst, c, "died", iso(-401)))
-        for fn, rid in ((H.strike_viral_load, v), (H.strike_counselling, s)):
-            self.assertIn("dentist or a manager", self.hrefused(fn, asst, rid, "duplicate"))
-            self.assertIn("not found", self.hrefused(fn, dent, 9999, "duplicate"))
-            self.assertIn("from the list", self.hrefused(fn, dent, rid, "oops"))
-            fn(self.conn, self.clinic, dent, rid, "duplicate", now=day())
-            self.conn.commit()
-            self.assertIn("not found", self.hrefused(fn, dent, rid, "duplicate"))
-        self.assertEqual(self.conn.execute("SELECT void_reason, voided_at FROM hiv_viral_loads").fetchone()[:], ("duplicate", iso(0)))
-        H.close(self.conn, self.clinic, asst, c, "lost", None, now=day())
-        self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT outcome, closed_on FROM hiv_cases").fetchone()[:], ("lost", iso(0)))
-        for fn, a in ((H.close, ("died", iso(0))), (H.add_viral_load, (10, iso(0))), (H.add_counselling, (iso(0),)), (H.start_art, (iso(0),))):
-            self.assertIn("closed", self.hrefused(fn, asst, c, *a))
-        self.assertIn("dentist or a manager", self.hrefused(H.strike_case, asst, c, "duplicate"))
-        H.strike_case(self.conn, self.clinic, dent, c, "wrong_person", now=day())
-        self.conn.commit()
-        self.assertIn("not found", self.hrefused(H.strike_case, dent, c, "duplicate"))
-        self.assertIn("not found", self.hrefused(H.add_counselling, asst, c, iso(0)))
-        self.case()                                                   # a struck case leaves room for a new one
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'hiv.close'").fetchone()[0], "lost")
-
-
-class Register(Svc):
-    def test_board_and_report(self):
-        c1 = self.case(pid=1, art=-400)
-        self.vl(c1, 20, -30)
-        c2 = self.case(pid=2, art=None, diag=-10)
-        b = H.board(self.conn, self.clinic, now=day())
-        self.assertEqual([(r["id"], r["name"], r["due"]) for r in b["rows"]], [(c2, "Kofi Young", ["start_art"]), (c1, "Ama Mensah", [])])
-        self.assertEqual(b["measures"], {"open": 2, "on_art": 1, "tested": 1, "suppressed": 1})
-        self.vl(c1, 4000, 0)
-        b = H.board(self.conn, self.clinic, now=day())
-        self.assertEqual([r["id"] for r in b["rows"]], [c1, c2])
-        self.assertEqual(b["measures"]["suppressed"], 0)
-        self.conn.execute("UPDATE hiv_viral_loads SET sampled_on = ? WHERE copies = 4000", (iso(-366),))
-        self.conn.execute("UPDATE hiv_viral_loads SET sampled_on = ? WHERE copies = 20", (iso(-367),))
-        self.conn.commit()
-        self.assertEqual(H.board(self.conn, self.clinic, now=day())["measures"]["tested"], 0)
-        H.close(self.conn, self.clinic, self.user("asst"), c2, "died", iso(0), now=day())
-        self.conn.commit()
-        self.assertEqual([r["id"] for r in H.board(self.conn, self.clinic, now=day())["rows"]], [c1])
-        self.assertEqual(H.board(self.conn, self.other, now=day()), {"rows": [], "measures": {"open": 0, "on_art": 0, "tested": 0, "suppressed": 0}})
-        r = H.report(self.conn, self.clinic, iso(-400), iso(0))
-        self.assertEqual((r["diagnosed"], r["started"], r["loads"], r["suppressed"], r["closed"], r["outcomes"]["died"]), (2, 1, 2, 1, 1, 1))
-        self.assertEqual(H.report(self.conn, self.clinic, iso(-9), iso(0))["diagnosed"], 0)
-        self.assertEqual(H.report(self.conn, self.clinic, iso(-10), iso(-10))["diagnosed"], 1)
-        H.strike_case(self.conn, self.clinic, self.user("dent"), c1, "duplicate", now=day())
-        self.conn.commit()
-        r = H.report(self.conn, self.clinic, iso(-400), iso(0))
-        self.assertEqual((r["diagnosed"], r["started"], r["loads"]), (1, 0, 0))
-        for s_, e_, words in (("x", iso(0), "2026-12-31"), (iso(0), iso(-1), "before the start"), (iso(-732), iso(0), "two years")):
-            with self.assertRaises(H.HivError) as cm:
-                H.report(self.conn, self.clinic, s_, e_)
-            self.assertIn(words, str(cm.exception))
+        r = TR.for_patient(self.conn, self.clinic, 1, now=at(300))[0]
+        self.assertEqual((r["over_limit"], r["minutes"]), (True, 241))
 
 
 class Database(Svc):
-    def test_checks_privacy_merge(self):
-        c = self.case(regimen="TLD")
-        self.vl(c, 10, -5)
-        self.eac(c, -5, "Private words")
-        for sql in ("UPDATE hiv_cases SET outcome = 'cured'", "UPDATE hiv_cases SET outcome = 'died'", "UPDATE hiv_cases SET art_started_on = '2020-01-01'",
-                    "UPDATE hiv_viral_loads SET copies = -1", "UPDATE hiv_counselling SET void_reason = 'duplicate'",
-                    "INSERT INTO hiv_cases(clinic_id, patient_id, diagnosed_on, recorded_by) VALUES (1, 1, '2026-12-08', 1)"):
+    def test_checks_and_privacy(self):
+        t, u = self.issued()
+        for sql in ("UPDATE transfusions SET started_at = '2026-12-08 10:00'", "UPDATE transfusions SET checked_at = '2026-12-08 10:00'",
+                    "UPDATE transfusions SET outcome = 'given'", "UPDATE transfusions SET reaction_signs = 'fever'",
+                    f"INSERT INTO transfusions(clinic_id, patient_id, unit_id, issued_at, issued_by) VALUES (1, 2, {u}, '2026-12-08 10:00', 1)"):
             with self.assertRaises(Exception, msg=sql):
                 self.conn.execute(sql)
             self.conn.rollback()
-        self.assertIn("hiv_cases", privacy.DIRECT)
-        self.assertEqual((privacy.CHILD["hiv_viral_loads"], privacy.CHILD["hiv_counselling"]), (("case_id", "hiv_cases"), ("case_id", "hiv_cases")))
-        c2 = self.case(pid=2)
-        with self.assertRaises(merge.MergeError) as cm:
-            merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
-        self.assertIn("HIV case", str(cm.exception))
+        a = self.user("asst")["id"]
+        with self.assertRaises(Exception):
+            self.conn.execute("UPDATE transfusions SET checked_at = '2026-12-08 10:00', checked_by = ?, second_checker = ?", (a, a))
         self.conn.rollback()
-        H.close(self.conn, self.clinic, self.user("asst"), c2, "transferred_out", iso(0), now=day())
-        self.conn.commit()
-        merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
-        self.conn.commit()
-
-    def test_anonymise_clears(self):
-        c = self.case(regimen="TLD")
-        self.eac(c, -5, "Private words")
-        c2 = self.case(pid=2, regimen="Kept")
-        self.eac(c2, -5, "Kept too")
+        self.assertIn("transfusions", privacy.DIRECT)
+        self.assertEqual(privacy.CHILD["transfusion_observations"], ("transfusion_id", "transfusions"))
+        TR.not_used(self.conn, self.clinic, self.user("asst"), t, "Named nurse", now=at(10))
         privacy.anonymise(self.conn, self.clinic, self.user("mgr")["id"], 1, "Asked to be forgotten", privacy.ANONYMISE_WORD)
         self.conn.commit()
-        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT patient_id, regimen FROM hiv_cases ORDER BY patient_id")], [(1, ""), (2, "Kept")])
-        self.assertEqual([r[0] for r in self.conn.execute("SELECT note FROM hiv_counselling ORDER BY id")], ["", "Kept too"])
+        self.assertEqual(self.conn.execute("SELECT note FROM transfusions").fetchone()[0], "")
 
 
 class Pages(Svc):
     def test_pages(self):
-        asst = self.login("asst")
-        self.assertIn("/hiv/patient/2", self.page(asst, "/patients/2"))
-        self.assertIn("/hiv", self.page(asst, "/registers"))
-        self.assertIn("Add to the register", self.page(asst, "/hiv/patient/2"))
-        bad = self.post(asst, "/hiv/patient/2", {"diagnosed_on": "2099-01-01"}, follow_redirects=True)
-        self.assertIn("future", bad.get_data(as_text=True))
-        self.post(asst, "/hiv/patient/2", {"diagnosed_on": iso(0), "art_started_on": "", "regimen": ""})
-        c = self.conn.execute("SELECT id FROM hiv_cases").fetchone()[0]
-        page = self.page(asst, "/hiv/patient/2")
-        for word in ("Record the start of ART", "Start ART"):
-            self.assertIn(word, page)
-        self.post(asst, f"/hiv/case/{c}/art", {"started_on": iso(0), "regimen": "<b>TLD</b>"})
-        self.assertIn("&lt;b&gt;TLD&lt;/b&gt;", self.page(asst, "/hiv/patient/2"))
-        bad = self.post(asst, f"/hiv/case/{c}/viral-load", {"sampled_on": iso(0), "copies": ""}, follow_redirects=True)
-        self.assertIn("whole number", bad.get_data(as_text=True))
-        self.post(asst, f"/hiv/case/{c}/viral-load", {"sampled_on": iso(0), "copies": "12,000"})
-        self.assertEqual(self.conn.execute("SELECT copies FROM hiv_viral_loads").fetchone()[0], 12000)
-        self.post(asst, f"/hiv/case/{c}/counselling", {"held_on": iso(0), "note": "<i>x</i>"})
-        self.post(asst, f"/hiv/case/{c}/regimen", {"regimen": "TLD"})
-        page = self.page(asst, "/hiv/patient/2")
-        for word in ("Not suppressed (over 1,000 copies/ml)", "&lt;i&gt;x&lt;/i&gt;", "Next viral load from"):
-            self.assertIn(word, page)
-        board = self.page(asst, "/hiv")
-        for word in ("Kofi Young", "Over a period", "On ART"):
-            self.assertIn(word, board)
-        self.assertIn("Pick at most two years", self.page(asst, f"/hiv?start={iso(-800)}&end={iso(0)}"))
-        dent = self.login("dent")
-        v = self.conn.execute("SELECT id FROM hiv_viral_loads").fetchone()[0]
-        s = self.conn.execute("SELECT id FROM hiv_counselling").fetchone()[0]
-        self.post(dent, f"/hiv/viral-load/{v}/strike", {"reason": "duplicate"})
-        self.post(dent, f"/hiv/counselling/{s}/strike", {"reason": "duplicate"})
-        self.post(asst, f"/hiv/case/{c}/close", {"outcome": "transferred_out", "closed_on": iso(0)})
-        self.assertEqual(self.conn.execute("SELECT outcome FROM hiv_cases").fetchone()[0], "transferred_out")
-        self.post(dent, f"/hiv/case/{c}/strike", {"reason": "duplicate"})
-        self.assertEqual(self.conn.execute("SELECT void_reason FROM hiv_cases").fetchone()[0], "duplicate")
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM hiv_viral_loads WHERE void_reason = ''").fetchone()[0], 0)
-        for url in ("/hiv/patient/3", "/hiv/case/9999/art", "/hiv/case/9999/regimen", "/hiv/case/9999/viral-load", "/hiv/case/9999/counselling",
-                    "/hiv/case/9999/close", "/hiv/case/9999/strike", "/hiv/viral-load/9999/strike", "/hiv/counselling/9999/strike"):
-            self.assertEqual(self.post(asst, url, {"reason": "duplicate"}).status_code, 404, url)
-        self.assertEqual(asst.get("/hiv/patient/3").status_code, 404)
-        self.assertNotEqual(self.login("desk").get("/hiv").status_code, 200)
-        self.assertNotEqual(self.login("desk").get("/hiv/patient/2").status_code, 200)
-
-
-class Gaps(Svc):
-    def test_struck_counselling_does_not_count(self):
-        c = self.case(art=-400)
-        self.vl(c, 5000, -10)
-        s = self.eac(c, -5)
-        self.assertEqual(self.show()["due"], [])
-        H.strike_counselling(self.conn, self.clinic, self.user("dent"), s, "wrong_value", now=day())
+        self.grp(on=-5)
+        self.grp(on=-1)
+        u = BB.receive_unit(self.conn, self.clinic, self.user("asst"), "<i>U9</i>", "red_cells", "A", "pos", iso(400), iso(0), now=day())
         self.conn.commit()
-        self.assertEqual(self.show()["due"], ["counselling"])
-
-    def test_same_day_counselling_counts(self):
-        c = self.case(art=-400)
-        self.vl(c, 5000, -10)
-        self.eac(c, -10)
-        self.assertEqual(self.show()["due"], [])
-
-    def test_suppressed_before_is_no_failure(self):
-        c = self.case(art=-400)
-        self.vl(c, 500, -200)
-        self.eac(c, -150)
-        self.vl(c, 5000, -50)
-        self.assertEqual(self.show()["due"], ["counselling"])
-
-    def test_repeat_due_on_the_day(self):
-        c = self.case(art=-400)
-        self.vl(c, 5000, -91)
-        self.eac(c, -90)
-        self.assertEqual(self.show()["due"], ["repeat_vl"])
-        c2 = self.case(pid=2, art=-400, diag=-410)
-        self.vl(c2, 5000, -90)
-        self.eac(c2, -90)
-        self.assertEqual(self.show(2)["due"], [])
-
-    def test_first_test_on_the_early_line(self):
-        c = self.case(art=-400)
-        self.vl(c, 0, -400 + 305)                                     # exactly 60 days before the 12-month mark: counts as the year test
-        self.assertEqual(self.show()["next_vl"].isoformat(), iso(-400 + 305 + 365))
+        asst = self.login("asst")
+        self.assertIn("Issue for this person", self.page(asst, "/blood/patient/1"))
+        self.post(asst, "/blood/patient/1/issue", {"unit_id": str(u)})
+        t = self.conn.execute("SELECT id FROM transfusions").fetchone()[0]
+        page = self.page(asst, "/blood/patient/1")
+        for word in ("Waiting for the bedside check", "Record the bedside check", "Dent"):
+            self.assertIn(word, page)
+        self.assertIn("/blood/patient/1", self.page(asst, "/blood/transfusions"))
+        bad = self.post(asst, f"/blood/transfusion/{t}/check", {"unit_number": "U9", "second": str(self.user("dent")["id"])}, follow_redirects=True)
+        self.assertIn("does not match", bad.get_data(as_text=True))
+        self.post(asst, f"/blood/transfusion/{t}/check", {"unit_number": "<i>U9</i>", "second": str(self.user("dent")["id"])})
+        self.post(asst, f"/blood/transfusion/{t}/observe", {"temperature": "36.9", "pulse": "80", "systolic": "120", "diastolic": "70", "resp_rate": "16"})
+        self.post(asst, f"/blood/transfusion/{t}/start", {})
+        self.assertIsNotNone(self.conn.execute("SELECT started_at FROM transfusions").fetchone()[0])
+        self.post(asst, f"/blood/transfusion/{t}/finish", {"outcome": "stopped_reaction", "signs": ["fever", "itching"], "note": "<b>n</b>"})
+        page = self.page(asst, "/blood/patient/1")
+        for word in ("Stopped: suspected reaction", "Itching or rash", "&lt;b&gt;n&lt;/b&gt;", "&lt;i&gt;U9&lt;/i&gt;"):
+            self.assertIn(word, page)
+        for url in ("/blood/transfusion/9999/check", "/blood/transfusion/9999/observe", "/blood/transfusion/9999/start", "/blood/transfusion/9999/finish",
+                    "/blood/transfusion/9999/not-used", "/blood/patient/3/issue"):
+            self.assertEqual(self.post(asst, url, {"unit_id": "1"}).status_code, 404, url)
+        self.assertNotEqual(self.login("desk").get("/blood/transfusions").status_code, 200)

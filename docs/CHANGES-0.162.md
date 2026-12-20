@@ -1,36 +1,43 @@
-# Changes in 0.162: food and drink chart
+# Changes in 0.162: pressure ulcer prevention and care
 
-The 'MUST' screen (0.159) tells staff, for a person at medium risk, to record food intake for 3 days and then decide whether intake is adequate.
-There was nowhere to record it. This version adds the chart and its review.
+Pressure ulcers (bed sores) that start in hospital are a common measure of nursing care. Wards (0.81) and nursing (0.90) had no record of pressure
+ulcer risk, turning or ulcers. This version adds one, built on NICE guideline CG179 (pressure ulcers: prevention and management) and the
+international classification of pressure injuries (NPIAP, EPUAP and PPPIA, 2019).
 
 ## What changes
 
-- **Food and drink chart** for each stay (`/food/visit/<id>`, linked from the nutrition pages), for clinical staff:
-  - each meal or snack (breakfast, mid-morning, lunch, afternoon, supper, evening, other) with how much was eaten (none, a quarter, half,
-    three quarters, all), whether a nutritional supplement was taken, and drinks in millilitres;
-  - an entry put in by mistake is struck out with a reason and stays on the chart, crossed out;
-  - the chart by day, newest first, with the drinks total and the share of meals with half or more eaten.
-- **Review after 3 days**: once 3 days have passed since a medium-risk screen, a clinician records whether intake was adequate. The software
-  does not decide that; the clinician does.
-- **Board** (`/food`): people on a 3-day chart, with the day they are on or "review due", and people whose latest review found intake
-  inadequate.
+- **Pressure ulcer care** page for each inpatient stay or day case going on, for adults aged 18 or over:
+  - risk assessments: not at risk, at risk or high risk, by clinical judgement or with a scale (Braden, Waterlow or Norton) and its score, and
+    whether the skin was assessed by a trained professional; the first is on admission and later ones are reassessments;
+  - each change of position, with the hours since the last one against the limit (at least every 6 hours at risk, every 4 hours at high risk);
+  - pressure ulcers: where (a word or two), the category (1 to 4, unstageable, deep tissue injury, or a mucous membrane ulcer without a
+    category), whether it was there on admission, and whether a medical device caused it; an ulcer can be marked healed.
+- **Pressure ulcer care** board (`/pressure`, linked from the wards page): changes of position overdue, stays not assessed yet, and high risk with
+  no skin assessment.
+- **Pressure ulcer report** for up to a year: stays started for adults, the share assessed, how many were at risk and high risk at their
+  highest, the share of high risk with a skin assessment, and the ulcers by category, present on admission or acquired during the stay.
 
 ## Rules the code keeps
 
-- A meal needs how much was eaten, and the other way round; a supplement goes with a meal; drinks are whole millilitres from 1 to 3000; an
-  entry needs a meal or a drink; no entry before the stay began; one review per medium-risk screen, not before 3 days have passed.
-- The database refuses a meal without its portion, an empty entry, a supplement with no meal, drinks out of range, a struck entry without its
-  reason, time and person, and a second review of the same screen.
+- Only clinical staff; only on an inpatient stay or day case going on; only for adults with a date of birth.
+- A score only with a scale, and a scale always with a score (a whole number from 0 to 99); clinical judgement alone has no score.
+- An assessment cannot be before the stay began or the last assessment; a change of position needs an assessment, cannot be before the last
+  change or the assessment, and only one a minute; an ulcer cannot be found before the stay began, nor heal before it was found.
+- The database refuses a score without a scale (and the other way round), a second assessment on admission, two changes of position at the same
+  minute, an unknown category, an empty site and a healing time before the ulcer was found.
+- The activity log gives the risk and the category, never where the ulcer is. Anonymising a person clears where.
 
-## Source
+## Sources
 
-- BAPEN, 'MUST' flowchart and guide: in hospital, medium risk means observe by documenting dietary intake for 3 days; if adequate, little
-  concern and repeat screening; if inadequate, clinical concern: follow local policy, set goals, improve and increase overall intake.
+- NICE CG179: assess and document pressure ulcer risk for adults admitted to secondary care; consider a validated scale (Braden, Waterlow or
+  Norton) to support clinical judgement; reassess when clinical status changes; offer adults at high risk a skin assessment by a trained
+  healthcare professional; change the position of adults at risk at least every 6 hours and at high risk at least every 4 hours.
+- NPIAP, EPUAP and PPPIA international guideline (2019) classification: category or stage 1 to 4, unstageable, and suspected deep tissue injury;
+  mucosal membrane pressure injuries are recorded but not categorised; device-related injuries are categorised in the same way.
 
 ## Not in this version
 
-- No energy or protein counts, no menu or ward kitchen link, no fluid targets (fluid balance is 0.111 and stays separate), and no chart for
-  people who are not on a stay.
+- The scales' questions are not built in (each clinic records the result of the scale it uses); no wound photographs, dressings, mattress or
+  equipment record; no children's assessment; no link to the incident reports.
 
-Tests: `tests/test_v162.py` (8). Run alone, and with `tests.test_v09`, `tests.test_v57` and `tests.test_v159`, on SQLite: all passed. All 65
-deliberate breaks of the new code are caught. Not yet run on PostgreSQL or in a browser.
+Tests: `tests/test_v162.py` (10). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. Of 74 deliberate breaks of the new code, 73 are caught. The one left changes nothing: a blank score already becomes no score. Not yet run on PostgreSQL or in a browser.

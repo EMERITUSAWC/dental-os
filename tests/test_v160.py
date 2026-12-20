@@ -1,232 +1,289 @@
-"""v0.160: delirium screening with the 4AT for adults on a stay (alertness, AMT4, months backwards, acute change; 0 unlikely, 1 to 3 possible
-cognitive impairment, 4 or more possible delirium; a reason when a test could not be tried), the clinical assessment after a screen of 4 or
-more by a dentist or a manager; board and report (NICE CG103; the 4AT user guide). All data here is made up."""
+"""v0.160: screens for suspected sepsis in people aged 16 or over: the band from NEWS2 and the clinician's criteria (NICE NG253), the review, lactate and
+antibiotic times, what is overdue (antibiotics within 1 hour for high risk; review within 1 hour; lactate within 1 hour for moderate risk; an
+antibiotics decision within 6 hours for low risk), closing, board and report. All data here is made up."""
 from tests.test_v86 import Svc as Base, mins, stamp, TODAY
-from dental_os.services import delirium as DE, merge, privacy, visits as V
-
-CLEAR = ("normal", "none", "seven_plus", "no")
+from dental_os.services import merge, privacy, sepsis as S
 
 
 class Svc(Base):
     def setUp(self):
         super().setUp()
-        self.conn.execute("UPDATE patients SET dob = '1950-01-01' WHERE id IN (1, 2)")
+        self.conn.execute("UPDATE patients SET dob = '1980-01-01' WHERE id IN (1, 2)")
         self.conn.commit()
 
-    def person(self, dob="1945-01-01"):
-        pid = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, dob, phone) VALUES (1, 'Esi', 'Test', ?, '0200000000')",
-                                (dob,)).lastrowid
-        self.conn.commit()
-        return pid
-
-    def stay(self, pid=1, at=0, kind="inpatient"):
-        vid = V.arrive(self.conn, self.clinic, 1, pid, kind, now=mins(at))
+    def visit(self, pid=1, at=0):
+        vid = self.reg(pid=pid, mode="walk_in", at=at)
         self.conn.commit()
         return vid
 
-    def scr(self, vid, items=CLEAR, reason="", at=30):
-        s = DE.screen(self.conn, self.clinic, self.user("asst"), vid, *items, reason, at=stamp(mins(at)), now=mins(at))
+    def scr(self, vid, news2=7, at=5, **kw):
+        sid = S.screen(self.conn, self.clinic, self.user("dent"), vid, news2, at=stamp(mins(at)), now=mins(at), **kw)
         self.conn.commit()
-        return self.conn.execute("SELECT * FROM delirium_screens WHERE id = ?", (s,)).fetchone()
+        return sid
 
-    def drefused(self, fn, *a, **kw):
-        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM delirium_screens ORDER BY id")]
-        kw.setdefault("now", mins(3000))
-        with self.assertRaises(DE.DeliriumError) as cm:
+    def st(self, sid, name, at):
+        S.step(self.conn, self.clinic, self.user("asst"), sid, name, at=stamp(mins(at)), now=mins(at))
+        self.conn.commit()
+
+    def shut(self, sid, outcome="not_sepsis", at=200):
+        S.close(self.conn, self.clinic, self.user("dent"), sid, outcome, now=mins(at))
+        self.conn.commit()
+
+    def srefused(self, fn, *a, **kw):
+        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM sepsis_screens ORDER BY id")]
+        kw.setdefault("now", mins(300))
+        with self.assertRaises(S.SepsisError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
-        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM delirium_screens ORDER BY id")], snap)
+        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM sepsis_screens ORDER BY id")], snap)
         return str(cm.exception)
+
+    def person(self):
+        pid = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, dob, phone) VALUES (1, 'Esi', 'Test', '1970-01-01', '0200000000')").lastrowid
+        self.conn.commit()
+        return pid
+
+    def row(self, sid):
+        return self.conn.execute("SELECT * FROM sepsis_screens WHERE id = ?", (sid,)).fetchone()
+
+
+class Bands(Svc):
+    def test_band(self):
+        for args, want in (((7,), "high"), ((20,), "high"), ((6,), "moderate"), ((5,), "moderate"), ((4,), "low"), ((1,), "low"), ((0,), "very_low"),
+                           ((0, True), "high"), ((4, True), "high"), ((0, False, True), "moderate"), ((4, False, True), "moderate"),
+                           ((0, False, False, True), "low"), ((6, False, False, True), "moderate")):
+            self.assertEqual(S.band(*args), want, args)
 
 
 class Screen(Svc):
-    def test_scores(self):
-        vid = self.stay()
-        cases = ((CLEAR, 0, "unlikely"), (("normal", "one", "seven_plus", "no"), 1, "impairment"), (("normal", "two_plus", "fewer", "no"), 3, "impairment"),
-                 (("abnormal", "none", "seven_plus", "no"), 4, "delirium"), (("normal", "none", "seven_plus", "yes"), 4, "delirium"),
-                 (("abnormal", "untestable", "untestable", "yes"), 12, "delirium"))
-        for n, (items, total, band) in enumerate(cases):
-            r = self.scr(vid, items, "Too drowsy" if "untestable" in items else "", at=30 + n)
-            self.assertEqual((r["total"], r["band"]), (total, band), items)
-        self.assertEqual([DE.band(t) for t in (0, 1, 3, 4, 12)], ["unlikely", "impairment", "impairment", "delirium", "delirium"])
-        self.assertEqual([x[0] for x in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'delirium.screen'")], ["0", "1", "3", "4", "4", "12"])
-
-    def test_refusals(self):
-        vid = self.stay()
-        a = self.user("asst")
-        self.assertIn("clinical staff", self.drefused(DE.screen, self.user("desk"), vid, *CLEAR))
-        out = self.reg(pid=2, at=0)
-        self.conn.commit()
-        for v in (9999, True, str(vid), out):
-            self.assertIn("going on", self.drefused(DE.screen, a, v, *CLEAR))
-        for items, words in ((("odd", "none", "seven_plus", "no"), "alertness"), (("normal", "two", "seven_plus", "no"), "AMT4"),
-                             (("normal", "none", None, "no"), "months backwards"), (("normal", "none", "seven_plus", True), "acute change")):
-            self.assertIn(words, self.drefused(DE.screen, a, vid, *items))
-        for items, reason, words in ((("normal", "untestable", "seven_plus", "no"), "", "why the test"), (("normal", "none", "untestable", "no"), " ab ", "why the test"),
-                                     (CLEAR, "Drowsy", "only when a test could not"), (("normal", "untestable", "seven_plus", "no"), "x" * 81, "80 characters")):
-            self.assertIn(words, self.drefused(DE.screen, a, vid, *items, reason))
-        for at, words in (("soon", "2026-12-31 14:30"), (stamp(mins(-5)), "before the stay"), (stamp(mins(3001)), "future")):
-            self.assertIn(words, self.drefused(DE.screen, a, vid, *CLEAR, at=at))
-        r = self.scr(vid, ("normal", "untestable", "fewer", "no"), "  Hard   of hearing ", at=30)
-        self.assertEqual((r["reason"], r["total"], r["screened_at"], r["patient_id"]), ("Hard of hearing", 3, stamp(mins(30)), 1))
-        self.assertIn("before the stay began or the last", self.drefused(DE.screen, a, vid, *CLEAR, at=stamp(mins(20))))
-        child = self.stay(self.person("2010-01-01"))
-        self.assertIn("18 or over", self.drefused(DE.screen, a, child, *CLEAR))
-        self.assertIn("date of birth", self.drefused(DE.screen, a, self.stay(self.person(None)), *CLEAR))
-        self.assertEqual(self.scr(self.stay(self.person("2008-12-08")))["band"], "unlikely")
-        self.assertIn("18 or over", self.drefused(DE.screen, a, self.stay(self.person("2008-12-11")), *CLEAR))
-        done = self.stay(self.person())
-        V.finish(self.conn, self.clinic, 1, done, "home", now=mins(5))
-        self.conn.commit()
-        self.assertIn("going on", self.drefused(DE.screen, a, done, *CLEAR))
-
-
-class Assess(Svc):
-    def test_assess(self):
-        vid = self.stay()
-        low = self.scr(vid, at=30)
-        pos = self.scr(vid, ("abnormal", "one", "fewer", "yes"), at=40)
+    def test_screen(self):
+        vid = self.visit()
         d = self.user("dent")
-        self.assertIn("dentist or a manager", self.drefused(DE.assess, self.user("asst"), pos["id"], "delirium"))
-        for s in (9999, True, str(pos["id"])):
-            self.assertIn("not found", self.drefused(DE.assess, d, s, "delirium"))
-        with self.assertRaises(DE.DeliriumError):
-            DE.assess(self.conn, self.other, self.user("mgr2"), pos["id"], "delirium", now=mins(50))
-        self.conn.rollback()
-        self.assertIn("4 or more", self.drefused(DE.assess, d, low["id"], "delirium"))
-        for o in ("maybe", None):
-            self.assertIn("outcome", self.drefused(DE.assess, d, pos["id"], o))
-        self.assertIn("before the screen", self.drefused(DE.assess, d, pos["id"], "delirium", at=stamp(mins(39))))
-        DE.assess(self.conn, self.clinic, d, pos["id"], "delirium", at=stamp(mins(45)), now=mins(60))
+        self.assertIn("clinical staff", self.srefused(S.screen, self.user("desk"), vid, 7))
+        for v, n, words in ((9999, 7, "going on"), (True, 7, "going on"), (str(vid), 7, "going on"), (vid, 21, "0 to 20"), (vid, -1, "0 to 20"),
+                            (vid, "7", "0 to 20"), (vid, True, "0 to 20"), (vid, None, "0 to 20")):
+            self.assertIn(words, self.srefused(S.screen, d, v, n))
+        self.assertIn("before the visit began", self.srefused(S.screen, d, vid, 7, at=stamp(mins(-1))))
+        self.assertIn("future", self.srefused(S.screen, d, vid, 7, at=stamp(mins(301))))
+        self.assertIn("2026-12-31 14:30", self.srefused(S.screen, d, vid, 7, at="noon"))
+        self.conn.execute("UPDATE patients SET dob = '2010-12-09' WHERE id = 1")
+        self.assertIn("16 or over", self.srefused(S.screen, d, vid, 7, at=stamp(mins(5))))
+        self.conn.execute("UPDATE patients SET dob = '2010-12-08' WHERE id = 1")
         self.conn.commit()
-        r = self.conn.execute("SELECT outcome, assessed_at, assessed_by FROM delirium_screens WHERE id = ?", (pos["id"],)).fetchone()
-        self.assertEqual(tuple(r), ("delirium", stamp(mins(45)), d["id"]))
-        self.assertIn("already recorded", self.drefused(DE.assess, d, pos["id"], "no_delirium"))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'delirium.assess'").fetchone()[0], "delirium")
+        sid = self.scr(vid, 3, other_moderate=1, concern="yes")
+        r = self.row(sid)
+        self.assertEqual((r["news2"], r["other_high"], r["other_moderate"], r["concern"], r["band"], r["screened_at"], r["patient_id"]),
+                         (3, 0, 1, 1, "moderate", stamp(mins(5)), 1))
+        self.assertIn("already has an open", self.srefused(S.screen, d, vid, 7))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'sepsis.screen'").fetchone()[0], "moderate")
+        self.conn.execute("UPDATE patients SET dob = NULL WHERE id = 2")
+        other = self.visit(pid=2, at=1)
+        self.assertIn("date of birth", self.srefused(S.screen, d, other, 7))
+        self.leave(other, at=10)
+        self.conn.commit()
+        self.assertIn("going on", self.srefused(S.screen, d, other, 7))
+        with self.assertRaises(S.SepsisError):
+            S.screen(self.conn, self.other, self.user("mgr2"), vid, 7, now=mins(10))
+        self.conn.rollback()
+
+    def test_steps_and_close(self):
+        vid = self.visit()
+        sid = self.scr(vid, 8, at=5)
+        a = self.user("asst")
+        self.assertIn("clinical staff", self.srefused(S.step, self.user("desk"), sid, "review"))
+        self.assertIn("not found", self.srefused(S.step, a, 9999, "review"))
+        self.assertIn("not found", self.srefused(S.step, a, True, "review"))
+        for name in ("", "fluids", None):
+            self.assertIn("from the list", self.srefused(S.step, a, sid, name))
+        self.assertIn("before the screen", self.srefused(S.step, a, sid, "review", at=stamp(mins(4))))
+        self.assertIn("future", self.srefused(S.step, a, sid, "review", at=stamp(mins(301))))
+        self.assertIn("Record the clinical review", self.srefused(S.close, self.user(), sid, "not_sepsis"))
+        self.st(sid, "review", 20)
+        self.assertEqual((self.row(sid)["review_at"], self.row(sid)["review_by"]), (stamp(mins(20)), a["id"]))
+        self.assertIn("already recorded", self.srefused(S.step, a, sid, "review"))
+        self.assertIn("Record the antibiotics", self.srefused(S.close, self.user(), sid, "treated"))
+        for outcome in ("", "better", None):
+            self.assertIn("outcome", self.srefused(S.close, self.user(), sid, outcome))
+        self.st(sid, "antibiotics", 50)
+        self.st(sid, "lactate", 30)
+        self.assertIn("before its last step", self.srefused(S.close, self.user(), sid, "treated", at=stamp(mins(49))))
+        S.close(self.conn, self.clinic, self.user(), sid, "treated", at=stamp(mins(50)), now=mins(60))
+        self.conn.commit()
+        self.assertEqual((self.row(sid)["outcome"], self.row(sid)["closed_at"]), ("treated", stamp(mins(50))))
+        self.assertIn("already closed", self.srefused(S.close, self.user(), sid, "not_sepsis"))
+        self.assertIn("is closed", self.srefused(S.step, a, sid, "lactate"))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'sepsis.close'").fetchone()[0], "treated")
+        again = self.scr(vid, 2, at=70)
+        self.assertEqual(self.row(again)["band"], "low")
+        with self.assertRaises(S.SepsisError):
+            S.step(self.conn, self.other, self.user("mgr2"), again, "review", now=mins(80))
+        self.conn.rollback()
 
 
 class Board(Svc):
-    def test_board_and_report(self):
-        new = self.stay(1)
-        pos_stay = self.stay(2)
-        young = self.stay(self.person("1980-01-01"))
-        s = self.scr(pos_stay, ("normal", "none", "seven_plus", "yes"), at=30)
-        b = DE.board(self.conn, self.clinic, now=mins(60))
-        self.assertEqual(([v["id"] for v in b["unscreened"]], [(v["id"], v["screen_id"], v["total"]) for v in b["waiting"]], b["delirium"]),
-                         ([new], [(pos_stay, s["id"], 4)], []))
-        self.assertNotIn(young, [v["id"] for v in b["unscreened"]])
-        s2 = self.scr(pos_stay, ("abnormal", "none", "seven_plus", "yes"), at=40)
-        self.assertEqual([v["screen_id"] for v in DE.board(self.conn, self.clinic, now=mins(60))["waiting"]], [s["id"], s2["id"]])
-        DE.assess(self.conn, self.clinic, self.user("dent"), s["id"], "no_delirium", now=mins(50))
-        DE.assess(self.conn, self.clinic, self.user("dent"), s2["id"], "delirium", now=mins(50))
+    def test_overdue_and_board(self):
+        v1 = self.visit(pid=1, at=0)
+        h = self.scr(v1, 9, at=0)
+        r = self.row(h)
+        self.assertEqual(S.overdue(r, mins(60)), [])
+        self.assertEqual(S.overdue(r, mins(61)), ["antibiotics", "review"])
+        self.st(h, "antibiotics", 30)
+        self.assertEqual(S.overdue(self.row(h), mins(61)), ["review"])
+        v2 = self.visit(pid=2, at=1)
+        m = self.scr(v2, 5, at=2)
+        self.assertEqual(S.overdue(self.row(m), mins(63)), ["review", "lactate"])
+        self.st(m, "lactate", 10)
+        self.assertEqual(S.overdue(self.row(m), mins(63)), ["review"])
+        S.step(self.conn, self.clinic, self.user("dent"), m, "review", at=stamp(mins(11)), now=mins(11))
+        S.close(self.conn, self.clinic, self.user("dent"), m, "not_sepsis", at=stamp(mins(12)), now=mins(12))
         self.conn.commit()
-        b = DE.board(self.conn, self.clinic, now=mins(60))
-        self.assertEqual((b["waiting"], [v["id"] for v in b["delirium"]]), ([], [pos_stay]))
-        V.finish(self.conn, self.clinic, 1, new, "home", now=mins(70))
-        self.conn.commit()
-        self.assertEqual(DE.board(self.conn, self.clinic, now=mins(80))["unscreened"], [])
-        self.assertEqual(DE.board(self.conn, self.other, now=mins(80)), {"unscreened": [], "waiting": [], "delirium": []})
-        self.assertEqual([x["id"] for x in DE.for_visit(self.conn, 1, pos_stay)], [s["id"], s2["id"]])
-        self.scr(self.stay(self.person()), ("normal", "one", "seven_plus", "no"), at=30)
-        self.scr(young, at=30)
-        r = DE.report(self.conn, self.clinic, TODAY, TODAY)
-        self.assertEqual(r, {"stays": 3, "screened": 67, "bands": {"unlikely": 0, "impairment": 1, "delirium": 2}, "assessed": 2, "delirium": 1})
-        self.stay(self.person(), at=24 * 60)
-        self.assertEqual(DE.report(self.conn, self.clinic, TODAY, TODAY)["stays"], 3)
-        self.assertEqual(DE.report(self.conn, self.clinic, "2026-12-09", "2026-12-09")["stays"], 1)
-        self.assertEqual(DE.report(self.conn, self.other, TODAY, TODAY)["stays"], 0)
-        empty = DE.report(self.conn, self.clinic, "2026-11-01", "2026-11-01")
-        self.assertEqual((empty["stays"], empty["screened"]), (0, None))
+        self.assertEqual(S.overdue(self.row(m), mins(500)), [])
+        v3 = self.visit(pid=self.person(), at=13)
+        low = self.scr(v3, 2, at=14)
+        self.st(low, "review", 20)
+        self.assertEqual(S.overdue(self.row(low), mins(14 + 360)), [])
+        self.assertEqual(S.overdue(self.row(low), mins(14 + 361)), ["decision"])
+        b = S.board(self.conn, self.clinic, now=mins(100))
+        self.assertEqual([(x["id"], x["minutes"], x["overdue"]) for x in b], [(h, 100, ["review"]), (low, 86, [])])
+        self.assertEqual(S.board(self.conn, self.clinic, now=mins(0))[0]["minutes"], 0)
+        self.assertEqual(S.board(self.conn, self.other, now=mins(100)), [])
+        self.assertEqual([x["id"] for x in S.for_patient(self.conn, 1, 2)], [m])
+        vl = self.row(self.scr(self.visit_for_very_low(), 0, at=20))
+        self.assertEqual((vl["band"], S.overdue(vl, mins(1000))), ("very_low", []))
+
+    def visit_for_very_low(self):
+        return self.visit(pid=self.person(), at=15)
+
+
+class Report(Svc):
+    def test_report(self):
+        empty = S.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual(empty, {"screens": 0, "by_band": {"high": 0, "moderate": 0, "low": 0, "very_low": 0}, "by_outcome": {"treated": 0, "not_sepsis": 0},
+                                 "open": 0, "high_abx_in_hour": None, "high_abx_median": None, "reviewed_in_hour": None})
+        v1 = self.visit(pid=1, at=0)
+        h1 = self.scr(v1, 7, at=0)
+        self.st(h1, "antibiotics", 40)
+        self.st(h1, "review", 10)
+        self.shut(h1, "treated", at=100)
+        h2 = self.scr(v1, 8, at=101)
+        self.st(h2, "antibiotics", 101 + 61)
+        h3 = self.scr(self.visit(pid=2, at=0), 9, at=2)
+        self.st(h3, "antibiotics", 62)
+        self.st(h3, "review", 3)
+        self.shut(h3, "treated", at=150)
+        m = self.scr(self.visit(pid=self.person(), at=151), 6, at=152)
+        self.st(m, "review", 152 + 60)
+        r = S.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual(r, {"screens": 4, "by_band": {"high": 3, "moderate": 1, "low": 0, "very_low": 0}, "by_outcome": {"treated": 2, "not_sepsis": 0},
+                             "open": 2, "high_abx_in_hour": 67, "high_abx_median": 60, "reviewed_in_hour": 100})
+        self.st(m, "lactate", 300)
+        self.shut(m, "not_sepsis", at=300)
+        low = self.scr(self.visit(pid=self.person(), at=301), 1, at=302)
+        self.st(low, "review", 302 + 61)
+        r = S.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual((r["reviewed_in_hour"], r["by_outcome"]["not_sepsis"], r["open"]), (50, 1, 2))
+        self.assertEqual(S.report(self.conn, self.clinic, "2026-12-09", "2026-12-09")["screens"], 0)
+        self.assertEqual(S.report(self.conn, self.other, TODAY, TODAY)["screens"], 0)
         for s_, e_, words in (("x", TODAY, "2026-12-31"), (TODAY, "2026-12-07", "before the start"), ("2025-12-06", TODAY, "one year")):
-            with self.assertRaises(DE.DeliriumError) as cm:
-                DE.report(self.conn, self.clinic, s_, e_)
+            with self.assertRaises(S.SepsisError) as cm:
+                S.report(self.conn, self.clinic, s_, e_)
             self.assertIn(words, str(cm.exception))
-        self.assertEqual(DE.report(self.conn, self.clinic, "2025-12-07", TODAY)["stays"], 3)
+        self.assertEqual(S.report(self.conn, self.clinic, "2025-12-07", TODAY)["screens"], 5)
 
 
 class Database(Svc):
     def test_checks_privacy_merge(self):
-        vid = self.stay(2)
-        self.scr(vid, ("normal", "untestable", "seven_plus", "yes"), "Too drowsy", at=10)
-        for sql in ("UPDATE delirium_screens SET total = 5", "UPDATE delirium_screens SET band = 'impairment'", "UPDATE delirium_screens SET reason = ''",
-                    "UPDATE delirium_screens SET amt4 = 'none', total = 4", "UPDATE delirium_screens SET alertness = 'odd'", "UPDATE delirium_screens SET change = 'maybe'",
-                    "UPDATE delirium_screens SET months = 'all'", "UPDATE delirium_screens SET amt4 = 'two'",
-                    "UPDATE delirium_screens SET outcome = 'delirium'", "UPDATE delirium_screens SET outcome = 'delirium', assessed_at = '2026-12-08 10:30'",
-                    "UPDATE delirium_screens SET outcome = 'delirium', assessed_at = '2026-12-08 10:05', assessed_by = 1",
-                    "UPDATE delirium_screens SET outcome = 'odd', assessed_at = '2026-12-08 10:30', assessed_by = 1",
-                    "UPDATE delirium_screens SET assessed_at = '2026-12-08 10:30', assessed_by = 1",
-                    "UPDATE delirium_screens SET outcome = 'delirium', assessed_by = 1"):
+        vid = self.visit(pid=2)
+        sid = self.scr(vid, 7, at=5)
+        for sql in ("UPDATE sepsis_screens SET band = 'low'", "UPDATE sepsis_screens SET news2 = 21, band = 'high'",
+                    "UPDATE sepsis_screens SET review_at = '2026-12-08 10:04'", "UPDATE sepsis_screens SET lactate_at = '2026-12-08 10:04'",
+                    "UPDATE sepsis_screens SET antibiotics_at = '2026-12-08 10:04'", "UPDATE sepsis_screens SET outcome = 'not_sepsis'",
+                    "UPDATE sepsis_screens SET closed_at = '2026-12-08 11:00', outcome = 'not_sepsis'",
+                    "UPDATE sepsis_screens SET review_at = '2026-12-08 10:10', closed_at = '2026-12-08 11:00', outcome = 'treated'",
+                    "UPDATE sepsis_screens SET other_high = 2", "UPDATE sepsis_screens SET outcome = 'better'"):
             with self.assertRaises(Exception, msg=sql):
                 self.conn.execute(sql)
             self.conn.rollback()
-        low = self.scr(vid, at=20)
-        for sql in ("UPDATE delirium_screens SET outcome = 'delirium', assessed_at = '2026-12-08 10:30', assessed_by = 1 WHERE id = ?",
-                    "UPDATE delirium_screens SET reason = 'x' WHERE id = ?"):
-            with self.assertRaises(Exception, msg=sql):
-                self.conn.execute(sql, (low["id"],))
-            self.conn.rollback()
-        self.conn.execute("UPDATE delirium_screens SET amt4 = 'two_plus', reason = '' WHERE amt4 = 'untestable'")
+        with self.assertRaises(Exception):
+            self.conn.execute("""INSERT INTO sepsis_screens(clinic_id, patient_id, visit_id, news2, band, screened_at, screened_by)
+                                 VALUES (1, 2, ?, 1, 'low', '2026-12-08 10:06', 1)""", (vid,))
         self.conn.rollback()
-        self.assertIn("delirium_screens", privacy.DIRECT)
-        V.finish(self.conn, self.clinic, 1, vid, "home", now=mins(80))
+        self.assertIn("sepsis_screens", privacy.DIRECT)
+        self.st(sid, "review", 6)
+        self.shut(sid, at=7)
+        self.leave(vid, at=8)
         self.conn.commit()
         merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
         self.conn.commit()
-        self.assertEqual({r[0] for r in self.conn.execute("SELECT patient_id FROM delirium_screens")}, {1})
-        privacy.anonymise(self.conn, self.clinic, self.user("mgr")["id"], 1, "Asked to be forgotten", privacy.ANONYMISE_WORD)
-        self.conn.commit()
-        self.assertEqual(sorted(r[0] for r in self.conn.execute("SELECT reason FROM delirium_screens")), ["", "(removed)"])
-        self.assertNotIn("drowsy", " ".join(str(r[0]) for r in self.conn.execute("SELECT detail FROM audit_log")).lower())
+        self.assertEqual(self.row(sid)["patient_id"], 1)
 
 
 class Pages(Svc):
     def test_pages(self):
+        from dental_os.services import emergency as E
         from dental_os.services.timeutil import now_local
         now = now_local(self.clinic["timezone"])
-        vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
-        self.conn.commit()
-        asst = self.login("asst")
-        self.assertIn("/delirium", self.page(asst, "/wards"))
-        board = self.page(asst, "/delirium")
-        self.assertIn(f"/delirium/visit/{vid}", board)
-        self.assertIn("CC BY 4.0", board)
-        self.assertIn("Record the screen", self.page(asst, f"/delirium/visit/{vid}"))
-        self.assertIn("Pick the alertness", self.post(asst, f"/delirium/visit/{vid}/screen", {}, follow_redirects=True).get_data(as_text=True))
-        self.post(asst, f"/delirium/visit/{vid}/screen", {"alertness": "abnormal", "amt4": "untestable", "months": "fewer", "change": "no", "reason": "<b>Asleep</b>"})
-        r = self.conn.execute("SELECT id, total, band FROM delirium_screens").fetchone()
-        self.assertEqual(tuple(r)[1:], (7, "delirium"))
-        page = self.page(asst, f"/delirium/visit/{vid}")
-        self.assertIn("&lt;b&gt;Asleep&lt;/b&gt;", page)
-        self.assertNotIn(f"/delirium/screen/{r[0]}/assess", page)
-        self.assertIn("Waiting for a dentist or a manager", page)
         dent = self.login("dent")
-        self.assertIn(f"/delirium/screen/{r[0]}/assess", self.page(dent, f"/delirium/visit/{vid}"))
-        self.post(dent, f"/delirium/screen/{r[0]}/assess", {"outcome": "delirium"})
-        self.assertEqual(self.conn.execute("SELECT outcome FROM delirium_screens").fetchone()[0], "delirium")
-        self.post(dent, f"/delirium/visit/{vid}/screen", dict(zip(("alertness", "amt4", "months", "change"), CLEAR)))
-        low = self.conn.execute("SELECT id FROM delirium_screens ORDER BY id DESC").fetchone()[0]
-        self.assertNotIn(f"/delirium/screen/{low}/assess", self.page(dent, f"/delirium/visit/{vid}"))
-        for url in ("/delirium/visit/9999/screen", "/delirium/screen/9999/assess"):
+        self.assertIn("/sepsis", self.page(dent, "/ed"))
+        self.assertIn("/sepsis/patient/1", self.page(dent, "/ed/patient/1"))
+        self.assertIn("no visit going on", self.page(dent, "/sepsis/patient/1"))
+        vid = E.register(self.conn, self.clinic, self.user("dent"), 1, 3, "walk_in", "Fever", now=now)
+        self.conn.commit()
+        self.assertIn("Record the screen", self.page(dent, "/sepsis/patient/1"))
+        bad = self.post(dent, "/sepsis/patient/1/screen", {"visit_id": str(vid), "news2": "x"}, follow_redirects=True)
+        self.assertIn("0 to 20", bad.get_data(as_text=True))
+        self.post(dent, "/sepsis/patient/1/screen", {"visit_id": str(vid), "news2": "3", "other_high": "1"})
+        sid = self.conn.execute("SELECT id FROM sepsis_screens").fetchone()[0]
+        self.assertEqual(self.row(sid)["band"], "high")
+        self.post(dent, f"/sepsis/{sid}/step", {"step": "review"})
+        self.post(dent, f"/sepsis/{sid}/step", {"step": "antibiotics"})
+        self.assertIsNotNone(self.row(sid)["antibiotics_at"])
+        self.assertIn("High risk", self.page(dent, "/sepsis"))
+        self.post(dent, f"/sepsis/{sid}/close", {"outcome": "treated"})
+        self.assertEqual(self.row(sid)["outcome"], "treated")
+        page = self.page(dent, "/sepsis")
+        for word in ("No sepsis screen is open.", "High risk with antibiotics within 1 hour", "100%"):
+            self.assertIn(word, page)
+        for url in ("/sepsis/9999/step", "/sepsis/9999/close"):
             self.assertEqual(self.post(dent, url, {}).status_code, 404, url)
-        self.assertEqual(dent.get("/delirium/visit/9999").status_code, 404)
-        self.assertIn("one year or less", self.page(dent, "/delirium?start=2020-01-01&end=2026-12-31"))
-        self.assertNotEqual(self.login("desk").get("/delirium").status_code, 200)
+        self.assertEqual(self.post(dent, "/sepsis/patient/9999/screen", {}).status_code, 404)
+        self.assertEqual(dent.get("/sepsis/patient/9999").status_code, 404)
+        self.assertIn("one year or less", self.page(dent, "/sepsis?start=2020-01-01&end=2026-12-31"))
+        self.assertNotEqual(self.login("desk").get("/sepsis").status_code, 200)
 
 
 class Gaps(Svc):
-    def test_edges(self):
-        a, d = self.user("asst"), self.user("dent")
-        vid = self.stay(1)
-        self.assertIn("alertness", self.drefused(DE.screen, a, vid, ["normal"], "none", "seven_plus", "no"))
-        low = self.scr(vid, ("normal", "one", "seven_plus", "no"), at=30)
-        pos = self.scr(vid, ("abnormal", "none", "seven_plus", "no"), at=40)
-        DE.assess(self.conn, self.clinic, d, pos["id"], "no_delirium", now=mins(50))
+    def test_board_edges(self):
+        low = self.scr(self.visit(pid=1, at=0), 2, at=0)
+        high = self.scr(self.visit(pid=2, at=1), 8, at=3)
+        self.assertEqual([x["id"] for x in S.board(self.conn, self.clinic, now=mins(10))], [high, low])
+        self.assertEqual([x["minutes"] for x in S.board(self.conn, self.clinic, now=mins(-5))], [0, 0])
+        self.st(high, "review", 4)
+        S.close(self.conn, self.clinic, self.user(), high, "not_sepsis", at=stamp(mins(5)), now=mins(5))
         self.conn.commit()
-        b = DE.board(self.conn, self.clinic, now=mins(60))
-        self.assertEqual((b["waiting"], b["delirium"]), ([], []))
-        self.assertEqual(DE.report(self.conn, self.clinic, TODAY, TODAY)["delirium"], 0)
-        for sql in ("UPDATE delirium_screens SET amt4 = 'two', total = 2 WHERE id = ?", "UPDATE delirium_screens SET months = 'all', total = 3 WHERE id = ?",
-                    "UPDATE delirium_screens SET change = 'maybe' WHERE id = ?"):
-            with self.assertRaises(Exception, msg=sql):
-                self.conn.execute(sql, (low["id"],))
-            self.conn.rollback()
+        self.assertEqual(S.overdue(self.row(high), mins(500)), [])
+        again = self.scr(self.conn.execute("SELECT visit_id FROM sepsis_screens WHERE id = ?", (high,)).fetchone()[0], 0, at=20)
+        self.assertEqual([x["id"] for x in S.for_patient(self.conn, 1, 2)], [again, high])
+
+    def test_report_edges(self):
+        h = self.scr(self.visit(pid=1, at=0), 7, at=0)
+        self.st(h, "antibiotics", 30)
+        m = self.scr(self.visit(pid=2, at=0), 5, at=0)
+        self.st(m, "antibiotics", 200)
+        self.scr(self.visit(pid=self.person(), at=24 * 60), 9, at=24 * 60)
+        self.scr(self.visit(pid=self.person(), at=1), 9, at=1)
+        r = S.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual((r["screens"], r["high_abx_median"], r["high_abx_in_hour"]), (3, 30, 50))
+
+    def test_close_page_needs_an_outcome(self):
+        from dental_os.services.timeutil import now_local
+        now = now_local(self.clinic["timezone"])
+        from dental_os.services import emergency as E
+        vid = E.register(self.conn, self.clinic, self.user("dent"), 1, 3, "walk_in", "Fever", now=now)
+        sid = S.screen(self.conn, self.clinic, self.user("dent"), vid, 7, now=now)
+        S.step(self.conn, self.clinic, self.user("dent"), sid, "review", now=now)
+        S.step(self.conn, self.clinic, self.user("dent"), sid, "antibiotics", now=now)
+        self.conn.commit()
+        dent = self.login("dent")
+        self.post(dent, f"/sepsis/{sid}/close", {})
+        self.assertIsNone(self.row(sid)["closed_at"])

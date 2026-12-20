@@ -1,4 +1,4 @@
-"""French for version 0.145: kangaroo mother care."""
+"""French for version 0.151: kangaroo mother care."""
 
 STAFF102 = {
     '%(h)s hours in the last 24 hours.': '%(h)s heures au cours des dernières 24 heures.',

@@ -1,4 +1,4 @@
-"""French for version 0.155: venous thromboembolism (VTE) risk assessment."""
+"""French for version 0.161: venous thromboembolism (VTE) risk assessment."""
 
 STAFF112 = {
     '%(h)s hours': '%(h)s heures',

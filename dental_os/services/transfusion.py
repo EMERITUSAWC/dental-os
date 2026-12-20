@@ -1,4 +1,4 @@
-"""Transfusions (version 0.142), the second part of the blood bank (0.141).
+"""Transfusions (version 0.148), the second part of the blood bank (0.147).
 
 A unit is issued from the fridge for one person whose group is confirmed on two samples and whom the unit suits. At the bedside two staff check it
 together: the unit number is typed from the bag's own label and must match, and the system checks the person's group and the unit again. The
@@ -12,7 +12,7 @@ unit running past four hours; it does not decide whether readings mean a reactio
 
 A unit that is issued and not started is discarded: this version never puts a unit back into stock once it has left the fridge.
 
-0.144: a unit given, in full or stopped after the start, puts the product's price (set by a manager) on the person's account as finished work
+0.150: a unit given, in full or stopped after the start, puts the product's price (set by a manager) on the person's account as finished work
 ("Blood unit"), dated the day the transfusion ended. A unit not used is not charged. A closed accounting period refuses the charge."""
 from datetime import timedelta
 
@@ -205,7 +205,7 @@ def finish(db, clinic, user, tid, outcome, signs=(), ended_at=None, note="", now
     unit = db.execute("SELECT * FROM blood_units WHERE id = ? AND clinic_id = ?", (row["unit_id"], cid)).fetchone()
     amount = BB.prices(db, cid)[unit["product"]]
     proc_id = None
-    if amount:                                                  # 0.144: a unit given, in full or stopped after the start, is charged once
+    if amount:                                                  # 0.150: a unit given, in full or stopped after the start, is charged once
         day = when.date().isoformat()
         periodlock.check(db, clinic, day, BloodError)
         proc_id = db.execute("""INSERT INTO procedures(clinic_id, patient_id, code_id, status, fee_p, planned_on, done_on, created_by)

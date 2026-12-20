@@ -1,44 +1,38 @@
-# Changes in 0.147: sickle cell register
+# Changes in 0.147: blood groups and the blood fridge
 
-Sickle cell disease is common in Ghana and across West Africa, and newborn screening is growing. Until now a haemoglobin result had nowhere to
-live, and nothing said what a child with sickle cell anaemia was due. This version adds a sickle cell register: test results, follow-up reviews
-and what is due, built on the 2014 NHLBI Expert Panel Report as summarised by the American Academy of Family Physicians.
+The first part of safe transfusion. Before a hospital can give blood it needs to know the person's group for certain and what is in its fridge.
+Heavy bleeding after birth is a leading cause of maternal death, so this sits next to the maternity work of the last few versions.
 
 ## What changes
 
-- **Sickle cell tab** on each person's record (clinical staff only): record a haemoglobin test (newborn screen, electrophoresis, HPLC or a
-  point-of-care test) with its result picked from a fixed list (HbAA, HbAS, HbAC, HbSS, HbSC, HbS beta-zero, HbS beta-plus, another variant) and an
-  optional sample reference. The page shows whether the result is confirmed, rests on one test, or the tests disagree.
-- **Reviews** for people whose tests show sickle cell disease: penicillin (taking, not taking, stopped), hydroxyurea (taking, offered, declined, not
-  offered yet), any transcranial Doppler (TCD) speed in cm a second, and a short note.
-- **What is due**, worked out on the day: a second test to confirm a disease result seen once; for HbSS, penicillin until the fifth birthday (with
-  the dose, 125 mg twice a day under three and 250 mg from three), a TCD screen in the last year from the second birthday to the sixteenth, and
-  hydroxyurea offered from nine months; and a referral to a specialist after a conditional (170 to 199) or elevated (200 or more) TCD result.
-- **Sickle cell register** (`/sickle`, linked from Disease registers): everyone with sickle cell disease or tests that disagree, the most due first,
-  how many people carry a trait, how many HbSS patients are up to date on each of the three measures, and tests and reviews over any dates.
+- **Blood tab** on each person's record: every grouping sample with its ABO group, RhD type, date and sample reference. The page says whether the
+  group is confirmed, from one sample only, or in conflict, and when it is confirmed it lists the units in stock that suit the person for each
+  product, best choice first.
+- **Blood fridge** (`/blood`, linked from Registers): units in stock with their unit number, product, group and expiry, soonest expiry first;
+  expired units still in stock and units expiring within three days are marked. Units are taken into stock with one form and discarded with a
+  reason (expired, damaged, out of the cold chain, returned too late, other).
 
 ## Rules the code keeps
 
-- A result is confirmed only when two standing tests on different days agree. Any standing tests that disagree show a conflict and nothing is
-  worked out until the wrong one is struck out.
-- One test by the same method a day; one review a day; no date in the future or before the date of birth.
-- Reviews only for a person whose agreed result is HbSS, HbSC, HbS beta-zero or HbS beta-plus.
-- The three HbSS measures apply to HbSS only, as the AAFP summary words them. HbS beta-zero thalassaemia is not treated as sickle cell anaemia here;
-  that is for the clinic's specialist to decide.
-- Striking out a test or a review needs a dentist or a manager. Merging two records with different standing results is refused.
-- Anonymising a person clears sample references and review notes. The activity log says what happened, never a result or a note.
+- A group is confirmed only when two standing groupings from samples taken on different days agree. Two results from the same day count as one
+  sample. If any two standing groupings disagree, no unit is matched until the wrong one is struck out (by a dentist or a manager).
+- Matching follows Australian Red Cross Lifeblood's component compatibility tables. Red cells: O gets O; A gets A then O; B gets B then O; AB gets
+  AB then O, A or B. Plasma and cryoprecipitate: O gets O, A, B or AB; A gets A then AB; B gets B then AB; AB gets AB. Platelets: any ABO group,
+  the same group first. Whole blood: the same ABO group only. An RhD negative person gets RhD negative red cells, whole blood and platelets only.
+  Lifeblood allows RhD positive red cells for some RhD negative patients; this version leaves that decision outside the system, so it never
+  offers them.
+- Expired units are never offered. A unit number is used once per clinic.
+- Merging two records with different blood groups is refused until the wrong grouping is struck out.
+- The audit trail records what happened, never the sample reference. Anonymising clears the sample reference.
 
-## Sources
+## Source
 
-- Yawn BP, John-Sowah J. Management of sickle cell disease: recommendations from the 2014 Expert Panel Report. Am Fam Physician.
-  2015;92(12):1069-1076: penicillin 125 mg twice daily under three years and 250 mg from three, through at least five years, for HbSS; yearly TCD
-  from 2 to at least 16 for sickle cell anaemia, not for HbSC or HbS beta-plus, with conditional 170 to 199 and elevated 200 or more cm a second
-  and referral; hydroxyurea for children 9 months and older with sickle cell anaemia.
+- Australian Red Cross Lifeblood, Component compatibility (lifeblood.com.au, health professionals, products).
 
 ## Not in this version
 
-- No newborn screening programme workflow (sample cards, lab dispatch, tracing families who were not told).
-- No fever or pain-crisis record, no transfusion plan, no vaccines specific to sickle cell (the immunisation register holds those).
-- The penicillin and hydroxyurea status comes from the review, not from prescriptions.
+- Issuing a unit, the bedside check, observations during the transfusion and reactions come in 0.148.
+- No antibody screen or crossmatch result, Kell status, irradiated or CMV-negative flags, or low-titre group A plasma.
+- No emergency O RhD negative release before the group is known.
 
-Tests: `tests/test_v147.py` (14). Of 59 deliberate breaks of the new code, all 59 are caught.
+Tests: `tests/test_v147.py` (8). All 50 deliberate breaks of the new code are caught (six only after tests were added for the edges: a sample on the day of birth, a unit expiring today, the three-day mark, a unit no longer in stock, and two records with the same ABO but different RhD).

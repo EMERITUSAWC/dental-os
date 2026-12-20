@@ -69,11 +69,11 @@ def ensure_column(conn, table, column, ddl):
 
 # New columns on tables that already existed in an earlier version: (table, column, definition).
 COLUMN_UPGRADES = [
-    ("drugs", "aware", "TEXT NOT NULL DEFAULT ''"),                       # 0.151: WHO AWaRe group of an antibiotic
-    ("transfusions", "procedure_id", "INTEGER REFERENCES procedures(id)"),   # 0.144: the charge for a unit given
-    ("transfusions", "amount_p", "INTEGER NOT NULL DEFAULT 0"),          # 0.144: what was charged
-    ("pregnancies", "on_cotrimoxazole", "INTEGER NOT NULL DEFAULT 0"),    # 0.132: no IPTp-SP for a woman on co-trimoxazole prophylaxis
-    ("ed_episodes", "breach_reason", "TEXT NOT NULL DEFAULT ''"),         # 0.131: why an emergency stay went past four hours
+    ("drugs", "aware", "TEXT NOT NULL DEFAULT ''"),                       # 0.157: WHO AWaRe group of an antibiotic
+    ("transfusions", "procedure_id", "INTEGER REFERENCES procedures(id)"),   # 0.150: the charge for a unit given
+    ("transfusions", "amount_p", "INTEGER NOT NULL DEFAULT 0"),          # 0.150: what was charged
+    ("pregnancies", "on_cotrimoxazole", "INTEGER NOT NULL DEFAULT 0"),    # 0.138: no IPTp-SP for a woman on co-trimoxazole prophylaxis
+    ("ed_episodes", "breach_reason", "TEXT NOT NULL DEFAULT ''"),         # 0.137: why an emergency stay went past four hours
     ("vaccine_doses", "stock_item_id", "INTEGER"),                       # 0.124: the stock item a dose is given from
     ("immunisations", "stock_move_id", "INTEGER"),                       # 0.124: the stock move that took the dose
     ("births", "baby_patient_id", "INTEGER"),                             # 0.118: the record made for a baby born alive

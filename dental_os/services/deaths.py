@@ -1,4 +1,4 @@
-"""The death register (version 0.135). A clinician who can sign records a person's death once, as the WHO international form of medical certificate
+"""The death register (version 0.141). A clinician who can sign records a person's death once, as the WHO international form of medical certificate
 of cause of death lays it out. The fields and their answers follow WHO's DORIS death certificate exchange format:
 
 - Part 1: the chain of events, from the immediate cause on line a to the underlying cause on the lowest line filled (up to line d), each with the
@@ -226,7 +226,7 @@ def record(db, clinic, user, pid, died_at, place, causes, manner, surgery, autop
 
 
 def died(db, cid, pid):
-    """The standing death record of a person, or None. Messages are never sent to a person who has died (0.138)."""
+    """The standing death record of a person, or None. Messages are never sent to a person who has died (0.144)."""
     return db.execute("SELECT * FROM deaths WHERE clinic_id = ? AND patient_id = ? AND void_reason = ''", (cid, pid)).fetchone()
 
 

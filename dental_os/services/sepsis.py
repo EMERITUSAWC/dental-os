@@ -1,4 +1,4 @@
-"""Suspected sepsis in people aged 16 or over, on a visit that is going on (version 0.154).
+"""Suspected sepsis in people aged 16 or over, on a visit that is going on (version 0.160).
 
 NICE guidance on suspected sepsis in people aged 16 or over in acute hospital settings (recommendations dated 2024 and 2025, guideline NG253) sorts
 a person with a suspected infection by their National Early Warning Score 2 (NEWS2) and other criteria:

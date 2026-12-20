@@ -1,43 +1,51 @@
-# Changes in 0.142: transfusions
+# Changes in 0.142: the WHO Labour Care Guide
 
-The second part of the blood bank (0.141). A wrong unit given to the wrong person is one of the oldest and most avoidable deaths in hospital
-care; most of them start at the bedside, when the bag and the person are not checked against each other. This version puts the checks in the
-system's way.
+Most maternal and newborn deaths happen around the time of birth, and in Ghana most births in a facility are watched on a paper partograph. WHO
+replaced the partograph with the Labour Care Guide in 2020. This version puts the Guide on screen.
 
-## What changes
+## What a clinic can do
 
-- **Issue a unit** from the person's Blood tab: only units in stock, in date and suited to their confirmed group are offered, and issuing takes
-  the unit out of stock.
-- **Bedside check** by two staff together: the unit number is typed from the bag's own label and must match the unit issued, the second checker
-  is another clinical member of staff, and the person's group and the unit are checked again.
-- **Observations**: temperature, pulse, blood pressure and breathing rate. The transfusion can start only after a set taken within the hour
-  before. The record marks a missing set at about 15 minutes (10 to 30 minutes in), a missing set within the hour after the end, and a unit
-  running more than four hours after it left the fridge.
-- **The end**: given in full, stopped for a suspected reaction (with at least one sign from the list), or stopped for another reason (with a
-  note). A unit issued and not started is marked as not used and discarded.
-- **Transfusions list** (`/blood/transfusions`, linked from the blood fridge): units issued and not finished, and transfusions ended in the last
-  day that are missing observations.
+- **Start a labour record** for a woman with a pregnancy going on, from the active first stage (5 cm): the time it began, when the membranes
+  ruptured, and risk factors.
+- **Record observations** as the Guide lays them out, each set with whichever readings were taken:
+  - supportive care: companion, pain relief, oral fluid, posture;
+  - care of the baby: baseline fetal heart rate, decelerations, amniotic fluid, fetal position, caput, moulding;
+  - care of the woman: pulse, blood pressure, temperature, urine protein and acetone;
+  - labour progress: contractions in 10 minutes and their length, cervical dilatation and descent;
+  - medication (oxytocin, medicine, IV fluids as written), and the assessment and plan.
+- **See the alerts**: each reading that meets the Guide's alert criterion is marked; so is labour that has not progressed within the Guide's time
+  limit at the current dilatation, and a second stage past its limit. The page shows when the next fetal heart rate is due.
+- **Record when the second stage began**, and **stop** a record (transferred, not in active labour after all, wrong person, other).
+- **See every woman in labour** on Women in labour, those with an alert first.
+- Recording the birth on the pregnancy page (0.116) closes the labour record.
+
+## Where the numbers come from
+
+The WHO Labour Care Guide and its user's manual (WHO, 2020, ISBN 9789240017566), checked against the printed Guide:
+
+- alerts: companion, pain relief or oral fluid "no"; supine; fetal heart rate under 110 or 160 and above; late decelerations; thick meconium or
+  blood-stained fluid; occiput posterior or transverse; caput or moulding +++; contractions 2 or fewer, or more than 5, in 10 minutes; shorter
+  than 20 or longer than 60 seconds; pulse under 60 or 120 and above; systolic under 80 or 140 and above; diastolic 90 and above; temperature
+  under 35.0 or 37.5 and above; urine protein or acetone ++ and above;
+- time at the same dilatation before the alert: 6 hours at 5 cm, 5 at 6 cm, 3 at 7 cm, 2.5 at 8 cm, 2 at 9 cm;
+- second stage: 3 hours for a woman giving birth for the first time, 2 hours for a woman who has given birth before (from the pregnancy's para);
+- fetal heart rate every 30 minutes in the first stage and every 5 minutes in the second.
+
+The manual says these are early warnings, to be adapted to local guidelines, and do not replace clinical judgement. The page says the same.
 
 ## Rules the code keeps
 
-- The database refuses a start without a bedside check, an end without a start, the same unit in two transfusions, one person as both checkers,
-  and signs of a reaction on a transfusion that was not stopped for one.
-- A unit that has left the fridge never goes back into stock. Local rules on reuse vary, and this is the safe default.
-- Front desk staff cannot issue, check, observe, start or end.
-- The system marks missing observations and the four-hour limit. It does not judge whether readings mean a reaction: that stays with the
-  clinician.
-- The audit trail records the steps and the product, never the note. Anonymising clears the note.
-
-## Source
-
-- NHS Lothian, Monitoring of patient during and following transfusion (2023): observations no more than 60 minutes before the start of each unit,
-  at 15 minutes, and within 60 minutes of the end; every unit completed within four hours of removal from temperature-controlled storage; the
-  signs of a reaction listed.
+- One open labour record per pregnancy, also in the database. A record is open until it is stopped or the birth is recorded.
+- Times cannot be in the future, and observations and the second stage cannot come before the active first stage.
+- Readings are checked against their lists and ranges; the two blood pressure numbers come together, the lower below the top.
+- Only a dentist or a manager can stop a record. Observations are struck out, not deleted, by the person who recorded them, a dentist or a manager.
+- Anonymising clears the risk factors, assessment and plan, which may name other people.
+- Audit entries say what happened and how many readings were marked, never a reading.
 
 ## Not in this version
 
-- No reaction investigation, haemovigilance report or link to the lab's antibody work.
-- No emergency release before the group is confirmed, and no massive transfusion pack.
-- No charges: a transfusion does not reach an invoice yet.
+- No chart drawn like the paper Guide (the observations are a table), no second-stage observations every 5 minutes as a separate grid, and no
+  reminder sent to staff when a reading is due.
+- Pulse, blood pressure and temperature intervals are not checked, only the fetal heart rate.
 
-Tests: `tests/test_v142.py` (11). All 58 deliberate breaks of the new code are caught (eight only after tests were added: the top temperature, front desk at start, end and not used, a set taken after the start, the 10-minute and 60-minute edges, a transfusion ended before 15 minutes, and the four-hour mark on a unit not used).
+Tests: `tests/test_v142.py` (17). All 66 deliberate breaks of the new code are caught.

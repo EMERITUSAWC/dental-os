@@ -1,4 +1,4 @@
-"""Part supply and owings (version 0.167).
+"""Part supply and owings (version 0.173).
 
 When the pharmacy has less of a medicine than the person needs, it hands over what it has and owes the rest. Here a clinician dispenses part
 of an item and records how many are owed. The owing stays open on the pharmacy page until the rest is handed over, the person no longer needs

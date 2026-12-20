@@ -1,235 +1,235 @@
-"""v0.152: alerts for critical, urgent and significant unexpected imaging findings: a clinician raises one alert on a written report; it stays
-open until a different clinician takes responsibility, saying who told them and what happens next; critical or urgent alerts open more than 24
-hours are overdue; a report on time to acknowledgement (Royal College of Radiologists, 2016). All data here is made up."""
-from datetime import datetime, timedelta
-
-from tests.test_v85 import Svc as Base
-from dental_os.services import imagingalerts as IA, merge, privacy
-
-T0 = datetime(2026, 12, 8, 10, 0)
-
-
-def h(n):
-    return T0 + timedelta(hours=n)
+"""v0.152: treatment for wasting and nutritional oedema in children of 6 to 59 months: severe and moderate from MUAC, any z-score and oedema; visits
+with the therapeutic food given; recovery only after two visits in a row with MUAC 125 mm or more, no oedema and any z-score -2 or more (WHO, 2023);
+other outcomes; board and report. All data here is made up."""
+from tests.test_v151 import Svc as Base
+from tests.test_v115 import day, iso
+from dental_os.services import maternity as M, merge, privacy, wasting as WS
 
 
 class Svc(Base):
-    def alert(self, oid, level="critical", who="dent", at=0):
-        a = IA.raise_alert(self.conn, self.clinic, self.user(who), oid, level, now=h(at))
-        self.conn.commit()
-        return a
-
-    def ack(self, aid, who="mgr", at=1, told="Dr Mensah phoned me", action="Seen in clinic today"):
-        IA.acknowledge(self.conn, self.clinic, self.user(who), aid, told, action, now=h(at))
+    def setUp(self):
+        super().setUp()
+        self.conn.execute("UPDATE patients SET dob = '2025-06-08', gender = 'Male' WHERE id = 2")      # 18 months on the test day
         self.conn.commit()
 
-    def refused(self, fn, *a, **kw):
-        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM imaging_alerts ORDER BY id")]
-        kw.setdefault("now", h(5))
-        with self.assertRaises(IA.ImagingAlertError) as cm:
+    def opened(self, muac=110, whz=None, oedema="none", on=-14, care="outpatient", rutf=14):
+        c = WS.open_case(self.conn, self.clinic, self.user("asst"), 2, muac, whz, oedema, 8000, care, rutf, iso(on), now=day())
+        self.conn.commit()
+        return c
+
+    def visit(self, c, muac, on, whz=None, oedema="none", rutf=14):
+        v = WS.add_visit(self.conn, self.clinic, self.user("asst"), c, muac, whz, oedema, 8200, rutf, iso(on), now=day())
+        self.conn.commit()
+        return v
+
+    def wrefused(self, fn, *a, **kw):
+        tabs = ("wasting_cases", "wasting_visits")
+        snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
+        kw.setdefault("now", day())
+        with self.assertRaises(M.MaternityError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
-        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM imaging_alerts ORDER BY id")], snap)
+        self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
         return str(cm.exception)
 
 
-class Raise(Svc):
-    def test_raise(self):
-        o = self.order()
-        p = self.performed(eid=self.mk("CXR", "Chest X-ray", "xray", "50"))
-        self.conn.commit()
-        d = self.user("dent")
-        self.assertIn("clinical staff", self.refused(IA.raise_alert, self.user("desk"), o, "critical"))
-        for oid, level, words in ((9999, "critical", "not found"), ("1", "critical", "not found"), (True, "critical", "not found"),
-                                  (o, "critical", "Write the report"), (p, "critical", "Write the report")):
-            self.assertIn(words, self.refused(IA.raise_alert, d, oid, level))
-        r = self.reported(eid=self.mk("CT1", "CT head", "ct", "100"))
-        self.conn.commit()
-        for level in ("", "urgent", None, 1):
-            self.assertIn("Pick critical", self.refused(IA.raise_alert, d, r, level))
-        with self.assertRaises(IA.ImagingAlertError):
-            IA.raise_alert(self.conn, self.other, self.user("mgr2"), r, "critical", now=h(0))
-        self.conn.rollback()
-        a = self.alert(r, "critical")
-        row = self.conn.execute("SELECT * FROM imaging_alerts").fetchone()
-        self.assertEqual((row["id"], row["order_id"], row["patient_id"], row["level"], row["raised_by"], row["raised_at"], row["acknowledged_at"]),
-                         (a, r, 1, "critical", d["id"], "2026-12-08 10:00", None))
-        self.assertIn("already has an alert", self.refused(IA.raise_alert, self.user("mgr"), r, "unexpected"))
-        v = self.verified(eid=self.mk("US1", "Ultrasound", "ultrasound", "60"))
-        self.conn.commit()
-        self.alert(v, "unexpected", who="asst")
-        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'radiology.alert' ORDER BY id")],
-                         ["critical", "unexpected"])
+class Classify(Svc):
+    def test_classify(self):
+        cases = ((114, None, "none"), (115, None, "none"), (124, None, "none"), (125, None, "none"), (130, -3.1, "none"), (130, -3.0, "none"),
+                 (130, -2.1, "none"), (130, -2.0, "none"), (140, None, "+"))
+        self.assertEqual([WS.classify(*c) for c in cases], ["severe", "moderate", "moderate", None, "severe", "moderate", "moderate", None, "severe"])
+        self.assertEqual([WS.well(v) for v in ({"muac_mm": 125, "oedema": "none", "whz": None}, {"muac_mm": 124, "oedema": "none", "whz": None},
+                                                 {"muac_mm": 130, "oedema": "+", "whz": None}, {"muac_mm": 130, "oedema": "none", "whz": -2.0},
+                                                 {"muac_mm": 130, "oedema": "none", "whz": -2.1})], [True, False, False, True, False])
 
 
-class Acknowledge(Svc):
-    def test_acknowledge(self):
-        r = self.reported()
+class Cases(Svc):
+    def test_open(self):
+        c = self.opened(whz="-3.24")
+        row = self.conn.execute("SELECT patient_id, opened_on, category, care, recorded_by FROM wasting_cases WHERE id = ?", (c,)).fetchone()
+        self.assertEqual(tuple(row), (2, iso(-14), "severe", "outpatient", self.user("asst")["id"]))
+        self.assertEqual(self.conn.execute("SELECT seen_on, muac_mm, whz, oedema, weight_g, rutf_sachets FROM wasting_visits").fetchone()[:],
+                         (iso(-14), 110, -3.2, "none", 8000, 14))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'wasting.open'").fetchone()[0], "severe")
+        self.assertIn("already has a case", self.wrefused(WS.open_case, self.user("asst"), 2, 110, None, "none", 8000, "outpatient"))
+
+    def test_open_rules(self):
+        a = self.user("asst")
+        for args, kw, words in (((a, 2, 130, None, "none", 8000, "outpatient"), {}, "do not show wasting"),
+                                ((a, 2, 49, None, "none", 8000, "outpatient"), {}, "millimetres"), ((a, 2, 251, None, "none", 8000, "outpatient"), {}, "millimetres"),
+                                ((a, 2, 110, "low", "none", 8000, "outpatient"), {}, "z-score"), ((a, 2, 110, "6.1", "none", 8000, "outpatient"), {}, "z-score"),
+                                ((a, 2, 110, None, "big", 8000, "outpatient"), {}, "oedema"), ((a, 2, 110, None, "none", 999, "outpatient"), {}, "grams"),
+                                ((a, 2, 110, None, "none", 40001, "outpatient"), {}, "grams"), ((a, 2, 110, None, "none", 8000, "outpatient", 401), {}, "sachets"),
+                                ((a, 2, 110, None, "none", 8000, "home"), {}, "outpatient or inpatient"), ((a, 2, 110, None, "none", 8000, "outpatient", 0, iso(1)), {}, "future"),
+                                ((a, 1, 110, None, "none", 8000, "outpatient"), {}, "6 to 59 months"), ((a, 3, 110, None, "none", 8000, "outpatient"), {}, "not found"),
+                                ((self.user("desk"), 2, 110, None, "none", 8000, "outpatient"), {}, "clinical staff")):
+            self.assertIn(words, self.wrefused(WS.open_case, *args, **kw), (args[2:], kw))
+        self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-179),))        # under 6 months (180 days)
         self.conn.commit()
-        a = self.alert(r)
-        m = self.user("mgr")
-        self.assertIn("clinical staff", self.refused(IA.acknowledge, self.user("desk"), a, "Told by phone", "Recall"))
-        self.assertIn("not found", self.refused(IA.acknowledge, m, 9999, "Told by phone", "Recall"))
-        self.assertIn("not found", self.refused(IA.acknowledge, m, True, "Told by phone", "Recall"))
-        self.assertIn("raised the alert", self.refused(IA.acknowledge, self.user("dent"), a, "Told by phone", "Recall"))
-        for told, action, words in (("", "Recall", "who told you"), ("ab", "Recall", "who told you"), (None, "Recall", "who told you"),
-                                    ("x" * 201, "Recall", "200 characters"), ("Told by phone", "  ", "what happens next"),
-                                    ("Told by phone", "ab", "what happens next"), ("Told by phone", "y" * 201, "200 characters")):
-            self.assertIn(words, self.refused(IA.acknowledge, m, a, told, action))
-        self.assertIn("before it was raised", self.refused(IA.acknowledge, m, a, "Told by phone", "Recall", now=h(-1)))
-        with self.assertRaises(IA.ImagingAlertError):
-            IA.acknowledge(self.conn, self.other, self.user("mgr2"), a, "Told by phone", "Recall", now=h(1))
-        self.conn.rollback()
-        IA.acknowledge(self.conn, self.clinic, m, a, "  Dr  Mensah\nphoned  ", " Seen today ", now=h(2))
+        self.assertIn("6 to 59 months", self.wrefused(WS.open_case, a, 2, 110, None, "none", 8000, "outpatient"))
+        self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-180),))
         self.conn.commit()
-        row = self.conn.execute("SELECT * FROM imaging_alerts").fetchone()
-        self.assertEqual((row["told"], row["action"], row["acknowledged_by"], row["acknowledged_at"]), ("Dr Mensah phoned", "Seen today", m["id"],
-                                                                                                       "2026-12-08 12:00"))
-        self.assertIn("already taken responsibility", self.refused(IA.acknowledge, self.user("asst"), a, "Told by phone", "Recall"))
-        detail = self.conn.execute("SELECT detail FROM audit_log WHERE action = 'radiology.alert_ack'").fetchone()[0]
-        self.assertNotIn("Mensah", detail or "")
-        self.assertNotIn("Seen", detail or "")
+        self.opened(on=0)
 
-    def test_list_and_overdue(self):
-        a1 = self.alert(self.reported(), "unexpected", at=0)
-        a2 = self.alert(self.reported(eid=self.mk("CT1", "CT head", "ct", "100")), "critical", at=2)
-        a3 = self.alert(self.reported(eid=self.mk("US1", "Ultrasound", "ultrasound", "60"), pid=2), "critical", at=1)
-        rows = IA.alerts(self.conn, self.clinic, now=h(25))
-        self.assertEqual([(r["id"], r["hours"], r["overdue"]) for r in rows], [(a3, 24, False), (a2, 23, False), (a1, 25, False)])
-        rows = IA.alerts(self.conn, self.clinic, now=h(25) + timedelta(minutes=1))
-        self.assertEqual([r["overdue"] for r in rows], [True, False, False])
-        self.ack(a3, at=30)
-        self.assertEqual([r["id"] for r in IA.alerts(self.conn, self.clinic, now=h(31))], [a2, a1])
-        every = IA.alerts(self.conn, self.clinic, open_only=False, now=h(40))
-        self.assertEqual([(r["id"], r["hours"], r["overdue"]) for r in every], [(a3, 29, False), (a2, 38, True), (a1, 40, False)])
-        self.assertEqual([r["id"] for r in IA.alerts(self.conn, self.clinic, patient_id=2, open_only=False, now=h(40))], [a3])
-        self.assertEqual(IA.alerts(self.conn, self.other, now=h(40)), [])
-        self.assertEqual(set(IA.for_orders(self.conn, 1, [1, 2, 99])), {1, 2})
-        self.assertEqual(IA.for_orders(self.conn, 1, []), {})
+    def test_oldest_age(self):
+        self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-1799),))       # 1799 days: the last day of 59 months
+        self.conn.commit()
+        self.opened(on=0)
+        self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-1800),))
+        self.conn.commit()
+        self.assertIn("6 to 59 months", self.wrefused(WS.open_case, self.user("asst"), 2, 110, None, "none", 8000, "outpatient"))
 
 
-class Report(Svc):
-    def test_report(self):
-        day = "2026-12-08"
-        self.assertEqual(IA.report(self.conn, self.clinic, day, day, now=h(1)),
-                         {"raised": 0, "by_level": {"critical": 0, "unexpected": 0}, "acknowledged": 0, "median_hours": None,
-                          "critical_in_time": None, "critical_overdue": 0})
-        a1 = self.alert(self.reported(), "critical", at=0)
-        a2 = self.alert(self.reported(eid=self.mk("CT1", "CT head", "ct", "100")), "critical", at=1)
-        a3 = self.alert(self.reported(eid=self.mk("US1", "Ultrasound", "ultrasound", "60")), "unexpected", at=2)
-        a4 = self.alert(self.reported(eid=self.mk("MR1", "MRI knee", "mri", "200")), "critical", at=3)
-        self.ack(a1, at=24)
-        self.ack(a2, at=27)
-        self.ack(a3, at=5)
-        r = IA.report(self.conn, self.clinic, day, day, now=h(27))
-        self.assertEqual(r, {"raised": 4, "by_level": {"critical": 3, "unexpected": 1}, "acknowledged": 3, "median_hours": 24.0,
-                             "critical_in_time": 33, "critical_overdue": 0})
-        self.assertEqual(IA.report(self.conn, self.clinic, day, day, now=h(27) + timedelta(minutes=1))["critical_overdue"], 1)
-        self.ack(a4, at=28)
-        r = IA.report(self.conn, self.clinic, day, day, now=h(40))
-        self.assertEqual((r["median_hours"], r["critical_in_time"], r["critical_overdue"]), (24.5, 33, 0))
-        self.assertEqual(IA.report(self.conn, self.clinic, "2026-12-09", "2026-12-09", now=h(40))["raised"], 0)
-        self.assertEqual(IA.report(self.conn, self.other, day, day, now=h(40))["raised"], 0)
-        for s_, e_, words in (("x", day, "2026-12-31"), (day, "2026-12-07", "before the start"), ("2025-12-06", day, "one year")):
-            with self.assertRaises(IA.ImagingAlertError) as cm:
-                IA.report(self.conn, self.clinic, s_, e_, now=h(40))
+class Visits(Svc):
+    def test_visits_and_recovery(self):
+        c = self.opened(on=-28)
+        a = self.user("asst")
+        self.assertIn("Recovery needs", self.wrefused(WS.close, a, c, "recovered"))
+        self.visit(c, 118, -21)
+        self.visit(c, 126, -14)
+        self.assertIn("Recovery needs", self.wrefused(WS.close, a, c, "recovered"))
+        self.assertIn("already a visit", self.wrefused(WS.add_visit, a, c, 127, None, "none", 8300, 14, iso(-14)))
+        self.assertIn("before the last", self.wrefused(WS.add_visit, a, c, 127, None, "none", 8300, 14, iso(-15)))
+        self.assertIn("clinical staff", self.wrefused(WS.add_visit, self.user("desk"), c, 127, None, "none", 8300, 14, iso(-7)))
+        v = self.visit(c, 127, -7, whz="-2.1")
+        self.assertIn("Recovery needs", self.wrefused(WS.close, a, c, "recovered"))
+        WS.strike_visit(self.conn, self.clinic, self.user(), v, "wrong_value", now=day())
+        self.conn.commit()
+        self.visit(c, 127, -7, whz="-1.5")
+        r = WS.for_patient(self.conn, self.clinic, 2, now=day())["open"]
+        self.assertEqual((r["ready"], r["rutf"], r["days_since"], [x["well"] for x in r["visits"]]), (True, 56, 7, [False, False, True, False, True]))
+        self.assertIn("before its last visit", self.wrefused(WS.close, a, c, "recovered", iso(-8)))
+        self.assertIn("outcome", self.wrefused(WS.close, a, c, "cured"))
+        WS.close(self.conn, self.clinic, a, c, "recovered", iso(-7), now=day())
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT outcome, closed_on FROM wasting_cases").fetchone()[:], ("recovered", iso(-7)))
+        self.assertIn("closed", self.wrefused(WS.add_visit, a, c, 130, None, "none", 8300))
+        self.assertIn("closed", self.wrefused(WS.close, a, c, "died"))
+        self.opened(on=0)                                                 # a new case after a closed one
+
+    def test_oedema_blocks_recovery_and_other_outcomes(self):
+        c = self.opened(muac=128, oedema="++", on=-14)
+        self.visit(c, 130, -7, oedema="+")
+        self.visit(c, 130, 0)
+        self.assertIn("Recovery needs", self.wrefused(WS.close, self.user("asst"), c, "recovered"))
+        WS.close(self.conn, self.clinic, self.user("asst"), c, "defaulted", now=day())
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT category, outcome FROM wasting_cases").fetchone()[:], ("severe", "defaulted"))
+
+    def test_strikes(self):
+        c = self.opened()
+        v = self.conn.execute("SELECT id FROM wasting_visits").fetchone()[0]
+        self.assertIn("dentist or a manager", self.wrefused(WS.strike_visit, self.user("asst"), v, "duplicate"))
+        self.assertIn("from the list", self.wrefused(WS.strike_visit, self.user(), v, "x"))
+        self.assertIn("dentist or a manager", self.wrefused(WS.strike_case, self.user("asst"), c, "duplicate"))
+        self.assertIn("from the list", self.wrefused(WS.strike_case, self.user(), c, "x"))
+        WS.strike_visit(self.conn, self.clinic, self.user(), v, "duplicate", now=day())
+        self.conn.commit()
+        self.assertIn("not found", self.wrefused(WS.strike_visit, self.user(), v, "duplicate"))
+        WS.strike_case(self.conn, self.clinic, self.user(), c, "wrong_person", now=day())
+        self.conn.commit()
+        self.assertIn("not found", self.wrefused(WS.strike_case, self.user(), c, "duplicate"))
+        self.assertIn("not found", self.wrefused(WS.add_visit, self.user(), c, 110, None, "none", 8000))
+        self.assertEqual(WS.for_patient(self.conn, self.clinic, 2, now=day())["open"], None)
+        self.opened(on=0)
+
+
+class Lists(Svc):
+    def test_board_and_report(self):
+        c = self.opened(on=-20)
+        self.visit(c, 120, -10)
+        b = WS.board(self.conn, self.clinic, now=day())
+        self.assertEqual([(x["id"], x["name"], x["days_since"], x["ready"]) for x in b], [(c, "Kofi Young", 10, False)])
+        self.assertEqual(WS.board(self.conn, self.other, now=day()), [])
+        r = WS.report(self.conn, self.clinic, iso(-30), iso(0))
+        self.assertEqual((r["opened"], r["categories"], r["care"], r["closed"], r["recovered_share"]),
+                         (1, {"severe": 1, "moderate": 0}, {"outpatient": 1, "inpatient": 0}, 0, None))
+        WS.close(self.conn, self.clinic, self.user(), c, "referred", now=day())
+        self.conn.commit()
+        c2 = self.opened(muac=120, on=0, care="inpatient")
+        r = WS.report(self.conn, self.clinic, iso(-30), iso(0))
+        self.assertEqual((r["opened"], r["categories"]["moderate"], r["care"]["inpatient"], r["closed"], r["outcomes"]["referred"], r["recovered_share"]),
+                         (2, 1, 1, 1, 1, 0))
+        self.assertEqual(WS.report(self.conn, self.clinic, iso(-30), iso(-21))["opened"], 0)
+        self.assertEqual(WS.report(self.conn, self.clinic, iso(-20), iso(-20))["opened"], 1)
+        for s_, e_, words in (("x", iso(0), "2026-12-31"), (iso(0), iso(-1), "before the start"), (iso(-732), iso(0), "two years")):
+            with self.assertRaises(M.MaternityError) as cm:
+                WS.report(self.conn, self.clinic, s_, e_)
             self.assertIn(words, str(cm.exception))
-        self.assertEqual(IA.report(self.conn, self.clinic, "2025-12-07", day, now=h(40))["raised"], 4)
+        self.assertTrue(c2)
 
 
 class Database(Svc):
-    def test_checks_privacy_and_merge(self):
-        r = self.verified(eid=self.mk("FREE", "Free view", "xray", "0"))
-        self.conn.commit()
-        a = self.alert(r)
-        d, m = self.user("dent")["id"], self.user("mgr")["id"]
-        bad = ("INSERT INTO imaging_alerts(clinic_id, order_id, patient_id, level, raised_by, raised_at) VALUES (1, ?, 1, 'critical', ?, '2026-12-08 10:00')",)
-        for sql, args in ((bad[0], (r, d)),
-                          ("UPDATE imaging_alerts SET level = 'urgent'", ()),
-                          ("UPDATE imaging_alerts SET acknowledged_by = ?, acknowledged_at = '2026-12-08 11:00', told = 'x', action = 'y'", (d,)),
-                          ("UPDATE imaging_alerts SET acknowledged_by = ?, acknowledged_at = '2026-12-08 11:00', told = '', action = 'y'", (m,)),
-                          ("UPDATE imaging_alerts SET acknowledged_by = ?, acknowledged_at = '2026-12-08 11:00', told = 'x', action = ''", (m,)),
-                          ("UPDATE imaging_alerts SET acknowledged_by = ?, acknowledged_at = '2026-12-08 09:00', told = 'x', action = 'y'", (m,)),
-                          ("UPDATE imaging_alerts SET acknowledged_by = ?, told = 'x', action = 'y'", (m,)),
-                          ("UPDATE imaging_alerts SET told = 'x'", ())):
+    def test_checks_privacy_merge(self):
+        c = self.opened()
+        for sql in ("UPDATE wasting_cases SET outcome = 'died'", "UPDATE wasting_cases SET category = 'mild'",
+                    "UPDATE wasting_visits SET oedema = 'some'", "UPDATE wasting_visits SET muac_mm = 10",
+                    "INSERT INTO wasting_cases(clinic_id, patient_id, opened_on, category, care, recorded_by) VALUES (1, 2, '2026-12-08', 'severe', 'outpatient', 1)"):
             with self.assertRaises(Exception, msg=sql):
-                self.conn.execute(sql, args)
+                self.conn.execute(sql)
             self.conn.rollback()
-        self.assertIn("imaging_alerts", privacy.DIRECT)
-        self.ack(a)
-        privacy.anonymise(self.conn, self.clinic, m, 1, "Asked to be forgotten", privacy.ANONYMISE_WORD)
+        self.assertIn("wasting_cases", privacy.DIRECT)
+        self.assertEqual(privacy.CHILD["wasting_visits"], ("case_id", "wasting_cases"))
+        self.conn.execute("UPDATE patients SET dob = '2025-06-08' WHERE id = 1")
         self.conn.commit()
-        self.assertEqual(tuple(self.conn.execute("SELECT told, action FROM imaging_alerts").fetchone()), ("(removed)", "(removed)"))
-
-    def test_merge_moves_alerts(self):
-        a = self.alert(self.reported(pid=2))
+        WS.open_case(self.conn, self.clinic, self.user(), 1, 110, None, "none", 8000, "outpatient", now=day())
+        self.conn.commit()
+        with self.assertRaises(merge.MergeError) as cm:
+            merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
+        self.assertIn("wasting case", str(cm.exception))
+        self.conn.rollback()
+        WS.close(self.conn, self.clinic, self.user(), c, "defaulted", now=day())
+        self.conn.commit()
         merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
         self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT patient_id FROM imaging_alerts WHERE id = ?", (a,)).fetchone()[0], 1)
 
 
 class Pages(Svc):
     def test_pages(self):
-        r = self.reported()
-        self.conn.commit()
-        dent = self.login("dent")
-        page = self.page(dent, "/imagingorders/patient/1")
-        self.assertIn("Raise alert", page)
-        self.assertIn("Imaging alerts", self.page(dent, "/imagingorders"))
-        self.post(dent, f"/imagingorders/{r}/alert", {"level": "critical"})
-        self.assertEqual(self.count("imaging_alerts"), 1)
-        page = self.page(dent, "/imagingorders/patient/1")
-        self.assertIn("Waiting for someone to take responsibility", page)
-        self.assertNotIn("Raise alert", page)
-        self.assertIn("1 open", self.page(dent, "/imagingorders"))
-        self.assertIn("a different clinician must take responsibility", self.page(dent, "/imagingorders/alerts"))
-        bad = self.post(dent, f"/imagingorders/{r}/alert", {"level": "unexpected"}, follow_redirects=True)
-        self.assertIn("already has an alert", bad.get_data(as_text=True))
-        self.assertEqual(self.post(dent, "/imagingorders/9999/alert", {"level": "critical"}).status_code, 404)
-        mgr = self.login("mgr")
-        aid = self.conn.execute("SELECT id FROM imaging_alerts").fetchone()[0]
-        page = self.page(mgr, "/imagingorders/alerts")
-        self.assertIn("Take responsibility", page)
-        bad = self.post(mgr, f"/imagingorders/alerts/{aid}/ack", {"told": "x", "action": "Recall"}, follow_redirects=True)
-        self.assertIn("who told you", bad.get_data(as_text=True))
-        self.post(mgr, f"/imagingorders/alerts/{aid}/ack", {"told": "Dr Mensah by phone", "action": "Seen today"})
-        self.assertIsNotNone(self.conn.execute("SELECT acknowledged_at FROM imaging_alerts").fetchone()[0])
-        page = self.page(mgr, "/imagingorders/alerts")
-        for word in ("No imaging alerts are open.", "Recently acknowledged", "Dr Mensah by phone", "Alerts raised"):
+        asst = self.login("asst")
+        self.assertIn("/child-welfare/wasting/patient/2", self.page(asst, "/child-welfare/patient/2"))
+        self.assertIn("/child-welfare/wasting", self.page(asst, "/child-welfare"))
+        self.assertIn("Open the case", self.page(asst, "/child-welfare/wasting/patient/2"))
+        bad = self.post(asst, "/child-welfare/wasting/patient/2", {"muac_mm": "130", "oedema": "none", "weight_g": "8000", "care": "outpatient", "seen_on": iso(0)},
+                        follow_redirects=True)
+        self.assertIn("do not show wasting", bad.get_data(as_text=True))
+        self.post(asst, "/child-welfare/wasting/patient/2", {"muac_mm": "112", "whz": "", "oedema": "none", "weight_g": "8000", "care": "outpatient", "rutf": "14", "seen_on": iso(0)})
+        c = self.conn.execute("SELECT id FROM wasting_cases").fetchone()[0]
+        page = self.page(asst, "/child-welfare/wasting/patient/2")
+        for word in ("Severe wasting or oedema", "Record the visit", "Close the case"):
             self.assertIn(word, page)
-        self.assertEqual(self.post(mgr, "/imagingorders/alerts/9999/ack", {"told": "abc", "action": "abc"}).status_code, 404)
-        self.assertIn("one year or less", self.page(mgr, "/imagingorders/alerts?start=2020-01-01&end=2026-12-31"))
-        desk = self.login("desk")
-        self.assertNotEqual(desk.get("/imagingorders/alerts").status_code, 200)
-        self.post(desk, f"/imagingorders/alerts/{aid}/ack", {"told": "abc", "action": "abc"})
+        self.post(asst, f"/child-welfare/wasting/case/{c}/visit", {"muac_mm": "126", "oedema": "none", "weight_g": "8100", "seen_on": iso(1)})
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM wasting_visits").fetchone()[0], 2)
+        self.assertIn("Kofi Young", self.page(asst, "/child-welfare/wasting"))
+        v = self.conn.execute("SELECT id FROM wasting_visits ORDER BY id DESC").fetchone()[0]
+        self.post(self.login("dent"), f"/child-welfare/wasting/visit/{v}/strike", {"reason": "duplicate"})
+        self.post(asst, f"/child-welfare/wasting/case/{c}/close", {"outcome": "referred", "closed_on": iso(1)})
+        self.assertEqual(self.conn.execute("SELECT outcome FROM wasting_cases").fetchone()[0], "referred")
+        for url in ("/child-welfare/wasting/patient/3", "/child-welfare/wasting/case/9999/visit", "/child-welfare/wasting/case/9999/close",
+                    "/child-welfare/wasting/case/9999/strike", "/child-welfare/wasting/visit/9999/strike"):
+            self.assertEqual(self.post(asst, url, {"reason": "duplicate"}).status_code, 404, url)
+        self.assertNotEqual(self.login("desk").get("/child-welfare/wasting").status_code, 200)
 
 
 class Gaps(Svc):
-    def test_hours_round_down_and_report_edges(self):
-        a1 = self.alert(self.reported(), "critical", at=0)
-        self.assertEqual(IA.alerts(self.conn, self.clinic, now=h(1) + timedelta(minutes=40))[0]["hours"], 1)
-        a2 = self.alert(self.reported(eid=self.mk("CT1", "CT head", "ct", "100")), "critical", at=1)
-        a3 = self.alert(self.reported(eid=self.mk("US1", "Ultrasound", "ultrasound", "60")), "critical", at=2)
-        u = self.alert(self.reported(eid=self.mk("MR1", "MRI knee", "mri", "200")), "unexpected", at=3)
-        self.ack(a1, at=5)
-        self.ack(a2, at=6)
-        late = self.alert(self.reported(eid=self.mk("XR2", "Wrist X-ray", "xray", "30")), "critical", at=24)
-        r = IA.report(self.conn, self.clinic, "2026-12-08", "2026-12-08", now=h(40))
-        self.assertEqual((r["raised"], r["critical_in_time"], r["critical_overdue"]), (4, 67, 1))
-        self.assertEqual(IA.report(self.conn, self.clinic, "2026-12-09", "2026-12-09", now=h(40))["raised"], 1)
-        self.assertTrue(u and late and a3)
+    def test_front_desk_cannot_add_a_visit(self):
+        c = self.opened()
+        self.assertIn("clinical staff", self.wrefused(WS.add_visit, self.user("desk"), c, 120, None, "none", 8000, 0, iso(0)))
+        self.assertIn("clinical staff", self.wrefused(WS.close, self.user("desk"), c, "referred", iso(0)))
 
-    def test_pages_need_a_level_and_a_report(self):
-        o = self.order()
+    def test_board_order_and_closed_cases(self):
+        c = self.opened(on=-20)
+        self.conn.execute("UPDATE patients SET dob = '2025-06-08' WHERE id = 1")
         self.conn.commit()
-        dent = self.login("dent")
-        self.assertNotIn("Raise alert", self.page(dent, "/imagingorders/patient/1"))
-        IO = __import__("dental_os.services.imagingorders", fromlist=["x"])
-        IO.perform(self.conn, self.clinic, self.user("asst"), o, None)
-        IO.report(self.conn, self.clinic, self.user("dent"), o, "Mass seen.", "Needs review.")
+        c1 = WS.open_case(self.conn, self.clinic, self.user("asst"), 1, 110, None, "none", 8000, "outpatient", 0, iso(-9), now=day())
         self.conn.commit()
-        self.assertIn("Raise alert", self.page(dent, "/imagingorders/patient/1"))
-        self.post(dent, f"/imagingorders/{o}/alert", {})
-        self.assertEqual(self.count("imaging_alerts"), 0)
-        self.post(dent, f"/imagingorders/{o}/alert", {"level": "unexpected"})
-        self.assertEqual(self.conn.execute("SELECT level FROM imaging_alerts").fetchone()[0], "unexpected")
+        self.assertEqual([x["id"] for x in WS.board(self.conn, self.clinic, now=day())], [c, c1])
+        WS.close(self.conn, self.clinic, self.user(), c1, "referred", now=day())
+        self.conn.commit()
+        self.assertEqual([x["id"] for x in WS.board(self.conn, self.clinic, now=day())], [c])
+
+    def test_struck_cases_not_in_the_report(self):
+        c = self.opened(on=-5)
+        WS.strike_case(self.conn, self.clinic, self.user(), c, "duplicate", now=day())
+        self.conn.commit()
+        self.assertEqual(WS.report(self.conn, self.clinic, iso(-30), iso(0))["opened"], 0)

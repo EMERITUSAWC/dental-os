@@ -1,6 +1,6 @@
 """French for version 0.127: the TB treatment card."""
 
-STAFF84 = {
+STAFF129 = {
     '%(n)s seen': '%(n)s supervisées',
     "2 months or more since the last dose recorded (or since the start, with none recorded). Trace the person; the outcome is the clinician's to record.":
         '2 mois ou plus depuis la dernière prise enregistrée (ou depuis le début, sans aucune prise). Recherchez la personne ; l’issue reste à enregistrer par le clinicien.',
@@ -13,7 +13,7 @@ STAFF84 = {
     'Treatment card': 'Carte de traitement',
 }
 
-MESSAGES84 = {
+MESSAGES129 = {
     'A dose cannot be before treatment started.': 'Une prise ne peut pas précéder le début du traitement.',
     'A dose is already recorded for that day.': 'Une prise est déjà enregistrée pour ce jour.',
     "Everyone ticked already has today's dose.": 'Toutes les personnes cochées ont déjà leur prise du jour.',

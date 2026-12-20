@@ -1,4 +1,4 @@
-"""French for version 0.171: surgeon preference cards."""
+"""French for version 0.177: surgeon preference cards."""
 
 STAFF127 = {
     'Add, change or take off an item': 'Ajouter, modifier ou retirer un article',

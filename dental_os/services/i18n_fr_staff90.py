@@ -1,4 +1,4 @@
-"""French for version 0.133: malaria supplies from stock."""
+"""French for version 0.139: malaria supplies from stock."""
 
 STAFF90 = {
     'Link each supply to a stock item and the units one use takes. An RDT, a treatment or an SP dose recorded after that takes them from stock, from batches in date and not recalled, soonest expiry first. A manager sets the links.':

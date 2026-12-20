@@ -1,5 +1,5 @@
 """Emergency department flow: the senior review, the bed request after a decision to admit, and the wait from the decision to admission
-(version 0.165).
+(version 0.171).
 
 The emergency pages (0.86) record arrival, the first clinician contact and the decision. NHS England's A&E statistics also count the wait from the
 decision to admit to admission (the 12-hour measure: from the decision, to the time the person leaves the department for a ward, a theatre or

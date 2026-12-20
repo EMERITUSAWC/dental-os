@@ -1,41 +1,34 @@
-# Dental OS 0.171: surgeon preference cards
+# Changes in 0.171: emergency department flow times
 
-Since 0.169 each implant and consumable used in a case is recorded on its own. For an operation done often, the same ten or twenty items are typed every time. This step adds preference cards: the consumables usually opened for an operation, so they are recorded in one go and the bill is complete with less typing.
+The emergency pages (0.86) record arrival, the first clinician contact and the decision. They had no senior review, no bed request and no view
+of the wait between a decision to admit and admission. This version adds them.
 
-## What it does
+## What changes
 
-- A list of cards (`/theatre/cards`), linked from the theatre list and the items page. Clinical staff can see the cards. A dentist or a manager adds and changes them.
-- A card is for one operation, named as it is booked, and for one surgeon or for any surgeon. One card per operation and surgeon, and one for any surgeon. The name is matched without regard to case or extra spaces.
-- Each item on a card is a consumable from the theatre price list (0.169), with how many and whether it is opened for every case or held and opened only if needed. A quantity of 0 takes an item off. Implants stay off cards, because each one is picked by its lot.
-- A card can be stopped and started again.
-- On a case's items page, while the person is in theatre, the card for the case is shown: the surgeon's own card first, then the card for any surgeon. The quantities are filled from the card, with held items at 0. The clinician changes them to what was used and records them in one go. Each item goes through the 0.169 item use, so stock goes down and the price goes on the account in the same way. One refusal, for example not enough stock of one item, records none of them.
-- The card page shows, for each item, in how many of the last 20 cases of that operation (and that surgeon, for a surgeon's card) that are over it was used, counting only uses not taken back. A rarely used item can then be moved to hold.
-- The audit trail says `theatre.pref_card`, `theatre.pref_item` and `theatre.pref_card_use` (with the number of items), with no names typed.
+- **Senior review and bed** page for each emergency visit (`/ed/<id>/flow`, linked from the person's emergency page): arrival, first seen,
+  the decision, the senior review and the bed request.
+  - a dentist or a manager records the senior review, once, not before the first clinician contact;
+  - after a decision to admit, a clinician records the bed request, once, not before the decision.
+- **Waiting for admission** (`/ed/admissions`, linked from the emergency department page): people with a decision to admit who are still in the
+  department, the minutes since the decision, the bed request, and a mark once the wait passes 12 hours.
+- **Report** for up to a year: decisions to admit, how many had a bed request and the median minutes to it, how many were admitted and the
+  median minutes from the decision to admission, how many waited over 12 hours, and for arrivals the share with a senior review and the median
+  minutes from arrival to it. Admission is the end of the emergency visit as admitted.
 
-## Sources
+## Rules the code keeps
 
-- American College of Surgeons, "7 steps to optimize a preference card": a card led by the surgeon for each procedure, a review of each item for ongoing need, rarely used items moved from opened for every case to available if needed, and tracking what was opened. https://www.facs.org/media/ev4bwr0n/7-steps-to-optimize-a-preference-card.pdf
+- One senior review and one bed request per visit; both only while the emergency visit is going on. The database refuses a second of either.
+- The activity log says what was recorded, with no words typed.
 
-## Database
+## Source
 
-- `theatre_pref_cards`: the operation's name, its matching key, the surgeon (empty for any surgeon) and whether it is in use. `UNIQUE (clinic_id, procedure_key, surgeon_provider_id)`, and a unique index for the one card for any surgeon.
-- `theatre_pref_items`: an item, a quantity from 1 to 999 and open or hold, one row per item on a card (`UNIQUE (card_id, item_id)`).
-- Privacy: a card holds no patient data, so nothing is added to `privacy.py`. The uses recorded from a card are 0.169 item uses, already covered.
+- NHS England, A&E Attendances and Emergency Admissions, monthly return definitions v5.0 (2020): the decision to admit, and the 12-hour measure
+  from the decision to admit to admission.
 
-## Not built
+## Not in this version
 
-- Items opened but not used (waste) are not recorded. The usage figure counts what was used, not what was opened.
-- Gloves, instruments, trays and the surgeon's notes (position, prep, special requests) are not on the card.
-- The usage figure looks at all of the clinic's cases to find the matching ones. A clinic with many thousands of cases would want this kept as a summary.
-- Copying a card to another surgeon is not built.
+- No pausing of the four-hour clock, no bed manager's view across wards, no ambulance or theatre wait in the same report, and the 12-hour mark
+  cannot be changed per clinic.
 
-## Tests
-
-`tests.test_v171` (10 tests).
-
-What was run:
-
-- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v168 tests.test_v169 tests.test_v170 tests.test_v171`, 287 tests, OK (2 skipped).
-- PostgreSQL 16: the same modules, 287 tests, OK (6 skipped). After the last test changes, `tests.test_v171` again on PostgreSQL, 10 tests, OK.
-- Deliberate breaks: 55 changes to the new code, one at a time. 54 are caught. The one that survives is the clinical staff check when the card is used: the 0.169 item use refuses anyone else with the same words, so nothing a user can see changes.
-- The whole suite was not run for this step, and it has not been tried in a real browser.
+Tests: `tests/test_v171.py` (7), plus `tests.test_v86`, `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. All 36 deliberate breaks
+of the new code are caught. Not yet run on PostgreSQL or in a browser.

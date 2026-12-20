@@ -1,4 +1,4 @@
-"""French for version 0.151: antibiotic stewardship by WHO AWaRe group."""
+"""French for version 0.157: antibiotic stewardship by WHO AWaRe group."""
 
 STAFF108 = {
     '%(n)s drugs on the list are not marked yet.': '%(n)s médicaments de la liste ne sont pas encore classés.',

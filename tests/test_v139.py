@@ -1,244 +1,169 @@
-"""v0.139: perinatal death review. A stillbirth recorded with a delivery or a baby's death in the first 28 days is reviewed once: timing, ICD-PM
-cause group and mother's condition, the three delays, avoidability, and actions; a list of what waits for review; a summary of the reviews held.
-All data here is made up."""
-from tests.test_v137 import Svc as Base, NO
-from tests.test_v116 import baby
+"""v0.139: malaria supplies from stock. A manager links the RDT kit, each antimalarial and SP for IPTp to stock items; a case or an SP dose takes
+them, soonest expiry first; a struck-out record puts them back unless they were used; the batch page lists who was given them. All data here is
+made up."""
+from tests.test_v138 import Svc as Base
 from tests.test_v115 import day, iso
-from dental_os.services import deathreview as DR, deaths as D, perinatal as PN, privacy
+from dental_os.services import iptp as IP, malaria as MAL, privacy, stock
 
 
 class Svc(Base):
-    def stillbirth(self):
-        self.book(weeks=36, at=-1)
-        self.deliver(babies=[baby(outcome="stillbirth", apgar1=None, apgar5=None)], at=iso(-1) + " 06:00")
-        return self.conn.execute("SELECT id FROM births WHERE outcome = 'stillbirth'").fetchone()[0]
-
-    def newborn_death(self):
-        self.conn.execute("UPDATE patients SET dob = ? WHERE id = 2", (iso(-5),))
+    def setUp(self):
+        super().setUp()
+        self.mgr = self.user("mgr")
+        self.rdt = stock.save_item(self.conn, self.clinic, self.mgr["id"], None, "Malaria RDT kits", unit="each")
+        self.act = stock.save_item(self.conn, self.clinic, self.mgr["id"], None, "Artemether-lumefantrine packs", unit="pack")
+        self.sp = stock.save_item(self.conn, self.clinic, self.mgr["id"], None, "SP tablets", unit="tablet")
         self.conn.commit()
-        return self.die(pid=2, at=iso(-1) + " 08:00")
 
-    def preview(self, user="dent", timing="antepartum", group="A3", maternal="M1", **kw):
-        r = PN.add_review(self.conn, self.clinic, self.user(user), kw.pop("summary", "No fetal heart at admission."), timing, group, maternal, "yes",
-                          kw.pop("delays", {**NO, "delay_seeking": "yes"}), now=day(), **kw)
+    def receive(self, item, qty, batch, expires="2028-01-01"):
+        m = stock.move(self.conn, self.clinic, self.mgr["id"], item, "receive", qty, expires_on=expires, batch_no=batch)
         self.conn.commit()
-        return r
+        return m
 
-    def prefused(self, fn, *a, **kw):
-        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM perinatal_reviews ORDER BY id")] + [tuple(r) for r in self.conn.execute("SELECT * FROM perinatal_review_actions ORDER BY id")]
-        kw.setdefault("now", day())
-        with self.assertRaises(D.DeathError) as cm:
-            fn(self.conn, self.clinic, *a, **kw)
-        self.conn.rollback()
-        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM perinatal_reviews ORDER BY id")] + [tuple(r) for r in self.conn.execute("SELECT * FROM perinatal_review_actions ORDER BY id")], snap)
-        return str(cm.exception)
+    def left(self, item):
+        return {b["batch_no"]: b["qty"] for b in stock.batches(self.conn, 1, item)}
 
+    def links(self):
+        MAL.link_stock(self.conn, self.clinic, self.mgr, "rdt", self.rdt)
+        MAL.link_stock(self.conn, self.clinic, self.mgr, "act", self.act)
+        MAL.link_stock(self.conn, self.clinic, self.mgr, "sp", self.sp, 3)
+        self.conn.commit()
 
-class Review(Svc):
-    def test_a_stillbirth(self):
-        b = self.stillbirth()
-        r = self.preview(birth_id=b, factors=" Came late ")
-        row = self.conn.execute("SELECT * FROM perinatal_reviews WHERE id = ?", (r,)).fetchone()
-        self.assertEqual((row["birth_id"], row["death_id"], row["timing"], row["icd_pm"], row["maternal_condition"], row["delay_seeking"], row["factors"], row["reviewed_on"]),
-                         (b, None, "antepartum", "A3", "M1", "yes", "Came late", iso(0)))
-        self.conn.execute("UPDATE perinatal_reviews SET delay_reaching = 'unknown' WHERE id = ?", (r,))
+    def mcase(self, pid=1, **kw):
+        a = dict(test="rdt", result="positive", treatment="act", severity="uncomplicated")
+        a.update(kw)
+        c = MAL.record(self.conn, self.clinic, self.user(), pid, a.pop("test"), a.pop("result"), a.pop("treatment"), now=day(), **a)
         self.conn.commit()
-        c = PN.for_case(self.conn, self.clinic, birth_id=b, now=day())
-        self.assertEqual((c["standing"]["id"], c["standing"]["delays"], c["case"]["weight_g"]), (r, ["delay_seeking"], 3200))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'perinatal_review.record'").fetchone()[0], "A3")
-        self.assertIn("already been reviewed", self.prefused(PN.add_review, self.user(), "S", "intrapartum", "I3", "M5", "no", NO, birth_id=b))
-
-    def test_a_newborn_death(self):
-        d = self.newborn_death()
-        r = self.preview(death_id=d, timing="neonatal", group="N9", maternal="M5")
-        self.assertEqual(self.conn.execute("SELECT death_id, icd_pm FROM perinatal_reviews WHERE id = ?", (r,)).fetchone()[:], (d, "N9"))
-        self.assertEqual(PN.for_case(self.conn, self.clinic, death_id=d)["standing"]["id"], r)
-        PN.strike_review(self.conn, self.clinic, self.user(), r, "wrong_value", now=day())
-        self.conn.commit()
-        r2 = self.preview(death_id=d, timing="neonatal", group="N6", maternal="M5")           # a struck review can be done again
-        self.assertEqual(PN.for_case(self.conn, self.clinic, death_id=d)["standing"]["id"], r2)
-
-    def test_the_rules(self):
-        b = self.stillbirth()
-        d = self.newborn_death()
-        u = self.user()
-        for args, kw, words in (((u, "S", "antepartum", "A3", "M1", "yes", NO), {}, "one stillbirth or one newborn"),
-                                ((u, "S", "antepartum", "A3", "M1", "yes", NO), {"birth_id": b, "death_id": d}, "one stillbirth or one newborn"),
-                                ((u, "S", "neonatal", "N9", "M1", "yes", NO), {"birth_id": b}, "before or during labour"),
-                                ((u, "S", "antepartum", "A3", "M1", "yes", NO), {"death_id": d}, "before or during labour"),
-                                ((u, "S", "antepartum", "I3", "M1", "yes", NO), {"birth_id": b}, "for the time"),
-                                ((u, "S", "intrapartum", "A3", "M1", "yes", NO), {"birth_id": b}, "for the time"),
-                                ((u, "S", "later", "A3", "M1", "yes", NO), {"birth_id": b}, "when the baby died"),
-                                ((u, "S", "antepartum", "A7", "M1", "yes", NO), {"birth_id": b}, "cause group, from the list"),
-                                ((u, "S", "antepartum", "A3", "M6", "yes", NO), {"birth_id": b}, "mother's condition"),
-                                ((u, "S", "antepartum", "A3", "M1", "maybe", NO), {"birth_id": b}, "avoidable"),
-                                ((u, "S", "antepartum", "A3", "M1", "yes", {"delay_seeking": "no"}), {"birth_id": b}, "three delays"),
-                                ((u, "S", "antepartum", "A3", "M1", "yes", {**NO, "delay_reaching": "x"}), {"birth_id": b}, "three delays"),
-                                ((u, " ", "antepartum", "A3", "M1", "yes", NO), {"birth_id": b}, "summary"),
-                                ((u, "x" * 1001, "antepartum", "A3", "M1", "yes", NO), {"birth_id": b}, "1000 characters"),
-                                ((u, "S", "antepartum", "A3", "M1", "yes", NO), {"birth_id": b, "factors": "x" * 501}, "500 characters"),
-                                ((u, "S", "antepartum", "A3", "M1", "yes", NO), {"birth_id": b, "reviewed_on": iso(1)}, "future"),
-                                ((u, "S", "antepartum", "A3", "M1", "yes", NO), {"birth_id": b, "reviewed_on": iso(-2)}, "before the death"),
-                                ((u, "S", "neonatal", "N9", "M1", "yes", NO), {"death_id": d, "reviewed_on": iso(-2)}, "before the death"),
-                                ((u, "S", "antepartum", "A3", "M1", "yes", NO), {"birth_id": b, "reviewed_on": "today"}, "2026-12-31"),
-                                ((self.user("asst"), "S", "antepartum", "A3", "M1", "yes", NO), {"birth_id": b}, "dentist or a manager"),
-                                ((u, "S", "antepartum", "A3", "M1", "yes", NO), {"birth_id": 9999}, "stillbirth was not found"),
-                                ((u, "S", "neonatal", "N9", "M1", "yes", NO), {"death_id": 9999}, "newborn death was not found")):
-            self.assertIn(words, self.prefused(PN.add_review, *args, **kw), (args[1:], kw))
-        self.preview(birth_id=b, reviewed_on=iso(-1))
-
-    def test_only_stillbirths_and_newborn_deaths(self):
-        self.book(weeks=36, at=-1)
-        self.deliver(at=iso(-1) + " 06:00")
-        live = self.conn.execute("SELECT id FROM births").fetchone()[0]
-        self.assertIn("stillbirth was not found", self.prefused(PN.add_review, self.user(), "S", "antepartum", "A3", "M1", "yes", NO, birth_id=live))
-        adult = self.die(pid=2)
-        self.assertEqual(PN.worklist(self.conn, self.clinic, now=day())["waiting"], [])          # a live birth and an adult death wait for nothing here
-        self.assertIn("newborn death was not found", self.prefused(PN.add_review, self.user(), "S", "neonatal", "N9", "M1", "yes", NO, death_id=adult))
-        D.strike(self.conn, self.clinic, self.user(), adult, "wrong_person", now=day())
-        self.conn.commit()
-        d = self.newborn_death()
-        D.strike(self.conn, self.clinic, self.user(), d, "wrong_value", now=day())
-        self.conn.commit()
-        self.assertIn("newborn death was not found", self.prefused(PN.add_review, self.user(), "S", "neonatal", "N9", "M1", "yes", NO, death_id=d))
-
-    def test_strike_and_actions(self):
-        b = self.stillbirth()
-        r = self.preview(birth_id=b)
-        u = self.user()
-        for args, words in (((u, r, " ", "M", iso(5)), "what is to be done"), ((u, r, "A", " ", iso(5)), "who owns"), ((u, r, "x" * 201, "M", iso(5)), "200"),
-                            ((u, r, "A", "x" * 101, iso(5)), "100"), ((u, r, "A", "M", "soon"), "2026-12-31"), ((u, r, "A", "M", iso(-1)), "before the review"),
-                            ((self.user("asst"), r, "A", "M", iso(5)), "dentist or a manager"), ((u, 9999, "A", "M", iso(5)), "not found")):
-            self.assertIn(words, self.prefused(PN.add_action, *args), args[2:])
-        a = PN.add_action(self.conn, self.clinic, u, r, " Check fetal heart at every visit ", " Midwife in charge ", iso(0), now=day())
-        a2 = PN.add_action(self.conn, self.clinic, u, r, "B", "M", iso(2), now=day())
-        self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT action, owner FROM perinatal_review_actions WHERE id = ?", (a,)).fetchone()[:], ("Check fetal heart at every visit", "Midwife in charge"))
-        self.assertEqual([x["overdue"] for x in PN.for_case(self.conn, self.clinic, birth_id=b, now=day())["standing"]["actions"]], [False, False])
-        self.assertEqual([x["overdue"] for x in PN.for_case(self.conn, self.clinic, birth_id=b, now=day(1))["standing"]["actions"]], [True, False])
-        for args, words in (((u, a, "open"), "done or dropped"), ((self.user("asst"), a, "done"), "dentist or a manager"), ((u, 9999, "done"), "not found")):
-            self.assertIn(words, self.prefused(PN.close_action, *args))
-        PN.close_action(self.conn, self.clinic, u, a, "done", now=day())
-        self.conn.commit()
-        self.assertIn("already closed", self.prefused(PN.close_action, u, a, "dropped"))
-        self.assertEqual(self.conn.execute("SELECT status, closed_on, closed_by FROM perinatal_review_actions WHERE id = ?", (a,)).fetchone()[:], ("done", iso(0), u["id"]))
-        self.assertEqual([x["id"] for x in PN.worklist(self.conn, self.clinic, now=day())["actions"]], [a2])
-        self.assertIn("dentist or a manager", self.prefused(PN.strike_review, self.user("asst"), r, "duplicate"))
-        self.assertIn("from the list", self.prefused(PN.strike_review, u, r, "x"))
-        PN.strike_review(self.conn, self.clinic, u, r, "wrong_value", now=day())
-        self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT void_reason, voided_at, voided_by FROM perinatal_reviews WHERE id = ?", (r,)).fetchone()[:], ("wrong_value", iso(0), u["id"]))
-        self.assertIn("not found", self.prefused(PN.strike_review, u, r, "duplicate"))
-        self.assertIn("not found", self.prefused(PN.add_action, u, r, "A", "M", iso(5)))
-        self.assertEqual(PN.worklist(self.conn, self.clinic, now=day())["actions"], [])
-        r2 = self.preview(birth_id=b, timing="intrapartum", group="I3")
-        self.assertEqual([x["id"] for x in PN.for_case(self.conn, self.clinic, birth_id=b)["rows"]], [r2, r])
+        return c
 
 
-class Lists(Svc):
-    def test_worklist_and_summary(self):
-        d = self.newborn_death()                                       # died iso(-1) 08:00
-        b = self.stillbirth()                                          # born iso(-1) 06:00, recorded after it
-        w = PN.worklist(self.conn, self.clinic, now=day())
-        self.assertEqual([(x["kind"], x["id"]) for x in w["waiting"]], [("stillbirth", b), ("neonatal", d)])
-        self.assertEqual(w["waiting"][0]["name"], "Ama Mensah")
-        self.assertEqual(DR.worklist(self.conn, self.clinic, now=day())["waiting"], [])    # newborn deaths are reviewed here, not on the maternal list
-        self.assertEqual(PN.worklist(self.conn, self.other, now=day())["waiting"], [])
-        r1 = self.preview(birth_id=b, delays={**NO, "delay_receiving": "yes", "delay_reaching": "unknown"})
-        r2 = self.preview(death_id=d, timing="neonatal", group="N9", maternal="M5", delays=NO)
-        PN.add_action(self.conn, self.clinic, self.user(), r1, "A", "M", iso(0), now=day())
-        self.conn.commit()
-        w = PN.worklist(self.conn, self.clinic, now=day(1))
-        self.assertEqual((w["waiting"], w["overdue"]), ([], 1))
-        self.assertEqual(PN.worklist(self.conn, self.clinic, now=day())["overdue"], 0)
-        s = PN.summary(self.conn, self.clinic, iso(0), iso(0))
-        self.assertEqual((s["reviews"], s["timings"], s["groups"]["A3"], s["groups"]["N9"], s["maternal"]["M1"], s["maternal"]["M5"], s["delays"], s["avoidable"]["yes"]),
-                         (2, {"antepartum": 1, "intrapartum": 0, "neonatal": 1}, 1, 1, 1, 1, {"delay_seeking": 0, "delay_reaching": 0, "delay_receiving": 1}, 2))
-        PN.strike_review(self.conn, self.clinic, self.user(), r2, "duplicate", now=day())
-        self.conn.commit()
-        self.assertEqual(PN.summary(self.conn, self.clinic, iso(0), iso(0))["reviews"], 1)
-        self.assertEqual([x["id"] for x in PN.worklist(self.conn, self.clinic, now=day())["waiting"]], [d])
-        self.assertEqual(PN.summary(self.conn, self.clinic, iso(1), iso(1))["reviews"], 0)
-        self.assertEqual(PN.summary(self.conn, self.other, iso(0), iso(0))["reviews"], 0)
-        for s_, e, words in (("x", iso(0), "2026-12-31"), (iso(0), iso(-1), "before the start"), (iso(-732), iso(0), "two years")):
-            with self.assertRaises(D.DeathError) as cm:
-                PN.summary(self.conn, self.clinic, s_, e)
+class Links(Svc):
+    def test_link_rules(self):
+        for args, words in (((self.user("dent"), "rdt", self.rdt), "Only a manager"), ((self.mgr, "net", self.rdt), "the supply"),
+                            ((self.mgr, "rdt", 9999), "in use"), ((self.mgr, "rdt", self.rdt, 0), "1 to 100"), ((self.mgr, "rdt", self.rdt, 101), "1 to 100"),
+                            ((self.mgr, "rdt", self.rdt, True), "1 to 100"), ((self.mgr, "rdt", self.rdt, "2"), "1 to 100")):
+            with self.assertRaises(MAL.MalariaError) as cm:
+                MAL.link_stock(self.conn, self.clinic, *args)
             self.assertIn(words, str(cm.exception))
-        D.strike(self.conn, self.clinic, self.user(), d, "wrong_person", now=day())
-        self.conn.commit()
-        self.assertEqual(PN.worklist(self.conn, self.clinic, now=day())["waiting"], [])
-        PN.strike_review(self.conn, self.clinic, self.user(), r1, "duplicate", now=day())
-        self.conn.commit()
-        self.assertEqual([x["id"] for x in PN.worklist(self.conn, self.clinic, now=day())["waiting"]], [b])
-
-    def test_a_maternal_death_still_waits_on_its_own_list(self):
-        m = self.maternal()
-        self.assertEqual([x["id"] for x in DR.worklist(self.conn, self.clinic, now=day())["waiting"]], [m])
-
-
-class Database(Svc):
-    def test_checks_and_privacy(self):
-        b = self.stillbirth()
-        d = self.newborn_death()
-        cols = "clinic_id, birth_id, death_id, reviewed_on, summary, timing, icd_pm, maternal_condition, delay_seeking, delay_reaching, delay_receiving, avoidable, recorded_by"
-        ok = [1, b, None, iso(0), "S", "antepartum", "A3", "M1", "no", "no", "no", "no", self.user()["id"]]
-        self.conn.execute(f"INSERT INTO perinatal_reviews({cols}) VALUES ({','.join('?' * 13)})", ok)
-        self.conn.commit()
-        bad = []
-        for i, v in ((1, None), (2, d), (5, "intrapartum"), (5, "neonatal"), (6, "N9"), (6, "A7"), (7, "M6"), (4, "")):
-            row = list(ok)
-            row[i] = v
-            bad.append(row)
-        bad.append(list(ok))                                              # a second standing review of the same stillbirth
-        nb = list(ok)
-        nb[1], nb[2], nb[5], nb[6] = None, d, "antepartum", "A3"
-        bad.append(nb)
-        for row in bad:
-            with self.assertRaises(Exception, msg=row):
-                self.conn.execute(f"INSERT INTO perinatal_reviews({cols}) VALUES ({','.join('?' * 13)})", row)
             self.conn.rollback()
-        self.assertEqual(privacy.CHILD["perinatal_reviews"], ("death_id", "deaths"))
-        r = self.preview(death_id=d, timing="neonatal", group="N6", maternal="M5", factors="Named nurse")
-        privacy.anonymise(self.conn, self.clinic, self.user("mgr")["id"], 2, "Asked to be forgotten", privacy.ANONYMISE_WORD)
-        privacy.anonymise(self.conn, self.clinic, self.user("mgr")["id"], 1, "Asked to be forgotten", privacy.ANONYMISE_WORD)
+        self.conn.execute("UPDATE stock_items SET active = 0 WHERE id = ?", (self.act,))
+        with self.assertRaises(MAL.MalariaError):
+            MAL.link_stock(self.conn, self.clinic, self.mgr, "act", self.act)
+        self.conn.rollback()
+        MAL.link_stock(self.conn, self.clinic, self.mgr, "rdt", self.rdt, 100)
+        MAL.link_stock(self.conn, self.clinic, self.mgr, "rdt", self.sp, 2)                  # relinked
+        self.assertEqual({k: (v["stock_item_id"], v["quantity"]) for k, v in MAL.stock_links(self.conn, 1).items()}, {"rdt": (self.sp, 2)})
+        MAL.link_stock(self.conn, self.clinic, self.mgr, "rdt", None)
+        self.assertEqual(MAL.stock_links(self.conn, 1), {})
+        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'malaria.stock_link' ORDER BY id")],
+                         ["rdt linked", "rdt linked", "rdt unlinked"])
+        self.assertEqual(MAL.stock_links(self.conn, 2), {})
+
+
+class Cases(Svc):
+    def test_a_case_takes_the_kit_and_the_treatment(self):
+        self.receive(self.rdt, 5, "R-LATE", "2028-01-01")
+        self.receive(self.rdt, 5, "R-SOON", "2027-06-01")
+        self.receive(self.act, 2, "A1")
+        self.links()
+        c = self.mcase()
+        self.assertEqual((self.left(self.rdt), self.left(self.act)), ({"R-LATE": 5, "R-SOON": 4}, {"A1": 1}))
+        self.assertEqual(sorted(r[0] for r in self.conn.execute("SELECT kind FROM malaria_case_moves WHERE case_id = ?", (c,))), ["act", "rdt"])
+        self.mcase(pid=2, test="microscopy", result="negative", severity="", treatment="none")      # nothing linked is used
+        self.mcase(pid=1, test="none", result="not_done", severity="uncomplicated", treatment="other_antimalarial", seen_on=iso(-1))
+        self.assertEqual((self.left(self.rdt), self.left(self.act)), ({"R-LATE": 5, "R-SOON": 4}, {"A1": 1}))
+
+    def test_short_stock_refuses_the_case(self):
+        self.receive(self.act, 1, "A1")
+        self.links()
+        with self.assertRaises(MAL.MalariaError) as cm:
+            self.mcase()                                              # no RDT kits at all
+        self.assertIn("RDT kit (one test)", str(cm.exception))
+        self.conn.rollback()
+        self.assertEqual((self.conn.execute("SELECT COUNT(*) FROM malaria_cases").fetchone()[0], self.left(self.act)), (0, {"A1": 1}))
+
+    def test_strike_puts_back_unless_used(self):
+        self.receive(self.rdt, 5, "R1")
+        self.receive(self.act, 5, "A1")
+        self.links()
+        a = self.mcase(pid=1)
+        b = self.mcase(pid=2)
+        MAL.strike(self.conn, self.clinic, self.user(), a, "duplicate", now=day())
+        MAL.strike(self.conn, self.clinic, self.user(), b, "wrong_person", now=day(), put_back=False)
         self.conn.commit()
-        self.assertEqual({tuple(x) for x in self.conn.execute("SELECT summary, factors FROM perinatal_reviews")}, {("Removed", "")})
+        self.assertEqual((self.left(self.rdt), self.left(self.act)), ({"R1": 4}, {"A1": 4}))
+        self.mcase(pid=1)
+        with self.assertRaises(MAL.MalariaError) as cm:
+            MAL.strike(self.conn, self.clinic, self.user(), self.conn.execute("SELECT MAX(id) FROM malaria_cases").fetchone()[0], "duplicate", now=day(), put_back=1)
+        self.assertIn("back into stock", str(cm.exception))
+        self.conn.rollback()
+
+
+class Iptp(Svc):
+    def test_sp_from_stock(self):
+        self.receive(self.sp, 4, "S1")
+        self.links()
+        g = self.book(weeks=20, at=-120)
+        d = self.give(g, on="2026-10-08")
+        self.assertEqual(self.left(self.sp), {"S1": 1})
+        with self.assertRaises(MAL.MalariaError):
+            IP.give(self.conn, self.clinic, self.user(), g, given_on="2026-11-08", now=day())
+        self.conn.rollback()
+        IP.strike(self.conn, self.clinic, self.user(), d, "duplicate", now=day())
+        self.conn.commit()
+        self.assertEqual(self.left(self.sp), {"S1": 4})
+        e = self.give(g, on="2026-11-08")
+        IP.strike(self.conn, self.clinic, self.user(), e, "duplicate", now=day(), put_back=False)
+        self.conn.commit()
+        self.assertEqual(self.left(self.sp), {"S1": 1})
+        self.receive(self.sp, 3, "S2")
+        f = self.give(g, on="2026-09-08")
+        with self.assertRaises(M_ERR) as cm:
+            IP.strike(self.conn, self.clinic, self.user(), f, "duplicate", now=day(), put_back="no")
+        self.assertIn("back into stock", str(cm.exception))
+        self.conn.rollback()
+
+
+from dental_os.services.maternity import MaternityError as M_ERR  # noqa: E402
+
+
+class BatchAndPrivacy(Svc):
+    def test_the_batch_page_and_the_record_copy(self):
+        b = self.receive(self.rdt, 5, "R1")
+        s = self.receive(self.sp, 9, "S1")
+        self.receive(self.act, 5, "A1")
+        self.links()
+        self.mcase(pid=2)
+        g = self.book(weeks=20, at=-120)
+        self.give(g, on="2026-10-08")
+        self.assertEqual([(r["patient_id"], r["kind"], r["what"], r["qty"]) for r in stock.supplied_from(self.conn, 1, b)], [(2, "malaria", "rdt", 1)])
+        self.assertEqual([(r["patient_id"], r["kind"], r["what"], r["qty"]) for r in stock.supplied_from(self.conn, 1, s)], [(1, "iptp", "sp", 3)])
+        page = self.page(self.login("dent"), f"/stock/item/{self.sp}/batch/{s}")
+        for word in ("Vaccines, family planning and malaria supplies given from it", "SP for IPTp (one dose)", "Ama Mensah"):
+            self.assertIn(word, page)
+        self.assertEqual((stock.supplied_from(self.conn, 2, b), stock.supplied_from(self.conn, 2, s)), ([], []))
+        self.assertEqual((privacy.CHILD["malaria_case_moves"], privacy.CHILD["iptp_dose_moves"]), (("case_id", "malaria_cases"), ("dose_id", "iptp_doses")))
 
 
 class Pages(Svc):
-    def test_pages(self):
-        b = self.stillbirth()
-        d = self.newborn_death()
+    def test_the_stock_page(self):
+        self.receive(self.rdt, 5, "R1")
+        mgr = self.login("mgr")
+        self.assertIn("Malaria supplies from stock", self.page(mgr, "/malaria/stock"))
+        self.assertIn("/malaria/stock", self.page(mgr, "/malaria"))
+        self.post(mgr, "/malaria/stock", {"kind": "rdt", "item_id": str(self.rdt), "quantity": "1"})
+        self.assertEqual(MAL.stock_links(self.conn, 1)["rdt"]["stock_item_id"], self.rdt)
+        r = self.post(mgr, "/malaria/stock", {"kind": "rdt", "item_id": str(self.rdt), "quantity": "x"}, follow_redirects=True)
+        self.assertIn("Give the units one use takes as a whole number from 1 to 100.", r.get_data(as_text=True))
+        r = self.post(self.login("dent"), "/malaria/stock", {"kind": "rdt", "item_id": ""}, follow_redirects=True)
+        self.assertIn("Only a manager can link supplies to stock.", r.get_data(as_text=True))
+        self.post(mgr, "/malaria/stock", {"kind": "rdt", "item_id": ""})
+        self.assertEqual(MAL.stock_links(self.conn, 1), {})
+        MAL.link_stock(self.conn, self.clinic, self.mgr, "rdt", self.rdt)
+        self.conn.commit()
         dent = self.login("dent")
-        self.assertIn(f"/antenatal/perinatal/stillbirth/{b}", self.page(dent, "/antenatal/patient/1"))
-        self.assertIn(f"/antenatal/perinatal/newborn/{d}", self.page(dent, "/deaths/patient/2"))
-        self.assertIn("/antenatal/perinatal", self.page(dent, "/antenatal"))
-        board = self.page(dent, "/antenatal/perinatal")
-        for word in ("Waiting for review", "Stillbirth", "Newborn death"):
-            self.assertIn(word, board)
-        page = self.page(dent, f"/antenatal/perinatal/stillbirth/{b}")
-        for word in ("Antepartum hypoxia", "Complications of placenta, cord and membranes", "Record the review"):
-            self.assertIn(word, page)
-        self.assertNotIn("Low birth weight and prematurity", page)
-        self.post(dent, f"/antenatal/perinatal/stillbirth/{b}/review", {"summary": "<b>s</b>", "timing": "intrapartum", "icd_pm": "I3", "maternal": "M3",
-                                                                       "delay_seeking": "no", "delay_reaching": "no", "delay_receiving": "yes", "avoidable": "yes"})
-        r = self.conn.execute("SELECT id, icd_pm, maternal_condition FROM perinatal_reviews").fetchone()
-        self.assertEqual(tuple(r)[1:], ("I3", "M3"))
-        bad = self.post(dent, f"/antenatal/perinatal/newborn/{d}/review", {"summary": "s", "timing": "neonatal", "icd_pm": "A3", "maternal": "M5",
-                                                                           "delay_seeking": "no", "delay_reaching": "no", "delay_receiving": "no", "avoidable": "no"}, follow_redirects=True)
-        self.assertIn("Pick a cause group for the time the baby died.", bad.get_data(as_text=True))
-        self.post(dent, f"/antenatal/perinatal/review/{r['id']}/action", {"action": "Fetal heart every 30 minutes", "owner": "Labour ward", "due_on": iso(400)})
-        a = self.conn.execute("SELECT id FROM perinatal_review_actions").fetchone()[0]
-        page = self.page(dent, f"/antenatal/perinatal/stillbirth/{b}")
-        for word in ("&lt;b&gt;s&lt;/b&gt;", "Acute intrapartum event", "Delay in receiving adequate care", "Fetal heart every 30 minutes"):
-            self.assertIn(word, page)
-        resp = self.post(dent, f"/antenatal/perinatal/action/{a}/close", {"status": "done", "back": "list"})
-        self.assertIn("/antenatal/perinatal", resp.headers["Location"])
-        self.post(dent, f"/antenatal/perinatal/review/{r['id']}/strike", {"reason": "duplicate"})
-        self.assertEqual(self.conn.execute("SELECT void_reason FROM perinatal_reviews").fetchone()[0], "duplicate")
-        for url in ("/antenatal/perinatal/stillbirth/9999/review", "/antenatal/perinatal/newborn/9999/review", "/antenatal/perinatal/review/9999/strike",
-                    "/antenatal/perinatal/review/9999/action", "/antenatal/perinatal/action/9999/close"):
-            self.assertEqual(self.post(dent, url, {"reason": "duplicate"}).status_code, 404, url)
-        self.assertEqual(dent.get("/antenatal/perinatal/stillbirth/9999").status_code, 404)
-        self.assertEqual(dent.get(f"/antenatal/perinatal/newborn/{d + 100}").status_code, 404)
-        self.assertNotEqual(self.login("desk").get("/antenatal/perinatal").status_code, 200)
+        self.post(dent, "/malaria/patient/1/case", {"test": "rdt", "result": "negative", "treatment": "none"})
+        c = self.conn.execute("SELECT id FROM malaria_cases").fetchone()[0]
+        self.assertEqual(self.left(self.rdt), {"R1": 4})
+        self.post(dent, f"/malaria/case/{c}/strike", {"reason": "duplicate", "used": "1"})
+        self.assertEqual(self.left(self.rdt), {"R1": 4})

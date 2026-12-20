@@ -1,39 +1,39 @@
-# Changes in 0.152: alerts for critical, urgent and significant unexpected imaging findings
+# Changes in 0.152: treatment for child wasting
 
-Imaging orders (0.85) keep the report, but a finding that needs someone to act could sit unread in the record. Lab results have had critical
-alerts since 0.95; imaging had none. This version adds fail-safe alerts on imaging reports, built on the Royal College of Radiologists (RCR)
-standards for communicating reports and alert notification (2016), as quoted by the Health Services Safety Investigations Body (HSSIB).
+The child welfare clinic (0.125) marks a child whose arm measurement or oedema shows severe acute malnutrition. Until now nothing followed the child
+through treatment. This version is the outpatient (and inpatient) treatment register for children of 6 to 59 months, built on WHO's 2023
+guideline on the prevention and management of wasting and nutritional oedema.
 
 ## What changes
 
-- On a person's imaging page, a clinician can raise one alert on a written report (checked or not): **critical or urgent** (action needed at
-  once, or a medical review within 24 hours) or **significant unexpected finding** (the reporter judges it important; no set time).
-- **Imaging alerts** page (`/imagingorders/alerts`, linked from the imaging worklist with the number open): every open alert, critical first,
-  with how long it has been open; a critical or urgent alert open more than 24 hours is marked. A different clinician takes responsibility by
-  saying who told them and how, and what happens next. The last 20 acknowledged alerts are listed.
-- **Alerts report** for up to a year: alerts raised by kind, how many acknowledged, the median hours to acknowledgement, the share of critical or
-  urgent alerts acknowledged within 24 hours, and how many are still open past 24 hours.
+- **Treatment for wasting**, linked from the child's child welfare page: open a case from a first treatment visit, then record each visit with the
+  arm measurement (MUAC), any weight-for-height z-score the clinic worked out, oedema (none, +, ++, +++), the weight and the sachets of
+  ready-to-use therapeutic food given. Each visit is marked severe, moderate or as meeting the recovery measures.
+- **Closing a case**: recovered, stopped coming, referred elsewhere, died, or not responding to treatment.
+- **Treatment for wasting board** (`/child-welfare/wasting`, linked from the child welfare board): open cases, the longest since a visit first,
+  with the cases opened (by category and care) and closed (by outcome) over any dates, and the share of closed cases that recovered.
 
 ## Rules the code keeps
 
-- Only clinical staff raise or acknowledge alerts; front desk cannot see the page.
-- One alert per exam, and only once a report is written.
-- The person who raised an alert cannot acknowledge it (the RCR asks for a record of who took responsibility for acting on the report).
-- The database refuses a second alert on an exam, another kind of alert, an acknowledgement by the person who raised it, an acknowledgement
-  without who told them or the next step, and an acknowledgement dated before the alert.
-- The activity log says an alert was raised (with its kind) or acknowledged, never the words typed. Anonymising a person clears them.
+- Severe: a MUAC below 115 mm, a z-score below -3, or any oedema. Moderate: otherwise a MUAC below 125 mm or a z-score below -2. A case can only
+  be opened from measurements that show one of these, for a child aged 6 to 59 months (180 to 1799 days, months counted as 30 days as elsewhere).
+- Recovered can be chosen only when the last two visits both have a MUAC of 125 mm or more, no oedema, and any recorded z-score at -2 or more.
+- One case going on per child; one visit a day; a visit cannot be dated before the last one or in the future; a case cannot close before its last
+  visit. Merging two records that both have a case going on is refused.
+- Striking out a visit or a case needs a dentist or a manager. Front desk staff cannot record anything here.
+- The weight-for-height z-score is typed, because the WHO growth tables are not built in yet.
 
 ## Sources
 
-- Health Services Safety Investigations Body, "Failures in communication or follow-up of unexpected significant radiological findings",
-  investigation report, quoting the RCR standards for the communication of radiological reports and fail-safe alert notification (2016):
-  critical and urgent findings need emergency action as soon as possible or medical evaluation within 24 hours; significant unexpected
-  findings have no set time frame; IT systems should keep a permanent audit trail of who has read the report and who has taken responsibility
-  for acting upon it.
+- WHO, Guideline on the prevention and management of wasting and nutritional oedema (acute malnutrition) in infants and children under 5 years,
+  2023 (NCBI Bookshelf NBK601658): exit after MUAC 125 mm or more and z-score -2 or more at two consecutive visits, and no oedema at two
+  consecutive visits.
+- WHO, Guideline: updates on the management of severe acute malnutrition in infants and children, 2013 (NCBI Bookshelf): MUAC below 115 mm as a
+  criterion for severe acute malnutrition, from the 2009 WHO and UNICEF joint statement.
 
 ## Not in this version
 
-- No text message, email or page to the referrer; no escalation to a second person when the 24 hours pass; no read receipts (the HSSIB found
-  opening a report is not a reliable acknowledgement); no alert raised by the reporting screen itself; no link to the lab alerts list.
+- No WHO growth tables, so no z-score is worked out; no appetite test or list of complications for choosing inpatient care.
+- No link from the therapeutic food given to stock.
 
-Tests: `tests/test_v152.py` (9). Tests near the change (1,490) passed on SQLite. 53 deliberate breaks of the new code: 52 caught after 2 tests were added for 6 that first got through. The one left (dropping the guard for an empty list of exams) changes nothing on SQLite, which accepts an empty `IN ()`; PostgreSQL refuses it, and the test of an empty list covers that there.
+Tests: `tests/test_v152.py` (13). Of 47 deliberate breaks of the new code, all 47 are caught.

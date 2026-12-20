@@ -1,4 +1,4 @@
-"""Nutrition screening for adults admitted, with the Malnutrition Universal Screening Tool ('MUST') (version 0.159).
+"""Nutrition screening for adults admitted, with the Malnutrition Universal Screening Tool ('MUST') (version 0.165).
 
 NICE guideline CG32 (nutrition support for adults) asks that all hospital inpatients are screened for malnutrition on admission, and that
 screening is repeated weekly. BAPEN's 'MUST', for adults, scores three things: body mass index (above 20 scores 0, 18.5 to 20 scores 1, below

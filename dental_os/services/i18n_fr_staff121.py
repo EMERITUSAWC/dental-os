@@ -1,4 +1,4 @@
-"""French for version 0.165: emergency department flow."""
+"""French for version 0.171: emergency department flow."""
 
 STAFF121 = {
     'Admission and senior review report': 'Rapport sur les admissions et l’avis senior',

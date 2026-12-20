@@ -1,34 +1,45 @@
-# Changes in 0.145: kangaroo mother care
+# Changes in 0.145: stillbirths and newborn deaths are reviewed
 
-Being born early is now the leading cause of death in children under five. In November 2022 WHO advised that every baby born before 37 weeks or
-under 2.5 kg should have skin-to-skin care with a parent straight after birth, with no first period in an incubator, for as many hours a day as
-possible. This version lets a ward see which small babies are getting it and which are not.
+The maternal death review (0.143) asks what went wrong when a mother dies. Far more often it is the baby who dies: before birth, during labour,
+or in the first four weeks. WHO asks every facility to review these deaths the same way, with the cause sorted into ICD-PM groups so that the
+figures can be compared between clinics and countries. Until now Dental OS recorded a stillbirth (0.116) and a newborn's death (0.141) but had
+nowhere to review them.
 
 ## What changes
 
-- **Kangaroo care**, linked from each qualifying baby on the delivery record: spells of skin-to-skin care with their start, end and carer (mother,
-  father, or another family member or carer). The page shows the minutes from birth to the first spell, the hours in the last 24 hours and the
-  spell going on now.
-- **Kangaroo care board** (`/antenatal/kmc`, linked from the maternity board): babies born early or small in the last 28 days, with the first
-  spell and the hours in the last 24 hours, and for any dates how many such babies there were, how many had any kangaroo care and the median
-  minutes from birth to the first spell.
+- **Perinatal death review**: one review for each stillbirth recorded with a delivery, and for each death in the death register of a baby under
+  28 days old. A review holds the meeting date, a short summary, when the baby died (before labour, during labour, or after birth), the ICD-PM
+  cause group, the mother's condition (M1 to M5), the three delays, whether the death was avoidable, the factors that contributed, and the
+  actions agreed with an owner and a due date.
+- **Perinatal reviews list** (`/antenatal/perinatal`): the stillbirths and newborn deaths waiting for review, the open actions with the overdue
+  ones marked, and a summary of the reviews held between two dates: how many, by timing, by cause group, by mother's condition, the delays and
+  how many were avoidable.
+- **Links**: from a stillbirth on the delivery record, from a newborn death on the Death tab, from the maternity board and from the maternal
+  death reviews page.
 
 ## Rules the code keeps
 
-- A baby qualifies when born alive at under 2500 g or under 37 weeks (259 days) of gestation.
-- One spell can be open at a time, a spell cannot start before the birth or overlap the one before it, and an end comes after its start. The
-  database refuses a second open spell too.
-- Striking out a spell needs a dentist or a manager; front desk staff cannot record anything here.
-- WHO sets no minimum number of hours, so none is enforced; the hours are shown so that teams can push them up.
+- The cause group must belong to the timing: A1 to A6 for a stillbirth before labour, I1 to I7 during labour, N1 to N11 for a newborn death. A
+  stillbirth cannot be given the newborn timing, and a newborn death cannot be given a stillbirth timing. The database refuses a mismatch too.
+- One standing review per stillbirth and per newborn death. A wrong review is struck out with a reason from the list, and the case goes back on
+  the waiting list.
+- A review cannot be dated before the death or in the future.
+- Only a dentist or a manager records, strikes out or closes actions.
+- A newborn death whose only mark is "neonatal" is no longer on the maternal death review list (0.143): it is reviewed here instead. A maternal
+  death still waits on that list.
+- The audit trail records the cause group, never the summary, the factors or an action's words. Anonymising clears the summary and the factors.
 
-## Source
+## Sources
 
-- WHO, WHO advises immediate skin to skin care for survival of small and preterm babies (news release, 15 November 2022), on the WHO
-  recommendations for care of the preterm or low birth weight infant.
+- The ICD-PM groups and the mother's conditions as set out by WHO, The WHO application of ICD-10 to deaths during the perinatal period: ICD-PM
+  (2016), and as used in Allanson and others, Applying the international classification of diseases to perinatal mortality data, South Africa,
+  Bulletin of the World Health Organization 2018 (table 2).
+- The three delays: Thaddeus and Maine, Too far to walk, Social Science and Medicine 1994.
 
 ## Not in this version
 
-- No feeding, weight gain or discharge criteria for small babies yet.
-- A baby's own record is not linked to the birth, so kangaroo care sits on the mother's record with the baby's number.
+- No printed review form and no national return.
+- Stillbirth reviews are not part of the record copy (the stillbirth belongs to the mother's delivery record).
+- No link between a stillbirth review and a later death record for a twin; each is reviewed on its own.
 
-Tests: `tests/test_v145.py` (13). Of 34 deliberate breaks of the new code, all 34 are caught.
+Tests: `tests/test_v145.py` (9). All 55 deliberate breaks of the new code are caught (four only after tests were added: a struck newborn review done again, an unknown delay, a live birth and an adult death kept off the list).

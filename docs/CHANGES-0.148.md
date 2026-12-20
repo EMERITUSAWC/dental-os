@@ -1,46 +1,43 @@
-# Changes in 0.148: HIV care and treatment register
+# Changes in 0.148: transfusions
 
-The TB register (0.126) keeps each TB patient's HIV status, but nothing followed a person living with HIV through treatment. This version adds an
-HIV care and treatment register: diagnosis, the start of antiretroviral therapy (ART), the regimen, viral loads, adherence counselling and how
-care ended, with what is due worked out from WHO's information note on treatment monitoring (WHO/HIV/2017.22, July 2017).
+The second part of the blood bank (0.147). A wrong unit given to the wrong person is one of the oldest and most avoidable deaths in hospital
+care; most of them start at the bedside, when the bag and the person are not checked against each other. This version puts the checks in the
+system's way.
 
 ## What changes
 
-- **HIV care tab** on each person's record (clinical staff only): add the person to the register with the date of diagnosis and, if known, the
-  start of ART and the regimen. Then record the start of ART, change the regimen, record viral loads (copies a millilitre, 0 if not detected),
-  record adherence counselling, and close the case (transferred to another clinic, lost to follow-up, died, stopped treatment).
-- **What is due**, worked out on the day: the start of ART until it is recorded; routine viral loads at 6 and 12 months after the start and then
-  every 12 months; after a result over 1,000 copies a millilitre, adherence counselling until it is recorded and a repeat test from 3 months,
-  shown as late after 6 months; and, after two results over 1,000 in a row at least three months apart with counselling between them, a review
-  for a change of treatment (WHO's definition of treatment failure).
-- **HIV care register** (`/hiv`, linked from Disease registers): everyone in care, the most due first, with how many are on ART, how many had a
-  viral load in the last year and how many were suppressed at that test, and diagnoses, ART starts, viral loads (suppressed or not) and closed
-  cases over any dates.
+- **Issue a unit** from the person's Blood tab: only units in stock, in date and suited to their confirmed group are offered, and issuing takes
+  the unit out of stock.
+- **Bedside check** by two staff together: the unit number is typed from the bag's own label and must match the unit issued, the second checker
+  is another clinical member of staff, and the person's group and the unit are checked again.
+- **Observations**: temperature, pulse, blood pressure and breathing rate. The transfusion can start only after a set taken within the hour
+  before. The record marks a missing set at about 15 minutes (10 to 30 minutes in), a missing set within the hour after the end, and a unit
+  running more than four hours after it left the fridge.
+- **The end**: given in full, stopped for a suspected reaction (with at least one sign from the list), or stopped for another reason (with a
+  note). A unit issued and not started is marked as not used and discarded.
+- **Transfusions list** (`/blood/transfusions`, linked from the blood fridge): units issued and not finished, and transfusions ended in the last
+  day that are missing observations.
 
 ## Rules the code keeps
 
-- One case going on per person. ART cannot start before the diagnosis; a viral load cannot be before the start of ART; one viral load and one
-  counselling session a day; no date in the future or more than 50 years back.
-- A viral load of 1,000 copies a millilitre or fewer counts as suppressed, as in the WHO note.
-- When the first test came within 60 days of the 12-month mark, it counts as the 12-month test and the next falls a year after it.
-- Striking out a case, a result or a session needs a dentist or a manager. Front desk staff cannot open any of it. Merging two records that both
-  have a case going on is refused.
-- The activity log says what happened, never a result, a regimen or a note. Anonymising a person clears the regimen and counselling notes.
-- The register never changes treatment. A review for a change is shown as due; the decision is the clinician's.
+- The database refuses a start without a bedside check, an end without a start, the same unit in two transfusions, one person as both checkers,
+  and signs of a reaction on a transfusion that was not stopped for one.
+- A unit that has left the fridge never goes back into stock. Local rules on reuse vary, and this is the safe default.
+- Front desk staff cannot issue, check, observe, start or end.
+- The system marks missing observations and the four-hour limit. It does not judge whether readings mean a reaction: that stays with the
+  clinician.
+- The audit trail records the steps and the product, never the note. Anonymising clears the note.
 
-## Sources
+## Source
 
-- WHO, HIV treatment and care information note: what's new in treatment monitoring: viral load and CD4 testing, update July 2017
-  (WHO/HIV/2017.22): routine viral load at 6 and 12 months after ART initiation and every 12 months thereafter; viral load 1,000 copies/ml or
-  fewer counted as suppressed; evaluate adherence and repeat after 3 to 6 months; treatment failure as a viral load above 1,000 copies/ml on two
-  consecutive measurements 3 months apart with adherence support after the first.
-- WHO has advised ART for everyone living with HIV, whatever the CD4 count, since 2015.
+- NHS Lothian, Monitoring of patient during and following transfusion (2023): observations no more than 60 minutes before the start of each unit,
+  at 15 minutes, and within 60 minutes of the end; every unit completed within four hours of removal from temperature-controlled storage; the
+  signs of a reaction listed.
 
 ## Not in this version
 
-- WHO's later papers (2021 and 2023) add an "undetectable" level below 1,000 copies; this version keeps the 2017 two-level line. Ghana's
-  national guideline should be checked by the clinic's HIV lead before use.
-- No HIV testing services (testing, linkage), no PrEP, no prevention of mother-to-child transmission steps, no CD4, no TB preventive treatment
-  link, no drug pick-ups or appointment spacing, and no national report.
+- No reaction investigation, haemovigilance report or link to the lab's antibody work.
+- No emergency release before the group is confirmed, and no massive transfusion pack.
+- No charges: a transfusion does not reach an invoice yet.
 
-Tests: `tests/test_v148.py` (20). Of 61 deliberate breaks of the new code, 60 are caught; the one that got through changed dead code in the page (a blank viral load sent as -1), which is now removed.
+Tests: `tests/test_v148.py` (11). All 58 deliberate breaks of the new code are caught (eight only after tests were added: the top temperature, front desk at start, end and not used, a set taken after the start, the 10-minute and 60-minute edges, a transfusion ended before 15 minutes, and the four-hour mark on a unit not used).

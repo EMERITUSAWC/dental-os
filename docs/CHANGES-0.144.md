@@ -1,26 +1,28 @@
-# Changes in 0.144: blood charges
+# Changes in 0.144: after a death
 
-Blood is one of the dearer things a hospital gives, and a unit that never reaches the bill is money lost twice: once for the blood and once for
-the work around it. This version closes the gap left by 0.142.
+A reminder or a birthday message sent to a family after their relative has died is one of the worst things a clinic can do. Until now nothing
+stopped it: the death register (0.141) recorded the death, but the messages carried on.
 
 ## What changes
 
-- **Prices** on the blood fridge page: a manager sets the price of one unit of each product (red cells, whole blood, fresh frozen plasma,
-  platelets, cryoprecipitate). Everyone can see the prices; only a manager can change them.
-- **A unit given is charged**: when a transfusion ends, given in full or stopped after the start (for a reaction or another reason), the price of
-  the product goes on the person's account as finished work called "Blood unit", dated the day the transfusion ended. Balances, invoices,
-  statements and claims see it like any other work. The person's Blood tab shows what was charged.
+- **No message goes to a person who has died**, by any channel. With a standing death record, nothing is queued on the send list, anything
+  already waiting is skipped with the reason "The person has died" the next time the list is refreshed, and sending is refused by WhatsApp (the
+  link and the Business API), SMS, email, and the appointment and check-up message links.
+- **Close the record after a death**, on the Death tab: one button cancels the visits still to come (booked from now on, or on the waiting
+  list), switches off check-up recalls and skips the messages waiting. The tab says how many of each are still open first.
+- **The patient's page shows the death** next to the name, linked to the Death tab.
 
 ## Rules the code keeps
 
-- One charge per unit, made when the transfusion ends; a unit marked as not used is not charged.
-- A product with no price, or a price of zero, makes no charge.
-- A closed accounting period refuses the charge, and then the transfusion cannot be ended with that date either; the books must be opened first.
-- The audit trail records that a price was set and for which product.
+- The block on messages follows the standing death record. A record struck out as the wrong person stops blocking at once.
+- Closing the record is a separate step, taken by a dentist or a manager, so a death recorded for the wrong person cancels nothing until someone
+  has checked it. A visit that has already begun is left alone.
+- Statements of account are not blocked: an account may still need settling with the family or the estate.
+- The audit trail records how many visits, recalls and messages were closed, never who they were with.
 
 ## Not in this version
 
-- No charge for the grouping, the crossmatch or the bedside work; a clinic that charges for those can add them as treatment as before.
-- No payer price lists for blood beyond the usual treatment price lists.
+- Visits cancelled this way are not restored if the death record is later struck out; they have to be booked again.
+- Family members' own records are not touched.
 
-Tests: `tests/test_v144.py` (5). All 14 deliberate breaks of the new code are caught (four only after tests were added: who last set a price, the audit detail, the date of a charge recorded the next day, and who made it).
+Tests: `tests/test_v144.py` (10). All 20 deliberate breaks of the new code are caught.

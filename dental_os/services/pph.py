@@ -1,4 +1,4 @@
-"""Postpartum haemorrhage: early detection and the first response bundle (version 0.143).
+"""Postpartum haemorrhage: early detection and the first response bundle (version 0.149).
 
 WHO, FIGO and ICM's consolidated guidelines on postpartum haemorrhage (5 October 2025) ask teams to measure blood loss with calibrated drapes and to
 act when the loss reaches 300 mL and any vital sign is abnormal, with the MOTIVE bundle: Massage of the uterus, Oxytocic drugs, Tranexamic acid,

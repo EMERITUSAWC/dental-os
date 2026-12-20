@@ -1,4 +1,4 @@
-"""French for version 0.146: treatment for wasting."""
+"""French for version 0.152: treatment for wasting."""
 
 STAFF103 = {
     '%(n)s sachets of therapeutic food given so far.': '%(n)s sachets d’aliment thérapeutique donnés jusqu’ici.',

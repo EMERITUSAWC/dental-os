@@ -1,4 +1,4 @@
-"""French for version 0.160: delirium screening with the 4AT."""
+"""French for version 0.166: delirium screening with the 4AT."""
 
 STAFF117 = {
     '1. Alertness': '1. Vigilance',

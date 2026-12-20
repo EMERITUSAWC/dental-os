@@ -1,4 +1,4 @@
-"""VTE risk assessment pages (version 0.155): the list of stays waiting for an assessment or a first dose, the report, and one stay's page where
+"""VTE risk assessment pages (version 0.161): the list of stays waiting for an assessment or a first dose, the report, and one stay's page where
 assessments and the first dose are recorded. Clinical staff only."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
