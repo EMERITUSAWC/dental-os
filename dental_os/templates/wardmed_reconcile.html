@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Medicines reconciliation") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Medicines reconciliation") }}</h1>
+<p class="small"><a href="{{ url_for('wardmed.round_list') }}">{{ _("Ward medicine round") }}</a></p>
+<p class="muted small">{{ _("For every inpatient, list the medicines taken before admission from more than one source, and decide what is to happen to each in hospital. The change on the ward chart itself is made on the ward medicines page.") }}</p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Patient") }}</th><th>{{ _("Admitted") }}</th><th>{{ _("Hours since admission") }}</th><th>{{ _("List") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('wardmed.rec_visit', vid=r.id) }}">{{ r.first_name }} {{ r.last_name }}</a></td>
+    <td class="nw">{{ r.arrived_at }}</td><td>{{ r.hours_in }}</td>
+    <td>{{ _(states[r.state]) }}{% if r.due %} <span class="pill warn">{{ _("Reconciliation due") }}</span>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No inpatients are here.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("When a list is due") }}</h2>
+  <p class="muted small">{{ _("No time is built in. Set it from your hospital's policy, in hours after admission. NICE says within 24 hours. Without a time, no list is marked due.") }}</p>
+  <p>{{ _("Within %(h)s hours", h=hours) if hours else _("Not set") }}</p>
+  {% if user.role == 'manager' %}<form method="post" action="{{ url_for('wardmed.rec_hours') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input name="hours" inputmode="numeric" value="{{ hours or '' }}" aria-label="{{ _('Hours') }}" style="width:80px"> <button type="submit">{{ _("Save") }}</button></form>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Lists made") }}</h2>
+  <form method="get" class="row inline-form"><label for="start">{{ _("From") }}</label><input id="start" name="start" value="{{ start }}" style="width:120px">
+    <label for="end">{{ _("To") }}</label><input id="end" name="end" value="{{ end }}" style="width:120px"><button type="submit">{{ _("Show") }}</button></form>
+  {% if rep %}<p>{{ _("%(s)s inpatient stays began, %(d)s with a finished list.", s=rep.stays, d=rep.done) }}{% if rep.in_time is not none %} {{ _("%(n)s finished within %(h)s hours.", n=rep.in_time, h=rep.hours) }}{% if rep.in_time_share is not none %} ({{ rep.in_time_share }}%){% endif %}{% endif %}</p>
+  {% if rep.actions %}<p class="small">{% for k, l in actions.items() %}{% if k in rep.actions %}{{ _(l) }}: {{ rep.actions[k] }}{% if not loop.last %}; {% endif %}{% endif %}{% endfor %}</p>{% endif %}
+  <p class="small">{{ _("Differences found: %(n)s", n=rep.differences) }}</p>{% endif %}
+</section>
+{% endblock %}

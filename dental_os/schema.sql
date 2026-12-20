@@ -5615,7 +5615,7 @@ CREATE TABLE IF NOT EXISTS hh_opportunities (
 );
 CREATE INDEX IF NOT EXISTS idx_hh_opportunities_session ON hh_opportunities(session_id);
 
--- 0.191: surgical site infection checks. Wound checks after an operation, each with the CDC NHSN type of surgical site infection found (or
+-- 0.196: surgical site infection checks. Wound checks after an operation, each with the CDC NHSN type of surgical site infection found (or
 -- none), and how many days after the operation the clinic follows each case (no number is built in).
 CREATE TABLE IF NOT EXISTS ssi_checks (
   id INTEGER PRIMARY KEY,
@@ -5694,4 +5694,52 @@ CREATE TABLE IF NOT EXISTS lab_critical_settings (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
   minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 1440)
+);
+
+-- 0.202: medicines reconciliation on admission (NICE QS120 statement 4, from NG5): the medicines a person took before an inpatient stay, from
+-- the sources ticked, each with what is to happen to it in hospital, and within how many hours of admission the clinic wants the list (none
+-- built in). Medicine names, doses and how often are typed by staff.
+CREATE TABLE IF NOT EXISTS med_reconciliations (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  sources TEXT NOT NULL DEFAULT '',                       -- keys from services/medrec.py SOURCES, joined by commas
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done')),
+  no_medicines INTEGER NOT NULL DEFAULT 0 CHECK (no_medicines IN (0,1)),
+  started_at TEXT NOT NULL,                               -- YYYY-MM-DD HH:MM, clinic time
+  started_by INTEGER NOT NULL REFERENCES users(id),
+  done_at TEXT,
+  done_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','entered_in_error')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  CHECK (status = 'open' OR (done_at IS NOT NULL AND done_by IS NOT NULL AND sources != '')),
+  CHECK (status = 'done' OR (done_at IS NULL AND no_medicines = 0))
+);
+CREATE INDEX IF NOT EXISTS idx_med_reconciliations_patient ON med_reconciliations(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_med_reconciliations_live ON med_reconciliations(visit_id) WHERE void_reason = '';
+
+CREATE TABLE IF NOT EXISTS med_rec_items (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  reconciliation_id INTEGER NOT NULL REFERENCES med_reconciliations(id),
+  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
+  dose TEXT NOT NULL DEFAULT '' CHECK (length(dose) <= 60),
+  frequency TEXT NOT NULL DEFAULT '' CHECK (length(frequency) <= 60),
+  route TEXT NOT NULL CHECK (route IN ('oral','sublingual','inhaled','nasal','eye','ear','skin','rectal','vaginal','subcutaneous',
+                                        'intramuscular','intravenous','other')),
+  action TEXT NOT NULL CHECK (action IN ('continue','change','hold','stop')),
+  difference INTEGER NOT NULL DEFAULT 0 CHECK (difference IN (0,1)),
+  added_at TEXT NOT NULL,
+  added_by INTEGER NOT NULL REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_med_rec_items_patient ON med_rec_items(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_med_rec_items_rec ON med_rec_items(reconciliation_id);
+
+CREATE TABLE IF NOT EXISTS med_rec_settings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
+  hours INTEGER NOT NULL CHECK (hours BETWEEN 1 AND 168)
 );
