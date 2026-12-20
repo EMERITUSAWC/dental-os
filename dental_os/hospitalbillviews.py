@@ -179,10 +179,34 @@ def void(kind, charge_id):
                "The charge is voided.", url_for("hospitalbill.patient", pid=row["patient_id"]))
 
 
+def _unbilled_page(result=None):
+    return render_template("hospital_unbilled.html", u=HB.unbilled(get_db(), g.clinic), types=V.TYPES, result=result)
+
+
 @bp.get("/hospital/unbilled")
 @manager_required
 def unbilled():
-    return render_template("hospital_unbilled.html", u=HB.unbilled(get_db(), g.clinic), types=V.TYPES)
+    return _unbilled_page()
+
+
+@bp.post("/hospital/unbilled/charge-clear")
+@manager_required
+def charge_clear():
+    """Charge what has one clear answer. Without the tick it is a preview and saves nothing."""
+    db = get_db()
+    keep = request.form.get("keep") == "1"
+    limit = request.form.get("limit", type=int)
+    if not limit or not 1 <= limit <= HB.MAX_CLEAR:
+        limit = 200
+    try:
+        result = HB.charge_clear(db, g.clinic, g.user["id"], keep=keep, limit=limit)
+    except HB.HospitalBillError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for("hospitalbill.unbilled"))
+    if keep:
+        flash("Charges made." if result["charged"] else "Nothing was clear enough to charge.", "ok")
+    return _unbilled_page(result)
 
 
 # ------------------------------------------------------------------------------------------------------------- diagnosis rules (0.105)
