@@ -4591,3 +4591,67 @@ CREATE TABLE IF NOT EXISTS cervical_screens (
 );
 CREATE INDEX IF NOT EXISTS idx_cervical_screens_patient ON cervical_screens(clinic_id, patient_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_cervical_screens_day ON cervical_screens(clinic_id, patient_id, screened_on) WHERE void_reason = '';
+
+-- 0.150: the anaesthetic record for a theatre case (WHO-WFSA International Standards for a Safe Practice of Anaesthesia, 2018): assessment
+-- with consent, equipment check, start, readings, drugs, end with complications, and handover to recovery with a pain score.
+CREATE TABLE IF NOT EXISTS anaesthetic_records (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  asa INTEGER NOT NULL CHECK (asa BETWEEN 1 AND 6),
+  emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0,1)),
+  airway_difficult INTEGER NOT NULL DEFAULT 0 CHECK (airway_difficult IN (0,1)),
+  consent INTEGER NOT NULL CHECK (consent = 1),
+  plan TEXT NOT NULL CHECK (plan IN ('general','spinal','epidural','block','sedation','local')),
+  plan_note TEXT NOT NULL DEFAULT '' CHECK (length(plan_note) <= 300),
+  assessed_by INTEGER NOT NULL REFERENCES users(id),
+  assessed_at TEXT NOT NULL,
+  checked_by INTEGER REFERENCES users(id),
+  checked_at TEXT,
+  induced_at TEXT,
+  induced_by INTEGER REFERENCES users(id),
+  emerged_at TEXT,
+  complications TEXT NOT NULL DEFAULT '' CHECK (length(complications) <= 500),
+  handed_over_at TEXT,
+  handed_to INTEGER REFERENCES users(id),
+  handed_by INTEGER REFERENCES users(id),
+  pain_score INTEGER CHECK (pain_score IS NULL OR pain_score BETWEEN 0 AND 10),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, case_id),
+  CHECK ((checked_at IS NULL) = (checked_by IS NULL)),
+  CHECK (induced_at IS NULL OR (checked_at IS NOT NULL AND induced_at >= assessed_at AND induced_at >= checked_at)),
+  CHECK (emerged_at IS NULL OR (induced_at IS NOT NULL AND emerged_at >= induced_at)),
+  CHECK ((handed_over_at IS NULL) = (handed_to IS NULL) AND (handed_over_at IS NULL) = (pain_score IS NULL)),
+  CHECK (handed_over_at IS NULL OR (emerged_at IS NOT NULL AND handed_over_at >= emerged_at))
+);
+
+CREATE TABLE IF NOT EXISTS anaesthetic_readings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  record_id INTEGER NOT NULL REFERENCES anaesthetic_records(id),
+  at TEXT NOT NULL,
+  spo2 INTEGER NOT NULL CHECK (spo2 BETWEEN 50 AND 100),
+  heart_rate INTEGER NOT NULL CHECK (heart_rate BETWEEN 20 AND 250),
+  systolic INTEGER CHECK (systolic IS NULL OR systolic BETWEEN 40 AND 300),
+  diastolic INTEGER CHECK (diastolic IS NULL OR diastolic BETWEEN 20 AND 200),
+  etco2 INTEGER CHECK (etco2 IS NULL OR etco2 BETWEEN 0 AND 150),
+  temp REAL CHECK (temp IS NULL OR temp BETWEEN 30 AND 45),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((systolic IS NULL) = (diastolic IS NULL)),
+  CHECK (systolic IS NULL OR diastolic < systolic),
+  UNIQUE (clinic_id, record_id, at)
+);
+CREATE INDEX IF NOT EXISTS idx_anaesthetic_readings_record ON anaesthetic_readings(clinic_id, record_id);
+
+CREATE TABLE IF NOT EXISTS anaesthetic_drugs (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  record_id INTEGER NOT NULL REFERENCES anaesthetic_records(id),
+  at TEXT NOT NULL,
+  drug TEXT NOT NULL CHECK (length(drug) BETWEEN 1 AND 60),
+  dose TEXT NOT NULL CHECK (length(dose) BETWEEN 1 AND 30),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_anaesthetic_drugs_record ON anaesthetic_drugs(clinic_id, record_id);

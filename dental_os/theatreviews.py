@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
-from .services import patients as P, surgerylist as SL, theatre as T
+from .services import patients as P, permissions, surgerylist as SL, theatre as T
 from .services.timeutil import now_local
 
 bp = Blueprint("theatre", __name__)
@@ -167,6 +167,95 @@ def active(tid):
     _theatre(tid)
     on = request.form.get("active") == "1"
     return _do(lambda: T.set_active(get_db(), g.clinic, g.user, tid, on), "The theatre is back in use." if on else "The theatre is out of use.", url_for("theatre.setup"))
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- anaesthetic record (0.150)
+def _awords():
+    from .services import anaesthesia as AN
+    return {"plans": AN.PLANS, "asa_words": AN.ASA, "missing_words": AN.MISSING}
+
+
+@bp.get("/theatre/case/<int:cid>/anaesthesia")
+@clinical_required
+def anaesthesia(cid):
+    from .services import anaesthesia as AN
+    case = _case(cid)
+    p = _patient(case["patient_id"])
+    db = get_db()
+    staff = [u for u in db.execute("SELECT id, display_name, role FROM users WHERE clinic_id = ? AND active = 1 ORDER BY display_name", (g.clinic["id"],))
+             if permissions.can_clinical(u) and u["id"] != g.user["id"]]
+    now = now_local(g.clinic["timezone"]).replace(second=0, microsecond=0).strftime("%Y-%m-%dT%H:%M")
+    return render_template("anaesthesia.html", c=case, p=p, a=AN.for_case(db, g.clinic, cid), staff=staff, now=now, **_awords(), **_words())
+
+
+def _an(cid, name, done, build):
+    from .services import anaesthesia as AN
+    _case(cid)
+    f = request.form
+    at = (f.get("at") or "").strip() or None
+    return _do(lambda: build(AN, f, at), done, url_for("theatre.anaesthesia", cid=cid))
+
+
+@bp.post("/theatre/case/<int:cid>/anaesthesia/assess")
+@clinical_required
+def an_assess(cid):
+    return _an(cid, "assess", "The assessment is recorded.",
+               lambda AN, f, at: AN.assess(get_db(), g.clinic, g.user, cid, _whole(f.get("asa"), -1), f.get("emergency") == "1", f.get("airway") == "1",
+                                           f.get("consent") == "1", f.get("plan") or "", f.get("note") or "", at))
+
+
+@bp.post("/theatre/case/<int:cid>/anaesthesia/check")
+@clinical_required
+def an_check(cid):
+    return _an(cid, "check", "The equipment check is recorded.", lambda AN, f, at: AN.check(get_db(), g.clinic, g.user, cid, at))
+
+
+@bp.post("/theatre/case/<int:cid>/anaesthesia/start")
+@clinical_required
+def an_start(cid):
+    return _an(cid, "start", "The anaesthetic has started.", lambda AN, f, at: AN.start(get_db(), g.clinic, g.user, cid, at))
+
+
+@bp.post("/theatre/case/<int:cid>/anaesthesia/reading")
+@clinical_required
+def an_reading(cid):
+    return _an(cid, "reading", "The reading is recorded.",
+               lambda AN, f, at: AN.add_reading(get_db(), g.clinic, g.user, cid, _whole(f.get("spo2"), -1), _whole(f.get("heart_rate"), -1),
+                                                _whole(f.get("systolic")), _whole(f.get("diastolic")), _whole(f.get("etco2")),
+                                                (f.get("temp") or "").strip() or None, at))
+
+
+@bp.post("/theatre/case/<int:cid>/anaesthesia/drug")
+@clinical_required
+def an_drug(cid):
+    return _an(cid, "drug", "The drug is recorded.", lambda AN, f, at: AN.add_drug(get_db(), g.clinic, g.user, cid, f.get("drug") or "", f.get("dose") or "", at))
+
+
+@bp.post("/theatre/case/<int:cid>/anaesthesia/end")
+@clinical_required
+def an_end(cid):
+    return _an(cid, "end", "The anaesthetic has ended.", lambda AN, f, at: AN.end(get_db(), g.clinic, g.user, cid, f.get("complications") or "", at))
+
+
+@bp.post("/theatre/case/<int:cid>/anaesthesia/handover")
+@clinical_required
+def an_handover(cid):
+    return _an(cid, "handover", "The handover is recorded.",
+               lambda AN, f, at: AN.handover(get_db(), g.clinic, g.user, cid, _whole(f.get("to_user"), -1), _whole(f.get("pain"), -1), at))
+
+
+@bp.get("/theatre/anaesthesia-report")
+@clinical_required
+def an_report():
+    from .services import anaesthesia as AN
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(month=1, day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = AN.report(get_db(), g.clinic, start, end)
+    except T.TheatreError as exc:
+        flash(str(exc), "error")
+    return render_template("anaesthesia_report.html", r=data, start=start, end=end)
 
 
 # ----------------------------------------------------------------------------------------------------------------------------- the waiting list (0.114)
