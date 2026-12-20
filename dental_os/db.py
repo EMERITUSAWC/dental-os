@@ -193,6 +193,7 @@ REAGENT_LOCKED_MESSAGE = "Reagent, calibration and lot records are never changed
 IMPORT_LOCKED_MESSAGE = "An import record is never changed or deleted."
 SHARE_LOCKED_MESSAGE = "A result share is never changed or deleted. Withdraw it with a reason instead."
 QC_LOCKED_MESSAGE = "A quality control run cannot be changed or deleted. Run the control again."
+PC_LOCKED_MESSAGE = "An applied or cancelled stock count and its lines are never changed or deleted."
 PO_LOCKED_MESSAGE = "A sent order, its lines and its receipts are never changed or deleted."
 CD_LOCKED_MESSAGE = "Controlled drug checks, destructions and resolutions are never changed or deleted."
 RECALL_LOCKED_MESSAGE = "Lot numbers, draws, recall lines and closed recalls are never changed or deleted."
@@ -264,6 +265,15 @@ def lock_logs(conn):
         for tbl in ("cd_checks", "cd_destructions", "cd_resolutions"):
             for ev in ("UPDATE", "DELETE"):
                 conn.execute(f"CREATE TRIGGER IF NOT EXISTS {tbl}_{ev.lower()}_locked BEFORE {ev} ON {tbl} BEGIN SELECT RAISE(ABORT, '{CD_LOCKED_MESSAGE}'); END")
+        conn.execute(f"CREATE TRIGGER IF NOT EXISTS pharm_counts_delete_locked BEFORE DELETE ON pharm_counts BEGIN SELECT RAISE(ABORT, '{PC_LOCKED_MESSAGE}'); END")
+        conn.execute("CREATE TRIGGER IF NOT EXISTS pharm_counts_update_locked BEFORE UPDATE ON pharm_counts "
+                     "WHEN OLD.status <> 'open' OR NEW.status NOT IN ('open','applied','cancelled') OR NEW.clinic_id IS NOT OLD.clinic_id "
+                     "OR NEW.started_by IS NOT OLD.started_by OR NEW.started_at IS NOT OLD.started_at "
+                     f"BEGIN SELECT RAISE(ABORT, '{PC_LOCKED_MESSAGE}'); END")
+        conn.execute(f"CREATE TRIGGER IF NOT EXISTS pharm_count_lines_delete_locked BEFORE DELETE ON pharm_count_lines BEGIN SELECT RAISE(ABORT, '{PC_LOCKED_MESSAGE}'); END")
+        conn.execute("CREATE TRIGGER IF NOT EXISTS pharm_count_lines_update_locked BEFORE UPDATE ON pharm_count_lines "
+                     "WHEN (SELECT status FROM pharm_counts WHERE id = OLD.count_id) <> 'open' OR NEW.count_id <> OLD.count_id OR NEW.item_id <> OLD.item_id "
+                     f"BEGIN SELECT RAISE(ABORT, '{PC_LOCKED_MESSAGE}'); END")
         conn.execute(f"CREATE TRIGGER IF NOT EXISTS purchase_receipts_update_locked BEFORE UPDATE ON purchase_receipts BEGIN SELECT RAISE(ABORT, '{PO_LOCKED_MESSAGE}'); END")
         conn.execute(f"CREATE TRIGGER IF NOT EXISTS purchase_receipts_delete_locked BEFORE DELETE ON purchase_receipts BEGIN SELECT RAISE(ABORT, '{PO_LOCKED_MESSAGE}'); END")
         conn.execute("CREATE TRIGGER IF NOT EXISTS purchase_lines_update_locked BEFORE UPDATE ON purchase_lines "
@@ -297,6 +307,15 @@ def lock_logs(conn):
                f"RAISE EXCEPTION '{CD_LOCKED_MESSAGE}'; END $$")
     for tbl in ("cd_checks", "cd_destructions", "cd_resolutions"):
         conn._exec(f"CREATE OR REPLACE TRIGGER {tbl}_locked BEFORE UPDATE OR DELETE ON {tbl} FOR EACH ROW EXECUTE FUNCTION dos_lock_cd()")
+    conn._exec("CREATE OR REPLACE FUNCTION dos_keep_pcount() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+               "IF TG_OP = 'DELETE' OR OLD.status <> 'open' OR NEW.status NOT IN ('open','applied','cancelled') OR NEW.clinic_id IS DISTINCT FROM OLD.clinic_id "
+               f"OR NEW.started_by IS DISTINCT FROM OLD.started_by OR NEW.started_at IS DISTINCT FROM OLD.started_at THEN RAISE EXCEPTION '{PC_LOCKED_MESSAGE}'; END IF; RETURN NEW; END $$")
+    conn._exec("CREATE OR REPLACE TRIGGER pharm_counts_keep BEFORE UPDATE OR DELETE ON pharm_counts FOR EACH ROW EXECUTE FUNCTION dos_keep_pcount()")
+    conn._exec("CREATE OR REPLACE FUNCTION dos_keep_pcount_line() RETURNS trigger LANGUAGE plpgsql AS $$ DECLARE st TEXT; BEGIN "
+               "SELECT status INTO st FROM pharm_counts WHERE id = OLD.count_id; "
+               "IF TG_OP = 'DELETE' OR st <> 'open' OR NEW.count_id <> OLD.count_id OR NEW.item_id <> OLD.item_id "
+               f"THEN RAISE EXCEPTION '{PC_LOCKED_MESSAGE}'; END IF; RETURN NEW; END $$")
+    conn._exec("CREATE OR REPLACE TRIGGER pharm_count_lines_keep BEFORE UPDATE OR DELETE ON pharm_count_lines FOR EACH ROW EXECUTE FUNCTION dos_keep_pcount_line()")
     conn._exec("CREATE OR REPLACE FUNCTION dos_lock_po() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
                f"RAISE EXCEPTION '{PO_LOCKED_MESSAGE}'; END $$")
     conn._exec("CREATE OR REPLACE TRIGGER purchase_receipts_locked BEFORE UPDATE OR DELETE ON purchase_receipts FOR EACH ROW EXECUTE FUNCTION dos_lock_po()")

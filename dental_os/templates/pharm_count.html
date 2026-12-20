@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_pharm_tabs.html" import tabs with context %}
+{% block title %}{{ _("Stock count") }} {{ c.id }}{% endblock %}
+{% block body %}
+<h1>{{ _("Stock count") }} {{ c.id }}</h1>
+{{ tabs('counts') }}
+<p class="muted">{{ c.started_at }}{% if c.note %} &middot; {{ c.note }}{% endif %} &middot;
+{% if c.status == 'open' %}{{ _("Open") }}{% elif c.status == 'applied' %}{{ _("Applied") }}{% else %}{{ _("Cancelled") }}{% endif %}
+&middot; {{ counted }} / {{ lines|length }} {{ _("counted") }}, {{ differences }} {{ _("differences") }}</p>
+<table><thead><tr><th>{{ _("Medicine") }}</th><th>{{ _("Stock record said") }}</th><th>{{ _("Counted") }}</th><th>{{ _("Difference") }}</th><th>{{ _("Counted by") }}</th><th>{{ _("Note") }}</th></tr></thead><tbody>
+{% for l in lines %}<tr><td>{{ l.item_name }}</td>
+<td>{% if l.expected is not none %}{{ l.expected }} {{ l.unit }}{% else %}&ndash;{% endif %}</td>
+<td>{% if c.status == 'open' %}<form method="post" action="{{ url_for('pharm.count_line', cid_=c.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="item_id" value="{{ l.item_id }}">
+  <input name="counted" type="number" min="0" step="1" value="{{ l.counted if l.counted is not none }}" required style="width:6em"> <input name="note" maxlength="200" value="{{ l.note or '' }}" placeholder="{{ _('Note') }}"> <button type="submit">{{ _("Save") }}</button></form>
+  {% elif l.counted is not none %}{{ l.counted }}{% else %}&ndash;{% endif %}</td>
+<td>{% if l.variance is none %}&ndash;{% elif l.variance == 0 %}0{% else %}<strong>{{ '%+d' % l.variance }}</strong>{% endif %}</td>
+<td>{{ l.counter or '' }}</td><td>{% if c.status != 'open' %}{{ l.note or '' }}{% endif %}</td></tr>{% endfor %}
+</tbody></table>
+{% if c.status == 'open' and user.role == 'manager' %}
+<p class="muted">{{ _("Applying turns each difference into one correction in the stock record. You cannot apply a difference that you counted yourself.") }}</p>
+<form method="post" action="{{ url_for('pharm.count_apply', cid_=c.id) }}" style="display:inline"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Apply the count") }}</button></form>
+<form method="post" action="{{ url_for('pharm.count_cancel', cid_=c.id) }}" style="display:inline"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit" class="secondary">{{ _("Cancel the count") }}</button></form>
+{% endif %}
+<p class="muted">{{ _("A shortage is taken from the delivery that expires first, as the stock record always does. If the missing stock was really from another lot, correct that lot separately.") }}</p>
+{% endblock %}

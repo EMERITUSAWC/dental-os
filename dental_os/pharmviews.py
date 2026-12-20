@@ -3,7 +3,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import permissions, cdregister as CD, pharm as P, pharmrecall as RC, prescriptions as RX, pharmreport as PR, purchase as PO, stock as ST
+from .services import permissions, cdregister as CD, pharm as P, pharmrecall as RC, prescriptions as RX, pharmreport as PR, purchase as PO, pharmcount as PCT, stock as ST
 
 bp = Blueprint("pharm", __name__)
 
@@ -432,3 +432,70 @@ def report_csv():
     r.headers["Content-Disposition"] = 'attachment; filename="pharmacy-report-%s.csv"' % month
     r.headers["Cache-Control"] = "no-store"
     return r
+
+
+# --------------------------------------------------------------------------------------------------------- stock counts
+def _count_or_404(cid_):
+    c = PCT.get(get_db(), g.clinic["id"], cid_)
+    if not c:
+        abort(404)
+    return c
+
+
+@bp.get("/pharmacy/counts")
+@clinical_required
+def counts():
+    return render_template("pharm_counts.html", rows=PCT.counts(get_db(), g.clinic["id"]), open_=PCT.open_count(get_db(), g.clinic["id"]))
+
+
+@bp.post("/pharmacy/counts")
+@clinical_required
+def count_start():
+    db = get_db()
+    try:
+        cid_ = PCT.start(db, g.clinic, g.user, request.form.get("note"))
+        db.commit()
+        flash("Count started. Count each medicine and write the number down.", "ok")
+        return redirect(url_for("pharm.count", cid_=cid_))
+    except PCT.CountError as exc:
+        _fail(exc)
+        return redirect(url_for("pharm.counts"))
+
+
+@bp.get("/pharmacy/counts/<int:cid_>")
+@clinical_required
+def count(cid_):
+    c = _count_or_404(cid_)
+    ls = PCT.lines(get_db(), g.clinic["id"], cid_)
+    return render_template("pharm_count.html", c=c, lines=ls, differences=sum(1 for l in ls if l["variance"]), counted=sum(1 for l in ls if l["counted"] is not None))
+
+
+def _count_action(cid_, fn, ok):
+    db = get_db()
+    _count_or_404(cid_)
+    try:
+        fn(db)
+        db.commit()
+        flash(ok, "ok")
+    except PCT.CountError as exc:
+        _fail(exc)
+    return redirect(url_for("pharm.count", cid_=cid_))
+
+
+@bp.post("/pharmacy/counts/<int:cid_>/line")
+@clinical_required
+def count_line(cid_):
+    f = request.form
+    return _count_action(cid_, lambda db: PCT.record(db, g.clinic, g.user, cid_, f.get("item_id", type=int), f.get("counted", type=int), f.get("note")), "Saved.")
+
+
+@bp.post("/pharmacy/counts/<int:cid_>/apply")
+@manager_required
+def count_apply(cid_):
+    return _count_action(cid_, lambda db: PCT.apply(db, g.clinic, g.user, cid_), "Count applied. The stock record now shows what was counted.")
+
+
+@bp.post("/pharmacy/counts/<int:cid_>/cancel")
+@manager_required
+def count_cancel(cid_):
+    return _count_action(cid_, lambda db: PCT.cancel(db, g.clinic, g.user, cid_), "Count cancelled. Nothing in the stock record changed.")

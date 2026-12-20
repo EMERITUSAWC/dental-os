@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "_pharm_tabs.html" import tabs with context %}
+{% block title %}{{ _("Stock counts") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Stock counts") }}</h1>
+{{ tabs('counts') }}
+<p class="muted">{{ _("Count what is on the shelf for each medicine and write the number down. Nothing in the stock record changes until a manager applies the count. Controlled drugs are checked in their own register.") }}</p>
+{% if open_ %}<p><a href="{{ url_for('pharm.count', cid_=open_.id) }}">{{ _("A count is open. Go to it.") }}</a></p>
+{% else %}<section class="card"><h2>{{ _("Start a count") }}</h2>
+<form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label>{{ _("Note") }} <input name="note" maxlength="200"></label>
+  <button type="submit">{{ _("Start count") }}</button></form></section>{% endif %}
+<section class="card"><h2>{{ _("All counts") }}</h2>
+{% if rows %}<table><thead><tr><th>{{ _("Count") }}</th><th>{{ _("Started") }}</th><th>{{ _("Counted") }}</th><th>{{ _("Differences") }}</th><th>{{ _("Status") }}</th><th></th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.count.id }}</td><td class="nw">{{ r.count.started_at }}</td><td>{{ r.counted }} / {{ r.lines }}</td><td>{{ r.differences }}</td>
+<td>{% if r.count.status == 'open' %}{{ _("Open") }}{% elif r.count.status == 'applied' %}{{ _("Applied") }}{% else %}{{ _("Cancelled") }}{% endif %}</td>
+<td><a href="{{ url_for('pharm.count', cid_=r.count.id) }}">{{ _("View") }}</a></td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="muted">{{ _("No counts yet.") }}</p>{% endif %}</section>
+{% endblock %}

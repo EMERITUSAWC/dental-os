@@ -3135,3 +3135,31 @@ CREATE TABLE IF NOT EXISTS purchase_receipts (
   received_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_purchase_receipts ON purchase_receipts(clinic_id, line_id);
+
+-- Version 0.90: pharmacy stock counts. Staff count the shelf and write each number down; a different person (a manager) applies the
+-- differences. Applied and cancelled counts and their lines are never changed or deleted.
+CREATE TABLE IF NOT EXISTS pharm_counts (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','applied','cancelled')),
+  note TEXT,
+  started_by INTEGER NOT NULL REFERENCES users(id),
+  started_at TEXT NOT NULL,
+  closed_by INTEGER REFERENCES users(id),
+  closed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_pharm_counts ON pharm_counts(clinic_id, status, id);
+
+CREATE TABLE IF NOT EXISTS pharm_count_lines (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  count_id INTEGER NOT NULL REFERENCES pharm_counts(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  expected INTEGER,                 -- what the stock record said at the moment the shelf was counted
+  counted INTEGER CHECK (counted IS NULL OR counted >= 0),
+  counted_by INTEGER REFERENCES users(id),
+  counted_at TEXT,
+  note TEXT,
+  UNIQUE (count_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_pharm_count_lines ON pharm_count_lines(clinic_id, count_id);
