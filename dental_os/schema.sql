@@ -5427,3 +5427,55 @@ CREATE TABLE IF NOT EXISTS discharge_plan_changes (
   CHECK ((old_day IS NULL) = (reason = ''))
 );
 CREATE INDEX IF NOT EXISTS idx_discharge_plan_changes_plan ON discharge_plan_changes(clinic_id, plan_id);
+
+-- 0.185: readings for children, checked against the clinic's own limits by age band. The bands and limits are the clinic's setting; the
+-- readings are patient data (privacy.DIRECT).
+CREATE TABLE IF NOT EXISTS child_obs_bands (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  label TEXT NOT NULL CHECK (label != '' AND length(label) <= 40),
+  from_months INTEGER NOT NULL CHECK (from_months >= 0),
+  to_months INTEGER NOT NULL CHECK (to_months <= 192),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  CHECK (to_months > from_months)
+);
+CREATE INDEX IF NOT EXISTS idx_child_obs_bands_clinic ON child_obs_bands(clinic_id, from_months);
+
+CREATE TABLE IF NOT EXISTS child_obs_limits (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  band_id INTEGER NOT NULL REFERENCES child_obs_bands(id),
+  measure TEXT NOT NULL CHECK (measure IN ('resp','pulse','spo2','systolic','temp')),
+  low INTEGER,
+  high INTEGER,
+  CHECK (low IS NOT NULL OR high IS NOT NULL),
+  CHECK (low IS NULL OR high IS NULL OR low < high),
+  UNIQUE (band_id, measure)
+);
+
+CREATE TABLE IF NOT EXISTS child_observations (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  taken_at TEXT NOT NULL,
+  resp INTEGER NOT NULL CHECK (resp BETWEEN 1 AND 150),
+  pulse INTEGER NOT NULL CHECK (pulse BETWEEN 20 AND 300),
+  spo2 INTEGER NOT NULL CHECK (spo2 BETWEEN 50 AND 100),
+  systolic INTEGER CHECK (systolic IS NULL OR systolic BETWEEN 30 AND 250),
+  temp_tenths INTEGER NOT NULL CHECK (temp_tenths BETWEEN 300 AND 450),
+  consciousness TEXT NOT NULL CHECK (consciousness IN ('alert','voice','pain','unresponsive')),
+  on_oxygen INTEGER NOT NULL DEFAULT 0 CHECK (on_oxygen IN (0,1)),
+  concern INTEGER NOT NULL DEFAULT 0 CHECK (concern IN (0,1)),
+  band_id INTEGER REFERENCES child_obs_bands(id),
+  flags TEXT NOT NULL DEFAULT '',
+  response TEXT NOT NULL DEFAULT '' CHECK (response IN ('','nurse_in_charge','doctor','urgent_review','emergency_team')),
+  responded_at TEXT,
+  responded_by INTEGER REFERENCES users(id),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_child_observations_patient ON child_observations(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_child_observations_visit ON child_observations(visit_id, taken_at);
