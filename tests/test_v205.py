@@ -35,8 +35,12 @@ class Closing(Base):
         self.conn.commit()
         self.assertEqual([(x["bed_id"], x["reason"]) for x in W.closures(self.conn, 1)], [(self.a2, "infection"), (self.a1, "other"), (self.a1, "repair")])
         self.assertEqual(W.closures(self.conn, 2), [])
+        W.set_bed_active(self.conn, self.clinic, 1, self.a1, True, now=at(11, 7))                          # only the open time is closed
+        self.conn.commit()
+        self.assertEqual([(x["reason"], x["reopened_at"]) for x in W.closures(self.conn, 1, self.a1)],
+                         [("other", "2026-12-11 07:00"), ("repair", "2026-12-09 14:00")])
         self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'bed.active' ORDER BY id")],
-                         ["off", "off", "on", "on", "off", "off"])
+                         ["off", "off", "on", "on", "off", "off", "on"])
 
     def test_a_reopening_is_never_before_the_closing(self):
         W.set_bed_active(self.conn, self.clinic, 1, self.a1, False, reason="staffing", now=at(8, 9))
