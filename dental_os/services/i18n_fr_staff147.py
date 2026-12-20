@@ -1,0 +1,40 @@
+"""French for version 0.196: surgical site infection checks."""
+
+STAFF147 = {
+    '%(c)s operations, %(k)s checked, %(i)s with an infection': '%(c)s opérations, %(k)s contrôlées, %(i)s avec une infection',
+    '%(n)s days after the operation, the day of the operation being day 1.': "%(n)s jours après l'opération, le jour de l'opération étant le jour 1.",
+    'At a clinic': 'En consultation',
+    'By phone': 'Par téléphone',
+    'Deep incisional': 'Incisionnelle profonde',
+    'Every case in the window has a check.': 'Chaque cas de la période a un contrôle.',
+    'How long each case is followed': 'Durée de suivi de chaque cas',
+    'Infection rate': "Taux d'infection",
+    'Infections found': 'Infections constatées',
+    'No infection': "Pas d'infection",
+    'No wound checks recorded yet.': "Aucun contrôle de plaie n'est encore enregistré.",
+    'Not set, so no check is shown as due.': "Non défini : aucun contrôle n'est donc signalé comme dû.",
+    'On the ward': 'Dans le service',
+    'Operations are counted by the day of the operation. A case with more than one check counts once, by the worst type found.': "Les opérations sont comptées selon le jour de l'opération. Un cas avec plusieurs contrôles compte une fois, selon le type le plus grave constaté.",
+    'Organ or space': 'Organe ou espace',
+    'Record a wound check': 'Enregistrer un contrôle de plaie',
+    'Recorded for the wrong case': 'Enregistré pour le mauvais cas',
+    'Superficial incisional': 'Incisionnelle superficielle',
+    'The US National Healthcare Safety Network follows a case for 30 or 90 days, depending on the kind of operation. Set the time your hospital uses.': "Le National Healthcare Safety Network des États-Unis suit un cas pendant 30 ou 90 jours selon le type d'opération. Indiquez la durée utilisée par votre hôpital.",
+    'Types as the US National Healthcare Safety Network names them: superficial incisional (skin and tissue under the skin), deep incisional (the deeper soft tissue of the cut), and organ or space (any part deeper than the cut that was opened or handled).': "Types selon le National Healthcare Safety Network des États-Unis : incisionnelle superficielle (peau et tissu sous-cutané), incisionnelle profonde (tissus mous profonds de l'incision), et organe ou espace (toute partie plus profonde que l'incision, ouverte ou manipulée).",
+    'Wound checks': 'Contrôles de plaie',
+    'Wound checks after surgery': 'Contrôles de plaie après chirurgie',
+}
+
+MESSAGES147 = {
+    'A wound check is recorded once the person has left the theatre.': 'Un contrôle de plaie est enregistré une fois la personne sortie du bloc.',
+    'Give the days as a whole number from 1 to 90, or leave it blank.': 'Donnez les jours en nombre entier de 1 à 90, ou laissez vide.',
+    'Only a dentist or a manager can strike out a wound check.': 'Seul un dentiste ou un responsable peut annuler un contrôle de plaie.',
+    'Only a manager can set how long cases are followed.': 'Seul un responsable peut fixer la durée de suivi des cas.',
+    'Only clinical staff can record a wound check.': 'Seul le personnel clinique peut enregistrer un contrôle de plaie.',
+    'Pick how the wound was seen, from the list.': 'Choisissez dans la liste comment la plaie a été vue.',
+    'Pick the type of infection found, or none, from the list.': "Choisissez dans la liste le type d'infection constaté, ou aucun.",
+    'The check cannot be before the operation.': "Le contrôle ne peut pas être avant l'opération.",
+    'The check cannot be in the future.': 'Le contrôle ne peut pas être dans le futur.',
+    'The follow-up time is saved.': 'La durée de suivi est enregistrée.',
+    'The wound check is recorded.': 'Le contrôle de plaie est enregistré.',
+}

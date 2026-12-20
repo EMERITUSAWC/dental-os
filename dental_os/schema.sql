@@ -5614,3 +5614,28 @@ CREATE TABLE IF NOT EXISTS hh_opportunities (
   CHECK (action = 'missed' OR gloves = 0)
 );
 CREATE INDEX IF NOT EXISTS idx_hh_opportunities_session ON hh_opportunities(session_id);
+
+-- 0.191: surgical site infection checks. Wound checks after an operation, each with the CDC NHSN type of surgical site infection found (or
+-- none), and how many days after the operation the clinic follows each case (no number is built in).
+CREATE TABLE IF NOT EXISTS ssi_checks (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  checked_on TEXT NOT NULL,                               -- YYYY-MM-DD
+  how TEXT NOT NULL CHECK (how IN ('ward','clinic','phone')),
+  ssi_type TEXT NOT NULL CHECK (ssi_type IN ('none','superficial','deep','organ_space')),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  recorded_at TEXT NOT NULL,
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_case','entered_in_error')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_ssi_checks_patient ON ssi_checks(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_ssi_checks_case ON ssi_checks(case_id);
+
+CREATE TABLE IF NOT EXISTS ssi_settings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
+  follow_days INTEGER NOT NULL CHECK (follow_days BETWEEN 1 AND 90)
+);
