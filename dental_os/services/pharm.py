@@ -220,6 +220,21 @@ def attention(db, clinic):
             "low": len(low_stock(db, clinic)), "recalls": len(RC.recalls(db, clinic["id"], "open"))}
 
 
+def alerts(db, clinic):
+    """The numbers for the Pharmacy badge in the top bar: medicines with expired stock, medicines at or below their reorder level,
+    and open recalls. Only medicines linked to stock count. Soon-to-expire stock is not here: it is a plan, not something to do now."""
+    cid = clinic["id"]
+    linked = {r["stock_item_id"] for r in db.execute("SELECT stock_item_id FROM pharm_links WHERE clinic_id = ?", (cid,))}
+    expired = low = 0
+    if linked:
+        for row in ST.items(db, clinic):
+            if row["item"]["id"] in linked:
+                expired += 1 if row["expired"] else 0
+                low += 1 if row["low"] else 0
+    recalls = len(RC.recalls(db, cid, "open"))
+    return {"expired": expired, "low": low, "recalls": recalls, "total": expired + low + recalls}
+
+
 def low_stock(db, clinic):
     """Stock items linked to a medicine that are at or below their reorder level."""
     linked = {r["stock_item_id"] for r in db.execute("SELECT stock_item_id FROM pharm_links WHERE clinic_id = ?", (clinic["id"],))}

@@ -37,11 +37,11 @@
       {% if can('clinical') %}{% if user.role != 'front_desk' %}<a href="{{ url_for('ortho.board') }}" class="{{ 'on' if ep == 'ortho.board' }}">{{ _("Ortho") }}</a>{% endif %}{% endif %}
       {% if can('lab') %}<a href="{{ url_for('ops.lab_board') }}" class="{{ 'on' if ep in ('ops.lab_board', 'ops.lab_case', 'ops.lab_new', 'ops.lab_sheet', 'ops.lab_labs') }}">{{ _("Lab") }}</a>{% endif %}
       {% if can('laboratory') %}{% if user.role != 'front_desk' %}<a href="{{ url_for('lis.home') }}" class="{{ 'on' if ep.startswith('lis.') and ep != 'lis.patient' }}">{{ _("Lab results") }}</a>{% endif %}{% endif %}
-      {% if can('pharmacy') %}{% if user.role != 'front_desk' %}<a href="{{ url_for('pharm.home') }}" class="{{ 'on' if ep.startswith('pharm.') }}">{{ _("Pharmacy") }}</a>{% endif %}{% endif %}
+      {% if can('pharmacy') %}{% if user.role != 'front_desk' %}<a href="{{ url_for('pharm.home') }}" class="{{ 'on' if ep.startswith('pharm.') }}">{{ _("Pharmacy") }}{% if pharm_n %} <span class="badge">{{ pharm_n }}</span>{% endif %}</a>{% endif %}{% endif %}
       {% if can('sterilisation') %}{% if user.role != 'front_desk' %}<a href="{{ url_for('steri.home') }}" class="{{ 'on' if ep.startswith('steri.') and ep != 'steri.patient_instruments' }}">{{ _("Sterilisation") }}</a>{% endif %}{% endif %}
       {% if can('stock') %}{% if user.role != 'front_desk' %}<a href="{{ url_for('ops.stock_list') }}" class="{{ 'on' if ep.startswith('ops.stock') or ep.startswith('kits.') }}">{{ _("Stock") }}</a>{% endif %}{% endif %}
     {% endset %}
-    {% if g_clinic|trim %}<details class="navgroup{{ ' on' if 'class="on"' in g_clinic }}" data-navgroup><summary>{{ _("Clinic") }}</summary><div class="navdrop">{{ g_clinic }}</div></details>{% endif %}
+    {% if g_clinic|trim %}<details class="navgroup{{ ' on' if 'class="on"' in g_clinic }}" data-navgroup><summary>{{ _("Clinic") }}{% if pharm_n %} <span class="badge">{{ pharm_n }}</span>{% endif %}</summary><div class="navdrop">{{ g_clinic }}</div></details>{% endif %}
     {% set g_money %}
       {% if can('insurance') %}<a href="{{ url_for('finance.claims_list') }}" class="{{ 'on' if ep.startswith('finance.claim') or ep.startswith('finance.payer_payment') or ep.startswith('edi.') or ep.startswith('statements.') }}">{{ _("Claims") }}</a>{% endif %}
       {% if can('nhs') %}{% if nhs_on %}<a href="{{ url_for('nhs.home') }}" class="{{ 'on' if ep in ('nhs.home', 'nhs.setup', 'nhs.fp17') }}">{{ _("NHS") }}</a>{% endif %}{% endif %}

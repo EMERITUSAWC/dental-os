@@ -154,6 +154,13 @@ def create_app(test_config=None):
 
         def can(area):
             return area in mine
+        pharm_n = 0                                                                   # 0.89: the Pharmacy badge: expired, low and recalled stock
+        if g.get("user") and g.get("clinic") and "pharmacy" in mine and g.user["role"] != "front_desk":
+            try:
+                from .services import pharm as _pharm
+                pharm_n = _pharm.alerts(dbmod.get_db(), g.clinic)["total"]
+            except Exception:                                                         # a badge must never take a page down
+                app.logger.exception("pharmacy badge failed")
         if g.get("user") and g.get("clinic"):
             from .services import voice as _voice
             phone_on = _voice.is_on(dbmod.get_db(), g.clinic["id"])
@@ -198,7 +205,7 @@ def create_app(test_config=None):
         return {"csrf_token": session["csrf"], "user": g.get("user"), "clinic": g.get("clinic"), "attn_total": total, "group": group,
                 "plan_banner": plan_banner, "support_on": g.get("support"),
                 "offline_since": offline, "backup_stale": backup_stale, "read_only": read_only,
-                "tour": tour, "drafts_n": drafts_n, "clocked_in": clocked, "task_due": task_due, "phone_on": phone_on, "nhs_on": nhs_on, "assistant_on": assistant_on, "team_unread": team_unread, "can": can, "kiosk_on": bool(session.get("kiosk")),
+                "tour": tour, "drafts_n": drafts_n, "clocked_in": clocked, "task_due": task_due, "phone_on": phone_on, "nhs_on": nhs_on, "assistant_on": assistant_on, "team_unread": team_unread, "pharm_n": pharm_n, "can": can, "kiosk_on": bool(session.get("kiosk")),
                 "lang": g.get("lang") or "en", "languages": i18n.LANGS, "staff_languages": i18n.STAFF_LANGS}
 
     # ---- request lifecycle
