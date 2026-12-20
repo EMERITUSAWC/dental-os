@@ -1,4 +1,4 @@
-"""French for version 0.146: perinatal death review (stillbirths and newborn deaths)."""
+"""French for version 0.151: perinatal death review (stillbirths and newborn deaths)."""
 
 STAFF96 = {
     '%(n)s reviews: %(a)s deaths judged avoidable.': '%(n)s revues : %(a)s décès jugés évitables.',

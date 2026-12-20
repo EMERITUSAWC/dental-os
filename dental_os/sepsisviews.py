@@ -1,4 +1,4 @@
-"""Sepsis screen pages (version 0.161): the board of open screens with what is overdue and the report, and one person's page where a screen is
+"""Sepsis screen pages (version 0.166): the board of open screens with what is overdue and the report, and one person's page where a screen is
 made on the visit going on and its steps are recorded. Clinical staff only."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
@@ -69,7 +69,7 @@ def patient(pid):
                        (g.clinic["id"], pid)).fetchone()
     now = now_local(g.clinic["timezone"])
     screens = [dict(r, overdue=S.overdue(r, now), reading=S.reading(db, g.clinic["id"], r["id"])) for r in S.for_patient(db, g.clinic["id"], pid)]
-    readings = S.readings_for_visit(db, g.clinic["id"], visit["id"]) if visit else []                     # 0.184
+    readings = S.readings_for_visit(db, g.clinic["id"], visit["id"]) if visit else []                     # 0.189
     return render_template("sepsis_patient.html", p=p, visit=visit, screens=screens, readings=readings, parts=S.PARTS, **_words())
 
 

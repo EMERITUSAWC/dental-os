@@ -1,4 +1,4 @@
-"""Infection alerts and isolation pages (version 0.188): the isolation board with the report, the clinic's list of alert conditions, the
+"""Infection alerts and isolation pages (version 0.193): the isolation board with the report, the clinic's list of alert conditions, the
 isolation rooms, and one person's alerts. Clinical staff only; a manager changes the lists, a dentist or a manager clears an alert."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 

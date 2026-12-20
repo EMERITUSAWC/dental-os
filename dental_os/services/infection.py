@@ -1,4 +1,4 @@
-"""Infection alerts and isolation (version 0.188).
+"""Infection alerts and isolation (version 0.193).
 
 A manager keeps the clinic's own list of alert conditions (for example MRSA, tuberculosis or measles, as the clinic's infection prevention
 team names them), each with the transmission-based precautions it needs. The precautions are the three in the CDC's Isolation Precautions

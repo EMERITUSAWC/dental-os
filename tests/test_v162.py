@@ -1,286 +1,315 @@
-"""v0.162: VTE risk assessment for people admitted aged 16 or over: an admission assessment and reassessments (VTE and bleeding risk, the plan,
-information before prophylaxis), the first dose of drug prophylaxis within 14 hours of the decision to admit, the list of stays waiting, and the
-report (NICE NG89). All data here is made up."""
-from tests.test_v86 import Svc as Base, mins, stamp, TODAY
-from dental_os.services import merge, privacy, visits as V, vte as VT
+"""v0.162: the anaesthetic record for a theatre case: assessment with consent, equipment check, start only after both and with the person in
+theatre, readings (SpO2 and heart rate always; blood pressure at least every five minutes), drugs, end with complications, handover with a pain
+score; gaps without a blood pressure shown; report (WHO-WFSA standards, 2018). All data here is made up."""
+from tests.test_v87 import Svc as Base, mins, stamp, DAY
+from dental_os.services import anaesthesia as AN, privacy, theatre as T, visits as V
 
 
 class Svc(Base):
-    def setUp(self):
-        super().setUp()
-        self.conn.execute("UPDATE patients SET dob = '1980-01-01' WHERE id IN (1, 2)")
+    def in_theatre(self, start=60):
+        cid = self.book(start=start, minutes=60)
+        self.here(1, at=start - 20)
+        self.step("bring_in", cid, start - 10)
+        self.conn.commit()
+        return cid
+
+    def ready(self, cid, at=40):
+        AN.assess(self.conn, self.clinic, self.user("dent"), cid, 2, False, False, True, "general", "Fit", stamp(mins(at)), now=mins(at))
+        AN.check(self.conn, self.clinic, self.user("asst"), cid, stamp(mins(at + 1)), now=mins(at + 1))
         self.conn.commit()
 
-    def person(self, dob="1970-01-01"):
-        pid = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, dob, phone) VALUES (1, 'Esi', 'Test', ?, '0200000000')",
-                                (dob,)).lastrowid
+    def started(self, at=55):
+        cid = self.in_theatre()
+        self.ready(cid)
+        AN.start(self.conn, self.clinic, self.user("dent"), cid, stamp(mins(at)), now=mins(at))
         self.conn.commit()
-        return pid
+        return cid
 
-    def stay(self, pid=1, at=0, kind="inpatient"):
-        vid = V.arrive(self.conn, self.clinic, 1, pid, kind, now=mins(at))
+    def read(self, cid, at, spo2=98, hr=80, sbp=120, dbp=70, **kw):
+        r = AN.add_reading(self.conn, self.clinic, self.user("asst"), cid, spo2, hr, sbp, dbp, at=stamp(mins(at)), now=mins(at + 1), **kw)
         self.conn.commit()
-        return vid
+        return r
 
-    def ass(self, vid, risk="increased", bleed="not_increased", plan="drug", info=True, at=30, who="dent"):
-        a = VT.assess(self.conn, self.clinic, self.user(who), vid, risk, bleed, plan, info, at=stamp(mins(at)), now=mins(at))
-        self.conn.commit()
-        return a
-
-    def dose(self, vid, at=60):
-        VT.first_dose(self.conn, self.clinic, self.user("asst"), vid, at=stamp(mins(at)), now=mins(at))
-        self.conn.commit()
-
-    def vrefused(self, fn, *a, **kw):
-        tabs = ("vte_assessments", "vte_doses")
+    def arefused(self, fn, *a, **kw):
+        tabs = ("anaesthetic_records", "anaesthetic_readings", "anaesthetic_drugs")
         snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
-        kw.setdefault("now", mins(2000))
-        with self.assertRaises(VT.VteError) as cm:
+        kw.setdefault("now", mins(300))
+        with self.assertRaises(T.TheatreError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
         self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
         return str(cm.exception)
 
 
-class Assess(Svc):
-    def test_assess(self):
-        vid = self.stay()
+class Assessment(Svc):
+    def test_assess_and_change(self):
+        cid = self.book(start=60)
+        self.conn.commit()
         d = self.user("dent")
-        ok = ("increased", "not_increased", "drug", True)
-        self.assertIn("clinical staff", self.vrefused(VT.assess, self.user("desk"), vid, *ok))
-        out = self.reg(pid=2, at=0)
+        self.assertIn("clinical staff", self.arefused(AN.assess, self.user("desk"), cid, 2, False, False, True, "general"))
+        for args, words in (((9999, 2, False, False, True, "general"), "not found"), ((cid, 7, False, False, True, "general"), "ASA"),
+                            ((cid, "2", False, False, True, "general"), "ASA"), ((cid, 2, False, False, False, "general"), "Consent"),
+                            ((cid, 2, False, False, "yes", "general"), "Consent"), ((cid, 2, False, False, True, "gas"), "plan"),
+                            ((cid, 2, False, False, True, "general", "x" * 301), "300 characters"),
+                            ((cid, 2, False, False, True, "general", "", stamp(mins(400))), "future")):
+            self.assertIn(words, self.arefused(AN.assess, d, *args))
+        rid = AN.assess(self.conn, self.clinic, d, cid, 3, True, True, True, "spinal", "  Asthma  ", None, now=mins(10))
         self.conn.commit()
-        for v, words in ((9999, "going on"), (True, "going on"), (str(vid), "going on"), (out, "going on")):
-            self.assertIn(words, self.vrefused(VT.assess, d, v, *ok))
-        for args, words in ((("high", "not_increased", "drug", True), "VTE risk"), ((None, "not_increased", "drug", True), "VTE risk"),
-                            (("increased", "", "drug", True), "bleeding risk"), (("increased", "not_increased", "pills", True), "plan"),
-                            (("increased", "not_increased", "drug", False), "information"), (("increased", "not_increased", "both", "yes"), "information"),
-                            (("not_increased", "not_increased", "mechanical", True), "only when the VTE risk is increased")):
-            self.assertIn(words, self.vrefused(VT.assess, d, vid, *args))
-        self.assertIn("before the stay began", self.vrefused(VT.assess, d, vid, *ok, at=stamp(mins(-1))))
-        self.assertIn("future", self.vrefused(VT.assess, d, vid, *ok, at=stamp(mins(2001))))
-        self.assertIn("2026-12-31 14:30", self.vrefused(VT.assess, d, vid, *ok, at="today"))
-        self.conn.execute("UPDATE patients SET dob = '2010-12-09' WHERE id = 1")
-        self.assertIn("16 or over", self.vrefused(VT.assess, d, vid, *ok, at=stamp(mins(5))))
-        self.conn.execute("UPDATE patients SET dob = NULL WHERE id = 1")
-        self.assertIn("date of birth", self.vrefused(VT.assess, d, vid, *ok))
-        self.conn.execute("UPDATE patients SET dob = '2010-12-08' WHERE id = 1")
+        row = self.conn.execute("SELECT * FROM anaesthetic_records").fetchone()
+        self.assertEqual((row["asa"], row["emergency"], row["airway_difficult"], row["plan"], row["plan_note"], row["assessed_at"]),
+                         (3, 1, 1, "spinal", "Asthma", stamp(mins(10))))
+        self.assertEqual(AN.assess(self.conn, self.clinic, d, cid, 2, False, False, True, "general", "", None, now=mins(20)), rid)
         self.conn.commit()
-        a = self.ass(vid, at=30)
-        r = self.conn.execute("SELECT * FROM vte_assessments WHERE id = ?", (a,)).fetchone()
-        self.assertEqual((r["kind"], r["vte_risk"], r["bleeding_risk"], r["plan"], r["info_given"], r["assessed_at"], r["patient_id"]),
-                         ("admission", "increased", "not_increased", "drug", 1, stamp(mins(30)), 1))
-        self.assertIn("last assessment", self.vrefused(VT.assess, d, vid, *ok, at=stamp(mins(29))))
-        b = self.ass(vid, "not_increased", "increased", "none", False, at=40)
-        self.assertEqual(self.conn.execute("SELECT kind, info_given FROM vte_assessments WHERE id = ?", (b,)).fetchone()[:], ("review", 0))
-        self.ass(vid, "increased", "increased", "none", False, at=41)
-        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action LIKE 'vte.%' ORDER BY id")],
-                         ["increased, bleeding not_increased, drug", "not_increased, bleeding increased, none", "increased, bleeding increased, none"])
-        day = self.stay(pid=2, at=5, kind="day_case")
-        self.ass(day, "increased", "not_increased", "mechanical", True, at=6)
-        with self.assertRaises(VT.VteError):
-            VT.assess(self.conn, self.other, self.user("mgr2"), vid, *ok, now=mins(50))
-        self.conn.rollback()
+        self.assertEqual(self.conn.execute("SELECT asa, emergency, plan FROM anaesthetic_records").fetchone()[:], (2, 0, "general"))
+        self.assertEqual(self.count("anaesthetic_records"), 1)
+        x = self.book(pid=2, theatre=self.t2, surgeon=self.second, start=200)
+        T.cancel(self.conn, self.clinic, self.user(), x, "no_bed", now=mins(1))
+        self.conn.commit()
+        self.assertIn("cancelled", self.arefused(AN.assess, d, x, 2, False, False, True, "general"))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'anaesthesia.assess'").fetchone()[0], "")
 
-    def test_first_dose(self):
-        vid = self.stay()
+    def test_order_before_the_start(self):
+        cid = self.book(start=60)
+        self.conn.commit()
+        d = self.user("dent")
+        self.assertIn("assessment first", self.arefused(AN.check, d, cid))
+        self.assertIn("assessment first", self.arefused(AN.start, d, cid))
+        AN.assess(self.conn, self.clinic, d, cid, 2, False, False, True, "general", now=mins(5))
+        self.conn.commit()
+        self.assertIn("Check the equipment", self.arefused(AN.start, d, cid))
+        self.assertIn("clinical staff", self.arefused(AN.check, self.user("desk"), cid))
+        AN.check(self.conn, self.clinic, d, cid, now=mins(6))
+        self.conn.commit()
+        self.assertIn("must be in theatre", self.arefused(AN.start, d, cid, stamp(mins(50))))
+        self.here(1, at=40)
+        self.step("bring_in", cid, 50)
+        self.conn.commit()
+        self.assertIn("before the person came", self.arefused(AN.start, d, cid, stamp(mins(49))))
+        self.assertIn("future", self.arefused(AN.start, d, cid, stamp(mins(400))))
+        self.assertIn("2026-12-31 14:30", self.arefused(AN.start, d, cid, "10am"))
+        AN.check(self.conn, self.clinic, d, cid, stamp(mins(52)), now=mins(52))
+        self.conn.commit()
+        self.assertIn("before the assessment and the check", self.arefused(AN.start, d, cid, stamp(mins(51))))
+        AN.start(self.conn, self.clinic, d, cid, stamp(mins(55)), now=mins(60))
+        self.conn.commit()
+        row = self.conn.execute("SELECT induced_at, induced_by FROM anaesthetic_records").fetchone()
+        self.assertEqual(tuple(row), (stamp(mins(55)), d["id"]))
+        self.assertIn("already started", self.arefused(AN.start, d, cid, stamp(mins(56))))
+        self.assertIn("no longer change", self.arefused(AN.assess, d, cid, 2, False, False, True, "general"))
+        self.assertIn("check comes before", self.arefused(AN.check, d, cid))
+
+
+class Readings(Svc):
+    def test_readings_and_drugs(self):
         a = self.user("asst")
-        self.assertIn("No drug prophylaxis", self.vrefused(VT.first_dose, a, vid))
-        self.ass(vid, plan="mechanical", at=10)
-        self.assertIn("No drug prophylaxis", self.vrefused(VT.first_dose, a, vid))
-        self.assertIn("clinical staff", self.vrefused(VT.first_dose, self.user("desk"), vid))
-        self.assertIn("going on", self.vrefused(VT.first_dose, a, 9999))
-        self.ass(vid, plan="both", at=20)
-        self.assertIn("before the assessment", self.vrefused(VT.first_dose, a, vid, at=stamp(mins(19))))
-        self.assertIn("future", self.vrefused(VT.first_dose, a, vid, at=stamp(mins(2001))))
-        self.dose(vid, at=25)
-        r = self.conn.execute("SELECT * FROM vte_doses").fetchone()
-        self.assertEqual((r["visit_id"], r["patient_id"], r["given_at"], r["given_by"]), (vid, 1, stamp(mins(25)), a["id"]))
-        self.assertIn("already recorded", self.vrefused(VT.first_dose, a, vid))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'vte.first_dose'").fetchone()[0], "")
-
-    def test_decision_to_admit(self):
-        ed = self.reg(pid=1, at=0)
-        self.see(ed, at=10)
-        self.decide(ed, "admit", at=20)
-        stay = V.admit_from_emergency(self.conn, self.clinic, 1, ed, now=mins(200))
+        x = self.book(pid=2, theatre=self.t2, surgeon=self.second, start=200)
+        AN.assess(self.conn, self.clinic, a, x, 1, False, False, True, "general", now=mins(5))
         self.conn.commit()
-        v = V.get(self.conn, 1, stay)
-        self.assertEqual(VT.admitted_at(self.conn, 1, v), stamp(mins(20)))
-        plain = self.stay(pid=2, at=7)
-        self.assertEqual(VT.admitted_at(self.conn, 1, V.get(self.conn, 1, plain)), stamp(mins(7)))
-
-
-class Lists(Svc):
-    def test_worklist(self):
-        a = self.stay(pid=1, at=0)
-        b = self.stay(pid=2, at=10)
-        young = self.stay(pid=self.person("2015-01-01"), at=0)
-        nodob = self.stay(pid=self.person(None), at=0)
-        out = self.reg(pid=self.person(), at=0)
+        self.assertIn("Start the anaesthetic", self.arefused(AN.add_reading, a, x, 98, 80, at=stamp(mins(60))))
+        self.assertIn("Start the anaesthetic", self.arefused(AN.add_drug, a, x, "x", "1", at=stamp(mins(60))))
+        self.assertIn("Start the anaesthetic", self.arefused(AN.end, a, x, "", stamp(mins(60))))
+        cid = self.started()
+        self.assertIn("clinical staff", self.arefused(AN.add_reading, self.user("desk"), cid, 98, 80, at=stamp(mins(60))))
+        for args, words in (((None, 80), "saturation"), ((49, 80), "saturation"), ((101, 80), "saturation"), (("98", 80), "saturation"),
+                            ((98, None), "heart rate"), ((98, 19), "heart rate"), ((98, 251), "heart rate"),
+                            ((98, 80, 120, None), "both"), ((98, 80, None, 70), "both"), ((98, 80, 39, 30), "systolic"), ((98, 80, 120, 19), "diastolic"),
+                            ((98, 80, 120, 120), "below the systolic"), ((98, 80, None, None, 151), "carbon dioxide"),
+                            ((98, 80, None, None, None, "hot"), "temperature"), ((98, 80, None, None, None, 29.9), "temperature"),
+                            ((98, 80, None, None, None, 45.1), "temperature")):
+            self.assertIn(words, self.arefused(AN.add_reading, a, cid, *args, at=stamp(mins(60))))
+        self.assertIn("before the anaesthetic started", self.arefused(AN.add_reading, a, cid, 98, 80, at=stamp(mins(54))))
+        self.read(cid, 56, etco2=35, temp="36.64")
+        row = self.conn.execute("SELECT spo2, heart_rate, systolic, diastolic, etco2, temp FROM anaesthetic_readings").fetchone()
+        self.assertEqual(tuple(row), (98, 80, 120, 70, 35, 36.6))
+        self.read(cid, 57, sbp=None, dbp=None)
+        self.assertIn("already a reading", self.arefused(AN.add_reading, a, cid, 98, 80, at=stamp(mins(57))))
+        self.assertIn("Give the drug and the dose", self.arefused(AN.add_drug, a, cid, "Propofol", " ", at=stamp(mins(58))))
+        self.assertIn("60 characters", self.arefused(AN.add_drug, a, cid, "x" * 61, "1", at=stamp(mins(58))))
+        self.assertIn("30 characters", self.arefused(AN.add_drug, a, cid, "x", "1" * 31, at=stamp(mins(58))))
+        self.assertIn("clinical staff", self.arefused(AN.add_drug, self.user("desk"), cid, "x", "1", at=stamp(mins(58))))
+        AN.add_drug(self.conn, self.clinic, a, cid, "  Propofol ", " 150 mg ", at=stamp(mins(58)), now=mins(59))
         self.conn.commit()
-        w = VT.worklist(self.conn, self.clinic, now=mins(100))
-        self.assertEqual([(v["id"], v["hours"]) for v in w["unassessed"]], [(a, 1), (b, 1)])
-        self.assertEqual(w["late"], [])
-        self.ass(a, plan="drug", at=20)
-        self.ass(b, plan="mechanical", at=20)
-        w = VT.worklist(self.conn, self.clinic, now=mins(14 * 60))
-        self.assertEqual((w["unassessed"], w["late"]), ([], []))
-        w = VT.worklist(self.conn, self.clinic, now=mins(14 * 60 + 1))
-        self.assertEqual([(v["id"], v["hours"]) for v in w["late"]], [(a, 14)])
-        self.dose(a, at=14 * 60 + 1)
-        self.assertEqual(VT.worklist(self.conn, self.clinic, now=mins(14 * 60 + 2))["late"], [])
-        self.assertEqual(VT.worklist(self.conn, self.clinic, now=mins(-10))["unassessed"], [])
-        self.assertEqual(VT.worklist(self.conn, self.other, now=mins(100)), {"unassessed": [], "late": []})
-        self.assertTrue(young and nodob and out)
-        f = VT.for_visit(self.conn, 1, a)
-        self.assertEqual((len(f["assessments"]), f["dose"]["given_at"]), (1, stamp(mins(14 * 60 + 1))))
+        self.assertEqual(self.conn.execute("SELECT drug, dose FROM anaesthetic_drugs").fetchone()[:], ("Propofol", "150 mg"))
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM audit_log WHERE action IN ('anaesthesia.reading', 'anaesthesia.drug') AND detail = ''").fetchone()[0], 3)
 
+    def test_gaps(self):
+        cid = self.started(at=55)
+        self.read(cid, 60)
+        self.read(cid, 62, sbp=None, dbp=None)
+        self.read(cid, 68)
+        g = AN.for_case(self.conn, self.clinic, cid, now=mins(70))
+        self.assertEqual(g["gaps"], [(stamp(mins(60)), stamp(mins(68)), 8)])
+        self.assertEqual(AN.for_case(self.conn, self.clinic, cid, now=mins(73))["gaps"], [(stamp(mins(60)), stamp(mins(68)), 8)])
+        self.assertEqual(len(AN.for_case(self.conn, self.clinic, cid, now=mins(74))["gaps"]), 2)
+        self.assertEqual(AN.bp_gaps([], stamp(mins(0)), stamp(mins(5))), [])
+        self.assertEqual(AN.bp_gaps([], stamp(mins(0)), stamp(mins(6))), [(stamp(mins(0)), stamp(mins(6)), 6)])
+
+
+class EndAndHandover(Svc):
+    def test_end_and_handover(self):
+        cid = self.started(at=55)
+        d, a = self.user("dent"), self.user("asst")
+        self.assertIn("End the anaesthetic first", self.arefused(AN.handover, d, cid, a["id"], 2))
+        self.read(cid, 70)
+        self.assertIn("before the last reading", self.arefused(AN.end, d, cid, "", stamp(mins(69))))
+        self.assertIn("before the start", self.arefused(AN.end, d, cid, "", stamp(mins(54))))
+        self.assertIn("500 characters", self.arefused(AN.end, d, cid, "x" * 501, stamp(mins(80))))
+        self.assertIn("clinical staff", self.arefused(AN.end, self.user("desk"), cid, "", stamp(mins(80))))
+        AN.end(self.conn, self.clinic, d, cid, "  Low blood pressure, treated  ", stamp(mins(80)), now=mins(90))
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT emerged_at, complications FROM anaesthetic_records").fetchone()[:], (stamp(mins(80)), "Low blood pressure, treated"))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'anaesthesia.end'").fetchone()[0], "complications")
+        self.assertIn("already ended", self.arefused(AN.end, d, cid, "", stamp(mins(81))))
+        self.assertIn("after the anaesthetic ended", self.arefused(AN.add_reading, a, cid, 98, 80, at=stamp(mins(81))))
+        for args, words in (((d["id"], 2), "someone else"), ((9999, 2), "clinical staff taking over"), ((self.user("desk")["id"], 2), "clinical staff taking over"),
+                            ((self.user("mgr2")["id"], 2), "clinical staff taking over"), ((a["id"], 11), "pain score"), ((a["id"], -1), "pain score"),
+                            ((a["id"], "2"), "pain score"), ((a["id"], 2, stamp(mins(79))), "before the anaesthetic ended")):
+            self.assertIn(words, self.arefused(AN.handover, d, cid, *args))
+        AN.handover(self.conn, self.clinic, d, cid, a["id"], 3, stamp(mins(85)), now=mins(90))
+        self.conn.commit()
+        r = AN.for_case(self.conn, self.clinic, cid, now=mins(90))
+        self.assertEqual((r["record"]["handed_to_name"], r["record"]["pain_score"], r["missing"]), (a["display_name"], 3, []))
+        self.assertIn("already been handed over", self.arefused(AN.handover, d, cid, a["id"], 2))
+
+    def test_missing(self):
+        cid = self.book(start=60)
+        self.assertEqual(AN.for_case(self.conn, self.clinic, cid, now=mins(0))["missing"], ["assessment", "check", "start", "end", "handover"])
+        AN.assess(self.conn, self.clinic, self.user(), cid, 1, False, False, True, "local", now=mins(1))
+        self.conn.commit()
+        self.assertEqual(AN.for_case(self.conn, self.clinic, cid, now=mins(1))["missing"], ["check", "start", "end", "handover"])
+
+
+class Report(Svc):
     def test_report(self):
-        empty = VT.report(self.conn, self.clinic, TODAY, TODAY)
-        self.assertEqual(empty, {"stays": 0, "assessed": None, "assessed_24h": None, "increased": 0, "informed": None, "drug_planned": 0,
-                                 "started_14h": None, "median_hours_to_dose": None})
-        s1 = self.stay(pid=1, at=0)
-        self.ass(s1, plan="drug", at=60)
-        self.dose(s1, at=13 * 60)
-        s2 = self.stay(pid=2, at=0)
-        self.ass(s2, plan="both", at=25 * 60)
-        self.dose(s2, at=26 * 60)
-        s3 = self.stay(pid=self.person(), at=1)
-        self.ass(s3, "not_increased", "not_increased", "none", False, at=2)
-        self.ass(s3, "increased", "not_increased", "drug", True, at=3)
-        self.stay(pid=self.person(), at=4)
-        self.stay(pid=self.person("2015-01-01"), at=4)
-        r = VT.report(self.conn, self.clinic, TODAY, TODAY)
-        self.assertEqual(r, {"stays": 4, "assessed": 75, "assessed_24h": 50, "increased": 2, "informed": 100, "drug_planned": 2, "started_14h": 50,
-                             "median_hours_to_dose": 19.5})
-        self.assertEqual(VT.report(self.conn, self.clinic, "2026-12-09", "2026-12-09")["stays"], 0)
-        self.assertEqual(VT.report(self.conn, self.other, TODAY, TODAY)["stays"], 0)
-        for s_, e_, words in (("x", TODAY, "2026-12-31"), (TODAY, "2026-12-07", "before the start"), ("2025-12-06", TODAY, "one year")):
-            with self.assertRaises(VT.VteError) as cm:
-                VT.report(self.conn, self.clinic, s_, e_)
+        cid = self.started(at=55)
+        for t in (56, 61, 66):
+            self.read(cid, t)
+        AN.end(self.conn, self.clinic, self.user(), cid, "", stamp(mins(70)), now=mins(70))
+        AN.handover(self.conn, self.clinic, self.user(), cid, self.user("asst")["id"], 1, stamp(mins(72)), now=mins(72))
+        for name, t in (("sign_in", 50), ("time_out", 56), ("start", 57), ("end", 67), ("sign_out", 68), ("patient_out", 73)):
+            self.step(name, cid, t)
+        self.conn.commit()
+        r = AN.report(self.conn, self.clinic, DAY, DAY)
+        self.assertEqual(r, {"done": 1, "recorded": 1, "complete": 1, "no_gap": 1, "handed_over": 1, "complications": 0})
+        self.conn.execute("UPDATE anaesthetic_readings SET systolic = NULL, diastolic = NULL WHERE at = ?", (stamp(mins(61)),))
+        self.conn.execute("UPDATE anaesthetic_records SET complications = 'Vomiting'")
+        self.conn.commit()
+        r = AN.report(self.conn, self.clinic, DAY, DAY)
+        self.assertEqual((r["no_gap"], r["complications"]), (0, 1))
+        self.assertEqual(AN.report(self.conn, self.other, DAY, DAY)["done"], 0)
+        for s_, e_, words in (("x", DAY, "2026-12-31"), (DAY, "2026-12-07", "before the start"), ("2025-12-06", DAY, "one year")):
+            with self.assertRaises(T.TheatreError) as cm:
+                AN.report(self.conn, self.clinic, s_, e_)
             self.assertIn(words, str(cm.exception))
-        self.assertEqual(VT.report(self.conn, self.clinic, "2025-12-07", TODAY)["stays"], 4)
 
 
 class Database(Svc):
-    def test_checks_privacy_merge(self):
-        vid = self.stay(pid=2)
-        a = self.ass(vid, at=10)
-        for sql in ("UPDATE vte_assessments SET vte_risk = 'not_increased'", "UPDATE vte_assessments SET info_given = 0",
-                    "UPDATE vte_assessments SET plan = 'pills'", "UPDATE vte_assessments SET kind = 'other'",
-                    "UPDATE vte_assessments SET bleeding_risk = 'high'", "UPDATE vte_assessments SET info_given = 2"):
+    def test_checks_and_privacy(self):
+        cid = self.started()
+        for sql in ("UPDATE anaesthetic_records SET consent = 0", "UPDATE anaesthetic_records SET asa = 7", "UPDATE anaesthetic_records SET checked_at = NULL",
+                    "UPDATE anaesthetic_records SET emerged_at = '2026-12-08 09:00'", "UPDATE anaesthetic_records SET pain_score = 3",
+                    f"INSERT INTO anaesthetic_readings(clinic_id, record_id, at, spo2, heart_rate, systolic, recorded_by) VALUES (1, 1, '2026-12-08 11:00', 98, 80, 120, 1)"):
             with self.assertRaises(Exception, msg=sql):
                 self.conn.execute(sql)
             self.conn.rollback()
-        with self.assertRaises(Exception):
-            self.conn.execute("""INSERT INTO vte_assessments(clinic_id, patient_id, visit_id, kind, vte_risk, bleeding_risk, plan, assessed_at, assessed_by)
-                                 VALUES (1, 2, ?, 'admission', 'not_increased', 'not_increased', 'none', '2026-12-08 10:20', 1)""", (vid,))
-        self.conn.rollback()
-        self.dose(vid, at=20)
-        with self.assertRaises(Exception):
-            self.conn.execute("INSERT INTO vte_doses(clinic_id, patient_id, visit_id, given_at, given_by) VALUES (1, 2, ?, '2026-12-08 10:30', 1)", (vid,))
-        self.conn.rollback()
-        for t in ("vte_assessments", "vte_doses"):
-            self.assertIn(t, privacy.DIRECT)
-        V.finish(self.conn, self.clinic, 1, vid, "home", now=mins(30))
+        self.assertEqual(privacy.CHILD["anaesthetic_records"], ("case_id", "theatre_cases"))
+        self.assertEqual(privacy.CHILD["anaesthetic_readings"], ("record_id", "anaesthetic_records"))
+        self.assertEqual(privacy.CHILD["anaesthetic_drugs"], ("record_id", "anaesthetic_records"))
+        AN.end(self.conn, self.clinic, self.user(), cid, "Private words", stamp(mins(70)), now=mins(70))
+        for name, t in (("sign_in", 50), ("time_out", 56), ("start", 57), ("end", 67), ("sign_out", 68), ("patient_out", 73)):
+            self.step(name, cid, t)
+        V.finish(self.conn, self.clinic, 1, self.conn.execute("SELECT id FROM visits WHERE patient_id = 1 AND status = 'in'").fetchone()[0], "home", now=mins(90))
         self.conn.commit()
-        merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
+        privacy.anonymise(self.conn, self.clinic, self.user("mgr")["id"], 1, "Asked to be forgotten", privacy.ANONYMISE_WORD)
         self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT patient_id FROM vte_assessments WHERE id = ?", (a,)).fetchone()[0], 1)
-        self.assertEqual(self.conn.execute("SELECT patient_id FROM vte_doses").fetchone()[0], 1)
+        self.assertEqual(self.conn.execute("SELECT plan_note, complications FROM anaesthetic_records").fetchone()[:], ("", ""))
 
 
 class Pages(Svc):
     def test_pages(self):
         from dental_os.services.timeutil import now_local
-        now = now_local(self.clinic["timezone"])
-        vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
+        now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
+        start = (now - __import__("datetime").timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M")
+        cid = T.book(self.conn, self.clinic, self.user(), 1, self.t1, "Hernia repair", "elective", self.surgeon, start, 60,
+                     now=now - __import__("datetime").timedelta(minutes=60))
         self.conn.commit()
         dent = self.login("dent")
-        self.assertIn("/vte", self.page(dent, "/wards"))
-        page = self.page(dent, "/vte")
-        self.assertIn(f"/vte/visit/{vid}", page)
-        self.assertIn("Record the assessment", self.page(dent, f"/vte/visit/{vid}"))
-        bad = self.post(dent, f"/vte/visit/{vid}/assess", {"vte_risk": "increased", "bleeding_risk": "not_increased", "plan": "drug"}, follow_redirects=True)
-        self.assertIn("information", bad.get_data(as_text=True))
-        self.post(dent, f"/vte/visit/{vid}/assess", {"vte_risk": "increased", "bleeding_risk": "not_increased", "plan": "drug", "info_given": "1"})
-        self.assertEqual(self.conn.execute("SELECT plan, info_given FROM vte_assessments").fetchone()[:], ("drug", 1))
-        self.post(dent, f"/vte/visit/{vid}/dose", {})
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM vte_doses").fetchone()[0], 1)
-        page = self.page(dent, f"/vte/visit/{vid}")
-        self.assertIn("First dose of drug prophylaxis", page)
-        self.assertIn("Everyone admitted has an assessment.", self.page(dent, "/vte"))
-        for url in (f"/vte/visit/9999/assess", "/vte/visit/9999/dose"):
+        self.assertIn(f"/theatre/case/{cid}/anaesthesia", self.page(dent, "/theatre/patient/1"))
+        self.assertIn("/theatre/anaesthesia-report", self.page(dent, "/theatre?date=" + start[:10]))
+        page = self.page(dent, f"/theatre/case/{cid}/anaesthesia")
+        self.assertIn("Save the assessment", page)
+        bad = self.post(dent, f"/theatre/case/{cid}/anaesthesia/assess", {"asa": "2", "plan": "general"}, follow_redirects=True)
+        self.assertIn("Consent must be taken", bad.get_data(as_text=True))
+        self.post(dent, f"/theatre/case/{cid}/anaesthesia/assess", {"asa": "2", "plan": "general", "consent": "1", "airway": "1", "note": "<b>x</b>"})
+        self.post(dent, f"/theatre/case/{cid}/anaesthesia/check", {})
+        page = self.page(dent, f"/theatre/case/{cid}/anaesthesia")
+        for word in ("difficult airway", "&lt;b&gt;x&lt;/b&gt;", "Start the anaesthetic"):
+            self.assertIn(word, page)
+        V = __import__("dental_os.services.visits", fromlist=["x"])
+        V.arrive(self.conn, self.clinic, 1, 1, "day_case", now=now - __import__("datetime").timedelta(minutes=50))
+        T.bring_in(self.conn, self.clinic, self.user(), cid, now=now - __import__("datetime").timedelta(minutes=5))
+        self.conn.commit()
+        self.post(dent, f"/theatre/case/{cid}/anaesthesia/start", {"at": ""})
+        self.assertIsNotNone(self.conn.execute("SELECT induced_at FROM anaesthetic_records").fetchone()[0])
+        self.post(dent, f"/theatre/case/{cid}/anaesthesia/reading", {"spo2": "97", "heart_rate": "88", "systolic": "118", "diastolic": "72"})
+        self.post(dent, f"/theatre/case/{cid}/anaesthesia/drug", {"drug": "<i>Ketamine</i>", "dose": "50 mg"})
+        page = self.page(dent, f"/theatre/case/{cid}/anaesthesia")
+        for word in ("118/72", "&lt;i&gt;Ketamine&lt;/i&gt;", "End the anaesthetic"):
+            self.assertIn(word, page)
+        self.post(dent, f"/theatre/case/{cid}/anaesthesia/end", {"complications": ""})
+        asst = self.user("asst")
+        page = self.page(dent, f"/theatre/case/{cid}/anaesthesia")
+        self.assertIn(f'<option value="{asst["id"]}">', page)
+        for other in (self.user("desk"), self.user("dent")):
+            self.assertNotIn(f'<option value="{other["id"]}">', page)
+        self.post(dent, f"/theatre/case/{cid}/anaesthesia/handover", {"to_user": str(asst["id"]), "pain": "2"})
+        self.assertIn("pain 2 out of 10", self.page(dent, f"/theatre/case/{cid}/anaesthesia"))
+        self.assertIn("With an anaesthetic record", self.page(dent, "/theatre/anaesthesia-report"))
+        self.assertIn("one year or less", self.page(dent, "/theatre/anaesthesia-report?start=2020-01-01&end=2026-12-31"))
+        for url in ("/theatre/case/9999/anaesthesia/assess", "/theatre/case/9999/anaesthesia/check", "/theatre/case/9999/anaesthesia/start",
+                    "/theatre/case/9999/anaesthesia/reading", "/theatre/case/9999/anaesthesia/drug", "/theatre/case/9999/anaesthesia/end",
+                    "/theatre/case/9999/anaesthesia/handover"):
             self.assertEqual(self.post(dent, url, {}).status_code, 404, url)
-        self.assertEqual(dent.get("/vte/visit/9999").status_code, 404)
-        self.assertIn("one year or less", self.page(dent, "/vte?start=2020-01-01&end=2026-12-31"))
-        self.assertNotEqual(self.login("desk").get("/vte").status_code, 200)
+        self.assertEqual(dent.get("/theatre/case/9999/anaesthesia").status_code, 404)
+        self.assertNotEqual(self.login("desk").get(f"/theatre/case/{cid}/anaesthesia").status_code, 200)
 
 
 class Gaps(Svc):
-    def test_edges(self):
+    def test_done_case_and_odd_values(self):
         d = self.user("dent")
-        opd = V.arrive(self.conn, self.clinic, 1, 2, "outpatient", now=mins(0))
+        cid = self.in_theatre()
+        self.assertIn("ASA", self.arefused(AN.assess, d, cid, True, False, False, True, "general"))
+        for name, t in (("sign_in", 50), ("time_out", 56), ("start", 57), ("end", 67), ("sign_out", 68), ("patient_out", 73)):
+            self.step(name, cid, t)
         self.conn.commit()
-        self.assertIn("going on", self.vrefused(VT.assess, d, opd, "increased", "not_increased", "drug", True))
-        vid = self.stay(pid=1, at=0)
-        for plan in (None, ""):
-            self.assertIn("plan", self.vrefused(VT.assess, d, vid, "increased", "not_increased", plan, True))
-        a = self.ass(vid, "not_increased", "not_increased", "none", "yes", at=5)
-        self.assertEqual(self.conn.execute("SELECT info_given FROM vte_assessments WHERE id = ?", (a,)).fetchone()[0], 0)
-        w = VT.worklist(self.conn, self.clinic, now=mins(-10))
-        self.assertEqual(w["unassessed"], [])
-        fresh = self.stay(pid=self.person(), at=0)
-        self.assertEqual([(v["id"], v["hours"]) for v in VT.worklist(self.conn, self.clinic, now=mins(-120))["unassessed"]], [(fresh, 0)])
-        done = self.stay(pid=self.person(), at=0)
-        V.finish(self.conn, self.clinic, 1, done, "home", now=mins(2))
-        self.conn.commit()
-        self.assertIn("going on", self.vrefused(VT.assess, d, done, "increased", "not_increased", "drug", True))
-        self.assertNotIn(done, [v["id"] for v in VT.worklist(self.conn, self.clinic, now=mins(5))["unassessed"]])
-        self.ass(fresh, plan="both", at=1)
-        self.assertEqual([v["id"] for v in VT.worklist(self.conn, self.clinic, now=mins(15 * 60))["late"]], [fresh])
-        self.stay(pid=self.person(), at=24 * 60)
-        self.assertEqual(VT.report(self.conn, self.clinic, TODAY, TODAY)["stays"], 3)
+        self.assertIn("left the theatre", self.arefused(AN.assess, d, cid, 2, False, False, True, "general"))
+        self.assertEqual(self.count("anaesthetic_records"), 0)
 
-    def test_only_an_admit_decision_counts(self):
-        ed = self.reg(pid=1, at=0)
-        self.see(ed, at=10)
-        self.decide(ed, "admit", at=20)
-        stay = V.admit_from_emergency(self.conn, self.clinic, 1, ed, now=mins(200))
-        self.conn.execute("UPDATE ed_episodes SET decision = 'transfer' WHERE visit_id = ?", (ed,))
+    def test_start_after_a_later_assessment(self):
+        d = self.user("dent")
+        cid = self.in_theatre()
+        self.ready(cid, at=40)
+        AN.assess(self.conn, self.clinic, d, cid, 3, False, False, True, "general", "", stamp(mins(53)), now=mins(53))
         self.conn.commit()
-        self.assertEqual(VT.admitted_at(self.conn, 1, V.get(self.conn, 1, stay)), stamp(mins(200)))
+        self.assertIn("before the assessment and the check", self.arefused(AN.start, d, cid, stamp(mins(52))))
+        AN.start(self.conn, self.clinic, d, cid, stamp(mins(54)), now=mins(54))
+        self.conn.commit()
 
-    def test_report_edges(self):
-        s1 = self.stay(pid=1, at=0)
-        self.ass(s1, plan="drug", at=24 * 60)
-        self.dose(s1, at=24 * 60 + 1)
-        s2 = self.stay(pid=2, at=0)
-        self.ass(s2, plan="drug", at=60)
-        self.dose(s2, at=14 * 60)
-        s3 = self.stay(pid=self.person(), at=0)
-        self.ass(s3, "increased", "increased", "none", False, at=24 * 60 + 1)
-        s4 = self.stay(pid=self.person(), at=0)
-        self.ass(s4, plan="both", at=10)
-        self.dose(s4, at=11)
-        r = VT.report(self.conn, self.clinic, TODAY, TODAY)
-        self.assertEqual((r["stays"], r["assessed"], r["assessed_24h"], r["increased"], r["informed"], r["drug_planned"], r["started_14h"],
-                          r["median_hours_to_dose"]), (4, 100, 75, 4, 75, 3, 67, 14.0))
+    def test_handover_to_inactive_and_unordered_readings(self):
+        cid = self.started(at=55)
+        AN.end(self.conn, self.clinic, self.user("dent"), cid, "", stamp(mins(60)), now=mins(60))
+        self.conn.execute("UPDATE users SET active = 0 WHERE username = 'asst'")
+        self.conn.commit()
+        self.assertIn("clinical staff taking over", self.arefused(AN.handover, self.user("dent"), cid, self.user("asst")["id"], 2))
+        readings = [{"at": stamp(mins(8)), "systolic": 120}, {"at": stamp(mins(3)), "systolic": 120}]
+        self.assertEqual(AN.bp_gaps(readings, stamp(mins(0)), stamp(mins(10))), [])
 
-    def test_pages_for_finished_stays_and_doses(self):
-        from dental_os.services.timeutil import now_local
-        now = now_local(self.clinic["timezone"])
-        vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
+    def test_report_counts_only_finished_parts(self):
+        cid = self.started(at=55)
+        for name, t in (("sign_in", 50), ("time_out", 56), ("start", 57), ("end", 67), ("sign_out", 68), ("patient_out", 73)):
+            self.step(name, cid, t)
+        other = self.book(pid=2, theatre=self.t2, surgeon=self.second, start=200)
+        AN.assess(self.conn, self.clinic, self.user("dent"), other, 2, False, False, True, "general", now=mins(10))
         self.conn.commit()
-        dent = self.login("dent")
-        bad = self.post(dent, f"/vte/visit/{vid}/assess", {"vte_risk": "increased", "bleeding_risk": "not_increased", "plan": "drug"}, follow_redirects=True)
-        self.assertIn("spoken and written information before", bad.get_data(as_text=True))
-        self.post(dent, f"/vte/visit/{vid}/assess", {"vte_risk": "increased", "bleeding_risk": "not_increased", "plan": "drug", "info_given": "1"})
-        self.post(dent, f"/vte/visit/{vid}/dose", {})
-        page = self.page(dent, f"/vte/visit/{vid}")
-        self.assertIn("Record the assessment", page)
-        self.assertNotIn("First dose given", page)
-        V.finish(self.conn, self.clinic, 1, vid, "home", now=now)
-        self.conn.commit()
-        self.assertNotIn("Record the assessment", self.page(dent, f"/vte/visit/{vid}"))
+        r = AN.report(self.conn, self.clinic, DAY, DAY)
+        self.assertEqual((r["done"], r["recorded"], r["complete"], r["handed_over"], r["complications"]), (1, 1, 0, 0, 0))

@@ -1,41 +1,43 @@
-# Changes in 0.167: delirium screening with the 4AT
+# Changes in 0.167: blood clot (VTE) risk assessment on admission
 
-Delirium is common in older people in hospital, and often missed. The falls assessment (0.165) asks whether a delirium screen was done, but
-there was nowhere to record one. This version adds the 4AT and the clinical assessment that follows a positive screen.
+Blood clots in the legs or lungs (venous thromboembolism, VTE) that start in hospital are a common, often preventable cause of harm. Wards (0.81)
+and ward medicines (0.106) had no VTE assessment. This version adds one, built on NICE guideline NG89 (VTE in over 16s: reducing the risk of
+hospital-acquired deep vein thrombosis or pulmonary embolism).
 
 ## What changes
 
-- **Delirium screening** pages (`/delirium`, linked from the wards page), for clinical staff:
-  - on an inpatient stay or day case for a person aged 18 or over, a clinician records a 4AT screen: alertness (normal 0, clearly abnormal 4),
-    the AMT4 (no mistakes 0, one 1, two or more or untestable 2), months of the year backwards (7 or more 0, fewer or refuses 1, untestable 2)
-    and an acute change or fluctuating course (no 0, yes 4), with the reason when a test could not be tried;
-  - the total and its band: 0 delirium unlikely, 1 to 3 possible cognitive impairment, 4 or more possible delirium;
-  - a dentist or a manager records the clinical assessment after a score of 4 or more: delirium or not.
-- **Board**: people 65 or over on a stay not screened yet, screens of 4 or more waiting for the clinical assessment, and people with delirium.
-- **Report** for up to a year: stays started for people 65 or over, the share screened, their screens by band, the assessments done and the
-  stays with delirium.
-- The pages carry the 4AT's licence line and say that this form is adapted (shortened wording).
+- **VTE assessment** page for each inpatient stay or day case going on, for people aged 16 or over: a clinician records the result of the
+  clinic's chosen published tool (VTE risk increased or not, bleeding risk increased or not), the plan (drug prophylaxis, mechanical, both, or
+  none) and whether spoken and written information was given. The first is the assessment on admission; later ones are reassessments.
+- The first dose of drug prophylaxis is recorded with its time.
+- The decision to admit is the emergency department's decision time when the stay began there, otherwise the start of the stay.
+- **VTE assessments** list (`/vte`, linked from the wards page): stays with no assessment yet, with the hours since the decision to admit, and
+  stays where drug prophylaxis is planned but not given 14 hours after it.
+- **VTE report** for up to a year: stays started for people 16 or over, the share assessed and assessed within 24 hours, how many were at
+  increased risk and the share of those given information, and the share of drug prophylaxis planned at admission that started within 14 hours,
+  with the median hours.
 
 ## Rules the code keeps
 
-- A reason is needed when the AMT4 or the months backwards could not be tried, and only then (up to 80 characters); no screen before the stay
-  began or the last screen; the clinical assessment only after a score of 4 or more, once, not before the screen.
-- The database refuses a total that does not match the four items, a band that does not match the total, a reason without an untestable item or
-  an untestable item without a reason, an outcome without its time and assessor, and an outcome on a screen under 4 or before the screen.
-- The activity log says the total and the outcome, never the reason. Anonymising a person clears the reason.
+- Only clinical staff; only on an inpatient stay or day case going on; only for a person with a date of birth who is 16 or over.
+- Prophylaxis is planned only when the VTE risk is increased, and then only after the information is given.
+- An assessment cannot be before the stay began or before the last assessment. One assessment on admission per stay.
+- The first dose needs a plan with drug prophylaxis, cannot be before that assessment, and is recorded once.
+- The database refuses prophylaxis without increased risk, prophylaxis without information, a second assessment on admission and a second first
+  dose.
+- The activity log gives the result and the plan, never a note.
 
 ## Sources
 
-- NICE guideline CG103, Delirium: prevention, diagnosis and management in hospital and long-term care: check people at risk on admission,
-  including everyone 65 or over, and have a trained professional carry out a clinical assessment when there are signs of delirium.
-- The 4AT user guide (www.the4at.com, version 1.2): the four items, their scores, the meaning of the total, and the rule for untestable items.
-  4AT (c) 2011-2014 Alasdair MacLullich, Tracy Ryan and Helen Cash, CC BY 4.0. Adapted here; the published validation of the official 4AT should
-  not be assumed to apply to this form.
+- NICE NG89, recommendations 1.1.2 and 1.1.5: assess all medical, surgical and trauma patients for VTE and bleeding risk as soon as possible after
+  admission or by the time of the first consultant review, using a published tool; 1.1.3 and 1.1.6: weigh VTE risk against bleeding risk; 1.1.4:
+  for medical patients start drug prophylaxis as soon as possible and within 14 hours of a decision to admit; 1.1.8: reassess at consultant
+  review or if the condition changes; 1.2.2: give spoken and written information before prophylaxis is offered.
+- The 24 hour figure in the report is a measure for the clinic's own review, not a NICE rule.
 
 ## Not in this version
 
-- No delirium care plan or prevention bundle, no CAM or other tools, no reminder to screen again when a change is noticed, no link from the
-  falls assessment's delirium part to the screen, and no screen for children.
+- The tool's questions are not built in (each clinic records the result of the tool it has chosen); no drug, dose or stocking type; no link to
+  ward medicine rounds; no reminder at consultant review; no children's assessment.
 
-Tests: `tests/test_v167.py` (7). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. All 70 deliberate breaks of
-the new code are caught. Not yet run on PostgreSQL or in a browser.
+Tests: `tests/test_v167.py` (11). 57 deliberate breaks of the new code: 56 caught after 4 tests were added for 16 that first got through. The one left drops the filter for the assessment on admission in the report, which changes nothing, because the first assessment on a stay is always the one on admission.

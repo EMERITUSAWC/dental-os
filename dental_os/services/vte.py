@@ -1,4 +1,4 @@
-"""Venous thromboembolism (VTE) risk assessment for people aged 16 or over who are admitted (version 0.162).
+"""Venous thromboembolism (VTE) risk assessment for people aged 16 or over who are admitted (version 0.167).
 
 Blood clots in the legs or lungs that start in hospital are often preventable. NICE guideline NG89 (VTE in over 16s) asks hospitals to assess every
 medical, surgical and trauma patient for VTE risk and bleeding risk as soon as possible after admission, or by the time of the first consultant

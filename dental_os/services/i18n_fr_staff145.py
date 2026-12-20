@@ -1,4 +1,4 @@
-"""French for version 0.189: lines and catheters."""
+"""French for version 0.194: lines and catheters."""
 
 STAFF145 = {
     'A day counts when the device was in for any part of it. A device still in counts up to the last day of the range.': "Un jour compte si le dispositif était en place pendant une partie de la journée. Un dispositif encore en place compte jusqu'au dernier jour de la période.",

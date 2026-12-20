@@ -1,34 +1,38 @@
-# Changes in 0.152: kangaroo mother care
+# Changes in 0.152: birth and death notices to the registry
 
-Being born early is now the leading cause of death in children under five. In November 2022 WHO advised that every baby born before 37 weeks or
-under 2.5 kg should have skin-to-skin care with a parent straight after birth, with no first period in an incubator, for as many hours a day as
-possible. This version lets a ward see which small babies are getting it and which are not.
+Ghana's Registration of Births and Deaths Act, 2020 (Act 1027) puts a duty on the person in charge of a health facility: notify the District
+Registrar of each birth in the facility within seven days (section 16), and record each death and notify the District Registrar within seven days
+(section 23). A stillbirth is not a birth under the Act; it is registered as a foetal death on a certificate signed by a doctor or midwife (sections
+24 and 25). Until now Dental OS recorded the births and deaths but did not track whether the registry had been told.
 
 ## What changes
 
-- **Kangaroo care**, linked from each qualifying baby on the delivery record: spells of skin-to-skin care with their start, end and carer (mother,
-  father, or another family member or carer). The page shows the minutes from birth to the first spell, the hours in the last 24 hours and the
-  spell going on now.
-- **Kangaroo care board** (`/antenatal/kmc`, linked from the maternity board): babies born early or small in the last 28 days, with the first
-  spell and the hours in the last 24 hours, and for any dates how many such babies there were, how many had any kangaroo care and the median
-  minutes from birth to the first spell.
+- **Birth and death notices** (`/registers/civil`, linked from Registers and the death register): every live birth and stillbirth recorded with a
+  delivery, and every death recorded as at this facility, with the date the notice is due (seven days after the event). The ones still to notify
+  are listed oldest first, with the overdue ones marked, and each has a short form: the registry office, the date notified and the registry's
+  reference if one was given.
+- **Notices given** for any dates up to two years: for births, stillbirths and deaths, how many were notified on time, late, or not yet, and the
+  list of notices, with a way to strike a wrong one out.
 
 ## Rules the code keeps
 
-- A baby qualifies when born alive at under 2500 g or under 37 weeks (259 days) of gestation.
-- One spell can be open at a time, a spell cannot start before the birth or overlap the one before it, and an end comes after its start. The
-  database refuses a second open spell too.
-- Striking out a spell needs a dentist or a manager; front desk staff cannot record anything here.
-- WHO sets no minimum number of hours, so none is enforced; the hours are shown so that teams can push them up.
+- One standing notice per birth, stillbirth or death; the database refuses a second. A wrong notice is struck out with a reason from the list
+  (by a dentist or a manager) and kept, and the event goes back on the list.
+- A notice cannot be dated in the future or before the event. A birth notice is only for a live birth and a foetal death notice only for a
+  stillbirth. A death notice is only for a standing death recorded at this facility; a death recorded at home or elsewhere is not the facility's
+  to notify and is not listed.
+- A notice on the seventh day after the event counts as on time.
+- Any clinical user can record a notice: in many clinics the records clerk gives it.
+- The audit trail records what kind of notice was given, never the registry's reference. Anonymising clears the reference.
 
 ## Source
 
-- WHO, WHO advises immediate skin to skin care for survival of small and preterm babies (news release, 15 November 2022), on the WHO
-  recommendations for care of the preterm or low birth weight infant.
+- Registration of Births and Deaths Act, 2020 (Act 1027), sections 16, 17, 23 to 26 and 48, as published on GhaLII.
 
 ## Not in this version
 
-- No feeding, weight gain or discharge criteria for small babies yet.
-- A baby's own record is not linked to the birth, so kangaroo care sits on the mother's record with the baby's number.
+- No electronic link to the Births and Deaths Registry and no printed notification form: the Act leaves the particulars to regulations.
+- The seven days are Ghana's; other countries' limits are not set per clinic yet.
+- Births at home brought in afterwards are not listed, because a delivery recorded here is taken to be a birth in the facility.
 
-Tests: `tests/test_v152.py` (13). Of 34 deliberate breaks of the new code, all 34 are caught.
+Tests: `tests/test_v152.py` (6). All 34 deliberate breaks of the new code are caught (two only after a test was added for struck death notices).

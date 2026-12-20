@@ -1,40 +1,44 @@
-# Dental OS 0.181: the recovery room
+# Dental OS 0.181: implants and consumables used in theatre
 
-After an operation the person goes to recovery (the post-anaesthesia care unit) until they are well enough to go to a ward, the day unit or home. Until now the record stopped when the person left the theatre. This step adds recovery.
+Theatre cases could be charged as a whole (0.94 tariff groups), but nothing recorded what went into the person: the hip stem, the mesh, the packs of swabs. That loses money and, for an implant, loses the lot number a recall needs. This step adds both.
 
 ## What it does
 
-- After the person has left the theatre, a clinician records their arrival in recovery from the theatre list (Arrived in recovery). The time cannot be before they left the theatre or in the future. One stay per case.
-- The stay page scores the person on the Aldrete scoring system, as often as needed: activity, respiration, circulation, consciousness and oxygenation, each 0, 1 or 2, with the wording shown beside each choice. The total is kept.
-- Leaving recovery for a ward, the day unit or home needs the latest score, taken at or before the time they leave, to be 8 or more. Going to intensive care or back to theatre is allowed at any score, because it is a move to more care. The score at the time is kept with the stay.
-- A Recovery room board (`/theatre/recovery`) lists everyone in recovery, longest first, with minutes since arrival, the latest score and a mark when they are ready to leave.
-- The theatre report adds recovery stays begun in the range: how many, how many are still in, the median minutes in recovery and where people went.
-- The audit trail says `recovery.arrive`, `recovery.score` (with the total) and `recovery.discharge` (with where to), and nothing typed.
+- A manager keeps a theatre price list (`/theatre/item-prices`): a stock item, whether it is an implant or a consumable, the price of one unit (0 when it is part of the operation's price), and whether it is in use.
+- On a case's Items used page (`/theatre/case/<id>/items`, linked beside the anaesthetic record and the counts), a clinician records what was used while the person is in theatre. The stock goes down and the price goes on the person's account as done work, as with medicines.
+- An implant is recorded one unit at a time, from the delivery (lot) the clinician picks. Only deliveries in date, not recalled and with stock left can be picked, so the lot on the record is the one on the label. When the delivery was received without a batch number, the clinician types the lot from the label. A serial number, a device identifier (UDI) and the site (for example, left hip) can be added.
+- A consumable comes out of the soonest-expiring batches in date, as for medicines, and each batch is kept.
+- A manager can take a use back with a reason: the stock returns to the batches it came from and the charge is voided.
+- The person's theatre page lists their implants with lot and serial. The Find implants by lot page (`/theatre/implants`) lists everyone given an implant from a lot, for a recall or a safety notice.
+- A closed accounting period refuses a charge dated inside it.
+- The audit trail says `theatre.item_price`, `theatre.item_use` (the kind and how many) and `theatre.item_return`; never a lot, a serial or a reason. The charge is voided with the fixed words "Taken back from theatre", so the manager's own words stay on the use.
 
 ## Sources
 
-- StatPearls, "Aldrete Scoring System" (NCBI Bookshelf, updated 8 July 2023): Table 1 gives the five criteria and the wording for 2, 1 and 0, with oxygen saturation in place of colour ("Aldrete substituted pulse oximeter readings for the color parameter in 1995"), and "A score of 8 or higher indicates that a patient is suitable for discharge from the PACU." https://www.statpearls.com/point-of-care/155763
-- The same table with oxygen saturation appears in Anesthesia Essays and Researches (2019; 13(1): 57 to 62).
+- UK government response to the consultation on the future regulation of medical devices, chapter 11 (implantable devices): the government intends "requiring that health institutions log the implant identification information, such as the UDI number (if any), onto the records of the patient implanted with the device", and to make it available to the patient. https://www.gov.uk/government/consultations/consultation-on-the-future-regulation-of-medical-devices-in-the-united-kingdom/outcome/chapter-11-implantable-devices
+- EU Medical Device Regulation 2017/745, article 27(9): health institutions "shall store and keep preferably by electronic means the UDI" of the class III implantable devices they were supplied with (as summarised by GS1). https://support.gs1.org/support/solutions/articles/43000734361-what-are-the-obligations-of-economic-operators-and-health-institutions-in-relation-to-udi-under-eu-md
 
 ## Database
 
-- `recovery_stays`: one per case, arrival, and when leaving, the time, where to and the score then. The database refuses a stay left before it began, a place not on the list, and leaving for a ward, the day unit, home or another place with a score below 8.
-- `recovery_scores`: the five criteria 0 to 2 and the total, which the database checks is their sum.
-- Privacy: `recovery_stays` is in `DIRECT`, `recovery_scores` is its child. A merge moves the stay to the kept record.
+- `theatre_item_prices`: one row per stock item per clinic; kind implant or consumable; a price of 0 or more.
+- `theatre_item_uses`: the case, the person, the item, the quantity (1 to 999), the price copied, the amount (quantity times price), the charge; an implant has a quantity of 1 and a lot; a consumable has no lot, serial or device identifier; a taken-back use has a time and a reason.
+- `theatre_use_batches`: the deliveries each use came from.
+- Privacy: `theatre_item_uses` is in `DIRECT`, `theatre_use_batches` is its child. Anonymising replaces the reason a use was taken back with `[removed]`. The lot, serial and site stay, because a recall needs them.
 
 ## Not built
 
-- The modified Aldrete score for day surgery discharge home (dressing, pain, walking, feeding, urine, 18 or more) is not built. Here leaving for home uses the same score of 8 or more.
-- No pain score, no nausea score, no observations chart in recovery (the nursing readings, 0.90, can be used), and no time limit on the last score.
-- Recovery beds or bays are not tracked.
+- No barcode or GS1 scanning of the device identifier; it is typed.
+- No implant card or leaflet printed for the person.
+- No national registry submission (such as a joint registry).
+- No list of what an operation usually uses (a preference card).
 
 ## Tests
 
-`tests.test_v181` (8 tests).
+`tests.test_v181` (12 tests).
 
 What was run:
 
-- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v180 tests.test_v181`, 263 tests, OK (2 skipped). `tests.test_v181` was run again alone after the last test changes: OK.
-- Deliberate breaks: 45 changes to the new code, one at a time. 43 are caught. The two left change nothing a user can see: one drops the check that the case is done (a case cannot have a patient-out time without being done), and one rewrites the total in a way that gives the same number.
-- PostgreSQL 16: the same nearby run, 263 tests, OK (6 skipped).
-- The whole suite has not been run for this step yet. It has not been tried in a real browser.
+- SQLite: `tests.test_v09 tests.test_v87 tests.test_v94 tests.test_v107 tests.test_v180 tests.test_v181`, 315 tests, OK.
+- PostgreSQL 16: the same modules, 317 tests, OK (2 skipped). After the last test was added, `tests.test_v181 tests.test_v57` again on PostgreSQL, 21 tests, OK (4 skipped).
+- Deliberate breaks: 57 changes to the new code, one at a time. 56 are caught. The one that survives is the check that an empty lot finds nobody in `by_lot`: an empty lot already matches no implant, because every implant has a lot, so nothing a user can see changes.
+- The whole suite was not run for this step, and it has not been tried in a real browser.

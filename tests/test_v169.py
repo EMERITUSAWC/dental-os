@@ -1,245 +1,299 @@
-"""v0.169: food and drink chart for a stay (meals with how much was eaten, supplements, drinks in ml; struck out, never deleted), the review of
-intake after 3 days following a medium-risk 'MUST' screen; board (BAPEN 'MUST'). All data here is made up."""
-from tests.test_v86 import Svc as Base, mins, stamp
-from dental_os.services import foodchart as FC, merge, nutrition as NU, privacy, visits as V
-
-DAY = 24 * 60
+"""v0.169: nursing shift handover for a ward in ISBAR order: started by the person going off shift, an entry for everyone in a bed, given, then
+accepted by someone else and locked; one handover being written per ward; list and report. All data here is made up."""
+from tests.test_v86 import Svc as Base, mins, stamp, TODAY
+from dental_os.services import handover as H, merge, privacy, visits as V, wards as W
 
 
 class Svc(Base):
     def setUp(self):
         super().setUp()
-        self.conn.execute("UPDATE patients SET dob = '1950-01-01' WHERE id IN (1, 2)")
+        self.ward = W.add_ward(self.conn, self.clinic, 1, "Ward A", "general")
+        self.b1 = W.add_bed(self.conn, self.clinic, 1, self.ward, "A1")
+        self.b2 = W.add_bed(self.conn, self.clinic, 1, self.ward, "A2")
+        self.other_ward = W.add_ward(self.conn, self.clinic, 1, "Ward B", "general")
+        self.b3 = W.add_bed(self.conn, self.clinic, 1, self.other_ward, "B1")
         self.conn.commit()
 
-    def stay(self, pid=1, at=0):
+    def admit(self, pid, bed, at=0):
         vid = V.arrive(self.conn, self.clinic, 1, pid, "inpatient", now=mins(at))
+        W.assign(self.conn, self.clinic, 1, vid, bed, now=mins(at))
         self.conn.commit()
         return vid
 
-    def screen(self, vid, weight="55", at=30):
-        sid = NU.screen(self.conn, self.clinic, self.user("asst"), vid, weight, 170, at=stamp(mins(at)), now=mins(at))
+    def begin(self, who="asst", ward=None, at=60):
+        hid = H.start(self.conn, self.clinic, self.user(who), ward or self.ward, now=mins(at))
         self.conn.commit()
-        return sid
+        return hid
 
-    def eat(self, vid, meal="lunch", portion="half", supplement=False, drink=None, at=60):
-        e = FC.record(self.conn, self.clinic, self.user("asst"), vid, meal, portion, supplement, drink, at=stamp(mins(at)), now=mins(at))
+    def entry(self, hid, vid, who="asst", s="Day 2 after hip repair", b="", a="Pain controlled, eating", r="Sit out of bed at 8 am"):
+        H.write(self.conn, self.clinic, self.user(who), hid, vid, s, b, a, r)
         self.conn.commit()
-        return e
 
-    def frefused(self, fn, *a, **kw):
-        tabs = ("food_intake", "food_reviews")
+    def hrefused(self, fn, *a, **kw):
+        tabs = ("shift_handovers", "handover_entries")
         snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
-        kw.setdefault("now", mins(3000))
-        with self.assertRaises(FC.FoodError) as cm:
+        with self.assertRaises(H.HandoverError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
         self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
         return str(cm.exception)
 
 
-class Record(Svc):
-    def test_record_and_strike(self):
-        vid = self.stay()
+class Flow(Svc):
+    def test_start(self):
         a = self.user("asst")
-        self.assertIn("clinical staff", self.frefused(FC.record, self.user("desk"), vid, "lunch", "half"))
-        out = self.reg(pid=2, at=0)
-        self.conn.commit()
-        for v in (9999, True, str(vid), out):
-            self.assertIn("going on", self.frefused(FC.record, a, v, "lunch", "half"))
-        for args, words in ((("lunch", None), "together"), ((None, "half"), "together"), (("brunch", "half"), "meal, from the list"),
-                            (("lunch", "most"), "how much was eaten"), (("lunch", "half", "yes"), "supplement was taken"),
-                            ((None, None, True, 200), "with the meal"), ((None, None, False, 0), "whole millilitres"), ((None, None, False, 3001), "whole millilitres"),
-                            ((None, None, False, "200"), "whole millilitres"), ((None, None, False, True), "whole millilitres"), ((None, None), "a drink, or both")):
-            self.assertIn(words, self.frefused(FC.record, a, vid, *args))
-        for at, words in (("soon", "2026-12-31 14:30"), (stamp(mins(-1)), "before the stay"), (stamp(mins(3001)), "future")):
-            self.assertIn(words, self.frefused(FC.record, a, vid, "lunch", "half", at=at))
-        e = self.eat(vid, "breakfast", "all", True, 250, at=60)
-        r = self.conn.execute("SELECT meal, portion, supplement, drink_ml, eaten_at, patient_id FROM food_intake WHERE id = ?", (e,)).fetchone()
-        self.assertEqual(tuple(r), ("breakfast", "all", 1, 250, stamp(mins(60)), 1))
-        d = self.eat(vid, None, None, False, 150, at=70)
-        self.assertIn("not found", self.frefused(FC.strike, a, 9999, "duplicate"))
-        self.assertIn("not found", self.frefused(FC.strike, a, str(d), "duplicate"))
-        with self.assertRaises(FC.FoodError):
-            FC.strike(self.conn, self.other, self.user("mgr2"), d, "duplicate", now=mins(80))
+        self.assertIn("clinical staff", self.hrefused(H.start, self.user("desk"), self.ward, now=mins(1)))
+        for w in (9999, True, str(self.ward)):
+            self.assertIn("not found", self.hrefused(H.start, a, w, now=mins(1)))
+        self.conn.execute("UPDATE wards SET active = 0 WHERE id = ?", (self.other_ward,))
+        self.assertIn("not in use", self.hrefused(H.start, a, self.other_ward, now=mins(1)))
+        hid = self.begin(at=60)
+        r = self.conn.execute("SELECT * FROM shift_handovers WHERE id = ?", (hid,)).fetchone()
+        self.assertEqual((r["status"], r["started_by"], r["started_at"], r["ward_id"]), ("draft", a["id"], stamp(mins(60)), self.ward))
+        self.assertIn("already being written", self.hrefused(H.start, self.user("dent"), self.ward, now=mins(61)))
+        with self.assertRaises(H.HandoverError):
+            H.start(self.conn, self.other, self.user("mgr2"), self.ward, now=mins(1))
         self.conn.rollback()
-        self.assertIn("struck out, from the list", self.frefused(FC.strike, a, d, "oops"))
-        self.assertIn("clinical staff", self.frefused(FC.strike, self.user("desk"), d, "duplicate"))
-        FC.strike(self.conn, self.clinic, a, d, "duplicate", now=mins(65))
-        self.conn.commit()
-        r = self.conn.execute("SELECT struck_reason, struck_at, struck_by FROM food_intake WHERE id = ?", (d,)).fetchone()
-        self.assertEqual(tuple(r), ("duplicate", stamp(mins(70)), a["id"]))
-        self.assertIn("already struck out", self.frefused(FC.strike, a, d, "other"))
-        self.assertEqual([x[0] for x in self.conn.execute("SELECT detail FROM audit_log WHERE action LIKE 'food.%' ORDER BY id")], ["breakfast", "drink", "duplicate"])
 
-    def test_days(self):
-        vid = self.stay()
-        self.eat(vid, "breakfast", "all", drink=200, at=60)
-        self.eat(vid, "lunch", "quarter", at=120)
-        self.eat(vid, "supper", "half", at=300)
-        self.eat(vid, None, None, drink=300, at=310)
-        gone = self.eat(vid, "evening", "none", drink=500, at=320)
-        FC.strike(self.conn, self.clinic, self.user("asst"), gone, "wrong_person", now=mins(330))
-        self.eat(vid, "breakfast", "three_quarters", at=DAY + 60)
+    def test_entries_give_accept(self):
+        v1 = self.admit(1, self.b1)
+        v2 = self.admit(2, self.b2)
+        elsewhere = self.admit(self.person(), self.b3)
+        hid = self.begin()
+        a, d = self.user("asst"), self.user("dent")
+        ok = ("Situation here", "", "Stable", "Check at 8")
+        self.assertIn("clinical staff", self.hrefused(H.write, self.user("desk"), hid, v1, *ok))
+        self.assertIn("not found", self.hrefused(H.write, a, 9999, v1, *ok))
+        self.assertIn("who started the handover", self.hrefused(H.write, d, hid, v1, *ok))
+        for v in (elsewhere, 9999, True, str(v1)):
+            self.assertIn("in a bed on this ward", self.hrefused(H.write, a, hid, v, *ok))
+        for args, words in ((("", "", "Stable", "Check"), "situation"), (("ab", "", "Stable", "Check"), "situation"),
+                            ((None, "", "Stable", "Check"), "situation"), (("Sit", "", "", "Check"), "assessment"), (("Sit", "", "Stable", "  "), "recommendation"),
+                            (("x" * 301, "", "Stable", "Check"), "300 characters"), (("Sit", "y" * 301, "Stable", "Check"), "300 characters"),
+                            (("Sit", "", "z" * 301, "Check"), "300 characters"), (("Sit", "", "Stable", "w" * 301), "300 characters")):
+            self.assertIn(words, self.hrefused(H.write, a, hid, v1, *args))
+        self.assertIn("who started the handover", self.hrefused(H.give, d, hid))
+        self.entry(hid, v1, s="  First  draft ")
+        self.assertIn("everyone in a bed", self.hrefused(H.give, a, hid))
+        self.entry(hid, v1, s="Day 2 after hip repair", b="Diabetic")
+        rows = self.conn.execute("SELECT bed, situation, background, patient_id FROM handover_entries WHERE handover_id = ?", (hid,)).fetchall()
+        self.assertEqual([tuple(r) for r in rows], [("A1", "Day 2 after hip repair", "Diabetic", 1)])
+        self.entry(hid, v2)
+        self.assertIn("not been given", self.hrefused(H.accept, d, hid))
+        H.give(self.conn, self.clinic, a, hid, now=mins(70))
         self.conn.commit()
-        days = FC.days(self.conn, 1, vid)
-        self.assertEqual([d["date"] for d in days], ["2026-12-09", "2026-12-08"])
-        today = days[1]
-        self.assertEqual((today["drink_ml"], today["meals"], today["half_or_more"], today["share"], len(today["entries"])), (500, 3, 2, 67, 5))
-        self.assertEqual([e["struck"] for e in today["entries"]], [False, False, False, False, True])
-        self.assertEqual((days[0]["share"], days[0]["drink_ml"]), (100, 0))
-        drinks = self.stay(2)
-        self.eat(drinks, None, None, drink=100, at=10)
-        self.assertEqual(FC.days(self.conn, 1, drinks)[0]["share"], None)
-        self.assertEqual(FC.days(self.conn, 2, vid), [])
+        self.assertEqual(self.conn.execute("SELECT status, given_at FROM shift_handovers WHERE id = ?", (hid,)).fetchone()[:], ("given", stamp(mins(70))))
+        self.assertIn("already been given", self.hrefused(H.give, a, hid))
+        self.assertIn("can no longer change", self.hrefused(H.write, a, hid, v1, *ok))
+        self.assertIn("someone else", self.hrefused(H.accept, a, hid))
+        self.assertIn("clinical staff", self.hrefused(H.accept, self.user("desk"), hid))
+        H.accept(self.conn, self.clinic, d, hid, now=mins(85))
+        self.conn.commit()
+        r = self.conn.execute("SELECT status, received_by, received_at FROM shift_handovers WHERE id = ?", (hid,)).fetchone()
+        self.assertEqual(tuple(r), ("accepted", d["id"], stamp(mins(85))))
+        self.assertIn("already been accepted", self.hrefused(H.accept, self.user("mgr"), hid))
+        self.assertEqual([x[0] for x in self.conn.execute("SELECT detail FROM audit_log WHERE action LIKE 'handover.%'")], [""] * 6)
+        f = H.for_ward(self.conn, 1, self.ward)
+        self.assertEqual((f["current"], f["last"]["id"], [e["bed"] for e in f["last_entries"]]), (None, hid, ["A1", "A2"]))
+        again = self.begin(at=90)
+        self.assertEqual(H.for_ward(self.conn, 1, self.ward)["current"]["id"], again)
+
+    def test_empty_ward_and_people(self):
+        hid = self.begin(ward=self.other_ward)
+        self.assertIn("nobody to hand over", self.hrefused(H.give, self.user("asst"), hid))
+        v = self.admit(1, self.b1)
+        done = self.admit(2, self.b2)
+        V.finish(self.conn, self.clinic, 1, done, "home", now=mins(30))
+        self.conn.commit()
+        self.assertEqual([p["visit_id"] for p in H.people(self.conn, 1, self.ward)], [v])
+        self.assertEqual(H.people(self.conn, 2, self.ward), [])
+
+    def person(self):
+        pid = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, dob, phone) VALUES (1, 'Esi', 'Test', '1970-01-01', '0200000000')").lastrowid
+        self.conn.commit()
+        return pid
 
 
-class Review(Svc):
-    def test_review_and_board(self):
-        vid = self.stay()
-        low = self.stay(2)
-        NU.screen(self.conn, self.clinic, self.user("asst"), low, "70", 170, now=mins(30))
-        sid = self.screen(vid, at=30)
-        a = self.user("asst")
-        b = FC.board(self.conn, self.clinic, now=mins(60))
-        self.assertEqual([(v["id"], v["screen_id"], v["day"], v["due"]) for v in b["charting"]], [(vid, sid, 1, False)])
-        self.assertEqual(FC.board(self.conn, self.clinic, now=mins(30 + DAY))["charting"][0]["day"], 2)
-        self.assertEqual([(v["day"], v["due"]) for v in FC.board(self.conn, self.clinic, now=mins(30 + 3 * DAY - 1))["charting"]], [(3, False)])
-        self.assertEqual([(v["day"], v["due"]) for v in FC.board(self.conn, self.clinic, now=mins(30 + 5 * DAY))["charting"]], [(3, True)])
-        lowsid = self.conn.execute("SELECT id FROM nutrition_screens WHERE visit_id = ?", (low,)).fetchone()[0]
-        self.assertIn("clinical staff", self.frefused(FC.review, self.user("desk"), sid, "adequate"))
-        for s in (9999, True, str(sid)):
-            self.assertIn("not found", self.frefused(FC.review, a, s, "adequate"))
-        with self.assertRaises(FC.FoodError):
-            FC.review(self.conn, self.other, self.user("mgr2"), sid, "adequate", now=mins(5000))
-        self.conn.rollback()
-        self.assertIn("medium-risk", self.frefused(FC.review, a, lowsid, "adequate"))
-        self.assertIn("from the list", self.frefused(FC.review, a, sid, "fine"))
-        self.assertIn("3 days have passed", self.frefused(FC.review, a, sid, "adequate", now=mins(30 + 3 * DAY - 1)))
-        self.assertEqual(FC.for_visit(self.conn, 1, vid)["screen"]["id"], sid)
-        FC.review(self.conn, self.clinic, a, sid, "inadequate", now=mins(30 + 3 * DAY))
+class Lists(Svc):
+    def test_waiting_and_report(self):
+        empty = H.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual(empty, {"given": 0, "accepted": 0, "median_minutes": None, "waiting": 0})
+        v1 = self.admit(1, self.b1)
+        v3 = self.admit(2, self.b3)
+        h1 = self.begin(at=10)
+        h2 = self.begin(ward=self.other_ward, at=5)
+        self.assertEqual([h["id"] for h in H.waiting(self.conn, self.clinic)], [h2, h1])
+        self.entry(h1, v1)
+        self.entry(h2, v3)
+        for hid, give_at, take_at in ((h1, 20, 30), (h2, 25, None)):
+            H.give(self.conn, self.clinic, self.user("asst"), hid, now=mins(give_at))
+            if take_at:
+                H.accept(self.conn, self.clinic, self.user("dent"), hid, now=mins(take_at))
         self.conn.commit()
-        r = self.conn.execute("SELECT outcome, reviewed_at, reviewed_by, visit_id, patient_id FROM food_reviews").fetchone()
-        self.assertEqual(tuple(r), ("inadequate", stamp(mins(30 + 3 * DAY)), a["id"], vid, 1))
-        self.assertIn("already reviewed", self.frefused(FC.review, a, sid, "adequate"))
-        b = FC.board(self.conn, self.clinic, now=mins(30 + 3 * DAY + 10))
-        self.assertEqual((b["charting"], [v["id"] for v in b["inadequate"]]), ([], [vid]))
-        page = FC.for_visit(self.conn, 1, vid)
-        self.assertEqual((page["screen"], [x["outcome"] for x in page["reviews"]]), (None, ["inadequate"]))
-        later = NU.screen(self.conn, self.clinic, a, vid, "70", 170, now=mins(30 + 3 * DAY + 20))
+        self.assertEqual([h["id"] for h in H.waiting(self.conn, self.clinic)], [h2])
+        h3 = self.begin(at=40)
+        self.entry(h3, v1)
+        H.give(self.conn, self.clinic, self.user("asst"), h3, now=mins(50))
+        H.accept(self.conn, self.clinic, self.user("dent"), h3, now=mins(80))
         self.conn.commit()
-        self.assertEqual(FC.board(self.conn, self.clinic, now=mins(30 + 3 * DAY + 30))["charting"], [])
-        self.assertTrue(later)
-        V.finish(self.conn, self.clinic, 1, vid, "home", now=mins(30 + 3 * DAY + 40))
-        self.conn.commit()
-        self.assertEqual(FC.board(self.conn, self.clinic, now=mins(30 + 3 * DAY + 50))["inadequate"], [])
-        self.assertEqual(FC.board(self.conn, self.other, now=mins(30 + 3 * DAY + 50)), {"charting": [], "inadequate": []})
+        r = H.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual(r, {"given": 3, "accepted": 2, "median_minutes": 20.0, "waiting": 1})
+        self.assertEqual(H.report(self.conn, self.clinic, "2026-12-09", "2026-12-09")["given"], 0)
+        self.assertEqual(H.report(self.conn, self.other, TODAY, TODAY)["given"], 0)
+        self.assertEqual(H.waiting(self.conn, self.other), [])
+        for s_, e_, words in (("x", TODAY, "2026-12-31"), (TODAY, "2026-12-07", "before the start"), ("2025-12-06", TODAY, "one year")):
+            with self.assertRaises(H.HandoverError) as cm:
+                H.report(self.conn, self.clinic, s_, e_)
+            self.assertIn(words, str(cm.exception))
+        self.assertEqual(H.report(self.conn, self.clinic, "2025-12-07", TODAY)["given"], 3)
 
 
 class Database(Svc):
     def test_checks_privacy_merge(self):
-        vid = self.stay(2)
-        self.eat(vid, "lunch", "half", at=60)
-        for sql in ("UPDATE food_intake SET portion = NULL", "UPDATE food_intake SET meal = NULL", "UPDATE food_intake SET meal = NULL, portion = NULL",
-                    "UPDATE food_intake SET meal = 'brunch'", "UPDATE food_intake SET portion = 'most'", "UPDATE food_intake SET supplement = 2",
-                    "UPDATE food_intake SET drink_ml = 0", "UPDATE food_intake SET drink_ml = 3001", "UPDATE food_intake SET struck_reason = 'other'",
-                    "UPDATE food_intake SET struck_reason = 'other', struck_at = '2026-12-08 11:30'",
-                    "UPDATE food_intake SET struck_reason = 'other', struck_at = '2026-12-08 10:30', struck_by = 1",
-                    "UPDATE food_intake SET struck_reason = 'odd', struck_at = '2026-12-08 11:30', struck_by = 1",
-                    "UPDATE food_intake SET struck_at = '2026-12-08 11:30', struck_by = 1"):
+        v2 = self.admit(2, self.b1)
+        hid = self.begin()
+        self.entry(hid, v2)
+        a = self.user("asst")["id"]
+        for sql in ("UPDATE shift_handovers SET status = 'given'", "UPDATE shift_handovers SET given_at = '2026-12-08 11:10'",
+                    f"UPDATE shift_handovers SET status = 'accepted', given_at = '2026-12-08 11:10', received_at = '2026-12-08 11:20', received_by = {a}",
+                    "UPDATE shift_handovers SET status = 'given', given_at = '2026-12-08 10:59'",
+                    "UPDATE shift_handovers SET status = 'other'", "UPDATE handover_entries SET situation = ''",
+                    "UPDATE handover_entries SET assessment = ''", "UPDATE handover_entries SET recommendation = ''"):
             with self.assertRaises(Exception, msg=sql):
                 self.conn.execute(sql)
             self.conn.rollback()
-        self.conn.execute("UPDATE food_intake SET meal = NULL, portion = NULL, drink_ml = 100")
-        self.conn.rollback()
         with self.assertRaises(Exception):
-            self.conn.execute("UPDATE food_intake SET meal = NULL, portion = NULL, drink_ml = 100, supplement = 1")
+            self.conn.execute("INSERT INTO shift_handovers(clinic_id, ward_id, status, started_by, started_at) VALUES (1, ?, 'draft', 1, '2026-12-08 11:00')",
+                              (self.ward,))
         self.conn.rollback()
-        sid = self.screen(vid, at=10)
-        FC.review(self.conn, self.clinic, self.user("asst"), sid, "adequate", now=mins(10 + 3 * DAY))
+        H.give(self.conn, self.clinic, self.user("asst"), hid, now=mins(70))
         self.conn.commit()
-        for sql in ("UPDATE food_reviews SET outcome = 'fine'",
-                    "INSERT INTO food_reviews(clinic_id, patient_id, visit_id, screen_id, outcome, reviewed_at, reviewed_by) SELECT clinic_id, patient_id, visit_id, screen_id, outcome, reviewed_at, reviewed_by FROM food_reviews"):
-            with self.assertRaises(Exception, msg=sql):
-                self.conn.execute(sql)
-            self.conn.rollback()
-        for t in ("food_intake", "food_reviews"):
-            self.assertIn(t, privacy.DIRECT)
-        V.finish(self.conn, self.clinic, 1, vid, "home", now=mins(10 + 3 * DAY + 5))
+        with self.assertRaises(Exception):
+            self.conn.execute("UPDATE shift_handovers SET status = 'accepted', received_at = '2026-12-08 11:05', received_by = 1")
+        self.conn.rollback()
+        self.assertIn("handover_entries", privacy.DIRECT)
+        W.release(self.conn, self.clinic, 1, v2, now=mins(80))
+        V.finish(self.conn, self.clinic, 1, v2, "home", now=mins(80))
         self.conn.commit()
         merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
         self.conn.commit()
-        self.assertEqual({r[0] for t in ("food_intake", "food_reviews") for r in self.conn.execute(f"SELECT patient_id FROM {t}")}, {1})
+        self.assertEqual(self.conn.execute("SELECT patient_id FROM handover_entries").fetchone()[0], 1)
+        privacy.anonymise(self.conn, self.clinic, self.user("mgr")["id"], 1, "Asked to be forgotten", privacy.ANONYMISE_WORD)
+        self.conn.commit()
+        self.assertEqual(tuple(self.conn.execute("SELECT situation, background, assessment, recommendation FROM handover_entries").fetchone()),
+                         ("(removed)", "", "(removed)", "(removed)"))
 
 
 class Pages(Svc):
     def test_pages(self):
         from dental_os.services.timeutil import now_local
-        now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
+        now = now_local(self.clinic["timezone"])
         vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
+        W.assign(self.conn, self.clinic, 1, vid, self.b1, now=now)
         self.conn.commit()
         asst = self.login("asst")
-        self.assertIn("/food", self.page(asst, "/nutrition"))
-        self.assertIn(f"/food/visit/{vid}", self.page(asst, f"/nutrition/visit/{vid}"))
-        self.assertIn("Nothing recorded yet.", self.page(asst, f"/food/visit/{vid}"))
-        self.assertIn("a drink, or both", self.post(asst, f"/food/visit/{vid}/record", {}, follow_redirects=True).get_data(as_text=True))
-        self.assertIn("whole millilitres", self.post(asst, f"/food/visit/{vid}/record", {"drink_ml": "2.5"}, follow_redirects=True).get_data(as_text=True))
-        self.post(asst, f"/food/visit/{vid}/record", {"meal": "lunch", "portion": "three_quarters", "supplement": "1", "drink_ml": "200"})
-        e = self.conn.execute("SELECT id, meal, portion, supplement, drink_ml FROM food_intake").fetchone()
-        self.assertEqual(tuple(e)[1:], ("lunch", "three_quarters", 1, 200))
-        page = self.page(asst, f"/food/visit/{vid}")
-        for word in ("Lunch: Three quarters, supplement taken", "Drinks 200 ml", "half or more eaten at 100% of meals", f"/food/entry/{e[0]}/strike"):
+        self.assertIn("/handover", self.page(asst, "/wards"))
+        self.assertIn(f"/handover/ward/{self.ward}", self.page(asst, "/handover"))
+        self.assertIn("Start the handover", self.page(asst, f"/handover/ward/{self.ward}"))
+        self.post(asst, f"/handover/ward/{self.ward}/start", {})
+        hid = self.conn.execute("SELECT id FROM shift_handovers").fetchone()[0]
+        page = self.page(asst, f"/handover/ward/{self.ward}")
+        self.assertIn("Save the entry", page)
+        bad = self.post(asst, f"/handover/{hid}/entry", {"visit_id": str(vid), "situation": "Stable"}, follow_redirects=True)
+        self.assertIn("Write the assessment", bad.get_data(as_text=True))
+        self.post(asst, f"/handover/{hid}/entry", {"visit_id": str(vid), "situation": "<b>Post-op</b>", "assessment": "Stable", "recommendation": "Obs 4 hourly"})
+        self.assertIn("&lt;b&gt;Post-op&lt;/b&gt;", self.page(asst, f"/handover/ward/{self.ward}"))
+        self.post(asst, f"/handover/{hid}/give", {})
+        self.assertIn("A different member of staff must accept it.", self.page(asst, f"/handover/ward/{self.ward}"))
+        dent = self.login("dent")
+        self.assertNotIn("Save the entry", self.page(dent, f"/handover/ward/{self.ward}"))
+        self.post(dent, f"/handover/{hid}/accept", {})
+        self.assertEqual(self.conn.execute("SELECT status FROM shift_handovers").fetchone()[0], "accepted")
+        page = self.page(dent, f"/handover/ward/{self.ward}")
+        for word in ("Last accepted handover", "Obs 4 hourly", "Start the handover"):
             self.assertIn(word, page)
-        self.post(asst, f"/food/entry/{e[0]}/strike", {"reason": "duplicate"})
-        page = self.page(asst, f"/food/visit/{vid}")
-        self.assertIn("(Entered twice)", page)
-        self.assertNotIn(f"/food/entry/{e[0]}/strike", page)
-        NU.screen(self.conn, self.clinic, self.user("asst"), vid, "55", 170, now=now)
-        self.conn.commit()
-        sid = self.conn.execute("SELECT id FROM nutrition_screens").fetchone()[0]
-        self.assertIn("Review after 3 days", self.page(asst, f"/food/visit/{vid}"))
-        self.assertIn("Day 1 of 3", self.page(asst, "/food"))
-        self.assertIn("3 days have passed", self.post(asst, f"/food/screen/{sid}/review", {"outcome": "adequate"}, follow_redirects=True).get_data(as_text=True))
-        for url in ("/food/visit/9999/record", "/food/entry/9999/strike", "/food/screen/9999/review"):
-            self.assertEqual(self.post(asst, url, {}).status_code, 404, url)
-        self.assertEqual(asst.get("/food/visit/9999").status_code, 404)
-        self.assertNotEqual(self.login("desk").get("/food").status_code, 200)
+        for url in ("/handover/ward/9999/start", "/handover/9999/entry", "/handover/9999/give", "/handover/9999/accept"):
+            self.assertEqual(self.post(dent, url, {}).status_code, 404, url)
+        self.assertEqual(dent.get("/handover/ward/9999").status_code, 404)
+        self.assertIn("one year or less", self.page(dent, "/handover?start=2020-01-01&end=2026-12-31"))
+        self.assertNotEqual(self.login("desk").get("/handover").status_code, 200)
 
 
 class Gaps(Svc):
-    def test_edges(self):
+    def test_words_ids_and_clinic(self):
+        v1 = self.admit(1, self.b1)
+        hid = self.begin()
+        self.entry(hid, v1, s="Day  2\n after   surgery", r=" Walk\tat 8 ")
+        row = self.conn.execute("SELECT situation, recommendation FROM handover_entries").fetchone()
+        self.assertEqual(tuple(row), ("Day 2 after surgery", "Walk at 8"))
         a = self.user("asst")
-        done = self.stay(2)
-        V.finish(self.conn, self.clinic, 1, done, "home", now=mins(5))
-        self.conn.commit()
-        self.assertIn("going on", self.frefused(FC.record, a, done, "lunch", "half"))
-        vid = self.stay(1)
-        self.screen(vid, at=30)
-        NU.screen(self.conn, self.clinic, a, vid, "70", 170, now=mins(40))
-        self.conn.commit()
-        self.assertEqual(FC.board(self.conn, self.clinic, now=mins(50))["charting"], [])
+        for h in (str(hid), True, float(hid)):
+            self.assertIn("not found", self.hrefused(H.write, a, h, v1, "Sit", "", "Stable", "Check"))
+            self.assertIn("not found", self.hrefused(H.give, a, h))
+        with self.assertRaises(H.HandoverError) as cm:
+            H.give(self.conn, self.other, self.user("mgr2"), hid, now=mins(70))
+        self.conn.rollback()
+        self.assertIn("not found", str(cm.exception))
 
-    def test_reviews_due_time_and_latest(self):
-        a = self.user("asst")
-        vid = self.stay(1)
-        s1 = self.screen(vid, at=30)
-        self.assertEqual(FC.board(self.conn, self.clinic, now=mins(30 + 3 * DAY))["charting"][0]["due"], True)
-        FC.review(self.conn, self.clinic, a, s1, "inadequate", at=stamp(mins(30 + 3 * DAY + 5)), now=mins(30 + 4 * DAY))
-        self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT reviewed_at FROM food_reviews").fetchone()[0], stamp(mins(30 + 3 * DAY + 5)))
-        s2 = self.screen(vid, at=30 + 4 * DAY)
-        FC.review(self.conn, self.clinic, a, s2, "adequate", now=mins(30 + 7 * DAY))
-        self.conn.commit()
-        other = self.stay(2)
-        s3 = self.screen(other, at=30)
-        FC.review(self.conn, self.clinic, a, s3, "adequate", now=mins(30 + 3 * DAY))
-        self.conn.commit()
-        self.assertEqual(FC.board(self.conn, self.clinic, now=mins(30 + 7 * DAY + 5))["inadequate"], [])
+    def test_people_need_an_open_stay_and_an_open_visit(self):
+        moved = self.admit(1, self.b1)
+        W.release(self.conn, self.clinic, 1, moved, now=mins(10))
+        stay = self.admit(2, self.b2)
+        self.conn.execute("UPDATE visits SET status = 'finished', ended_at = '2026-12-08 10:30', disposition = 'home' WHERE id = ?", (stay,))
+        self.assertEqual(H.people(self.conn, 1, self.ward), [])
+        self.conn.rollback()
 
-    def test_page_blank_meal(self):
+    def test_times_never_go_backwards(self):
+        v1 = self.admit(1, self.b1)
+        hid = self.begin(at=60)
+        self.entry(hid, v1)
+        H.give(self.conn, self.clinic, self.user("asst"), hid, now=mins(30))
+        H.accept(self.conn, self.clinic, self.user("dent"), hid, now=mins(20))
+        self.conn.commit()
+        r = self.conn.execute("SELECT given_at, received_at FROM shift_handovers").fetchone()
+        self.assertEqual(tuple(r), (stamp(mins(60)), stamp(mins(60))))
+
+    def test_one_open_per_ward_and_the_newest_last(self):
+        v1 = self.admit(1, self.b1)
+        a, d = self.user("asst"), self.user("dent")
+        ids = []
+        for at in (10, 40, 70):
+            hid = self.begin(at=at)
+            self.entry(hid, v1)
+            H.give(self.conn, self.clinic, a, hid, now=mins(at + 5))
+            self.conn.commit()
+            if at == 70:
+                self.assertIn("not been accepted", self.hrefused(H.start, d, self.ward, now=mins(at + 6)))
+                self.assertEqual(H.for_ward(self.conn, 1, self.ward)["current"]["id"], hid)
+            H.accept(self.conn, self.clinic, d, hid, now=mins(at + 5 + [10, 30, 80][len(ids)]))
+            self.conn.commit()
+            ids.append(hid)
+        self.assertEqual(H.for_ward(self.conn, 1, self.ward)["last"]["id"], ids[-1])
+        with self.assertRaises(Exception):
+            self.conn.execute("INSERT INTO shift_handovers(clinic_id, ward_id, status, started_by, started_at, given_at) VALUES "
+                              "(1, ?, 'given', 1, '2026-12-08 12:00', '2026-12-08 12:05'), (1, ?, 'given', 1, '2026-12-08 12:00', '2026-12-08 12:05')",
+                              (self.ward, self.ward))
+        self.conn.rollback()
+        late = self.begin(at=24 * 60 + 30)
+        self.entry(late, v1)
+        H.give(self.conn, self.clinic, a, late, now=mins(24 * 60 + 40))
+        self.conn.commit()
+        self.assertEqual(H.report(self.conn, self.clinic, TODAY, TODAY), {"given": 3, "accepted": 3, "median_minutes": 30.0, "waiting": 0})
+        with self.assertRaises(Exception):
+            self.conn.execute("UPDATE shift_handovers SET received_at = given_at, received_by = ? WHERE id = ?", (d["id"], late))
+        self.conn.rollback()
+
+    def test_pages_post_the_visit_and_hide_the_form(self):
         from dental_os.services.timeutil import now_local
-        now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
+        now = now_local(self.clinic["timezone"])
+        V.arrive(self.conn, self.clinic, 1, 2, "outpatient", now=now)
         vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
+        W.assign(self.conn, self.clinic, 1, vid, self.b1, now=now)
         self.conn.commit()
-        self.post(self.login("asst"), f"/food/visit/{vid}/record", {"meal": "", "portion": "", "drink_ml": "150"})
-        self.assertEqual(tuple(self.conn.execute("SELECT meal, drink_ml FROM food_intake").fetchone()), (None, 150))
+        self.assertNotEqual(vid, 1)
+        asst = self.login("asst")
+        self.post(asst, f"/handover/ward/{self.ward}/start", {})
+        hid = self.conn.execute("SELECT id FROM shift_handovers").fetchone()[0]
+        self.post(asst, f"/handover/{hid}/entry", {"visit_id": str(vid), "situation": "Post-op", "assessment": "Stable", "recommendation": "Obs"})
+        self.assertEqual(self.conn.execute("SELECT visit_id FROM handover_entries").fetchone()[0], vid)
+        self.assertNotIn("Save the entry", self.page(self.login("dent"), f"/handover/ward/{self.ward}"))

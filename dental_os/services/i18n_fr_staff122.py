@@ -1,4 +1,4 @@
-"""French for version 0.173: repeat prescriptions."""
+"""French for version 0.178: repeat prescriptions."""
 
 STAFF122 = {
     '%(n)s of %(t)s, every %(d)s days': '%(n)s sur %(t)s, tous les %(d)s jours',

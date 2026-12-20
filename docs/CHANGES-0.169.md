@@ -1,36 +1,37 @@
-# Changes in 0.169: food and drink chart
+# Changes in 0.169: nursing shift handover
 
-The 'MUST' screen (0.166) tells staff, for a person at medium risk, to record food intake for 3 days and then decide whether intake is adequate.
-There was nowhere to record it. This version adds the chart and its review.
+Handover between shifts is where information is most often lost. Nursing (0.90) had readings, notes and care items, but no signed handover. This
+version adds a structured shift handover for each ward.
 
 ## What changes
 
-- **Food and drink chart** for each stay (`/food/visit/<id>`, linked from the nutrition pages), for clinical staff:
-  - each meal or snack (breakfast, mid-morning, lunch, afternoon, supper, evening, other) with how much was eaten (none, a quarter, half,
-    three quarters, all), whether a nutritional supplement was taken, and drinks in millilitres;
-  - an entry put in by mistake is struck out with a reason and stays on the chart, crossed out;
-  - the chart by day, newest first, with the drinks total and the share of meals with half or more eaten.
-- **Review after 3 days**: once 3 days have passed since a medium-risk screen, a clinician records whether intake was adequate. The software
-  does not decide that; the clinician does.
-- **Board** (`/food`): people on a 3-day chart, with the day they are on or "review due", and people whose latest review found intake
-  inadequate.
+- **Shift handover** pages (`/handover`, linked from the wards page), for clinical staff:
+  - the person going off shift starts a handover for a ward and writes an entry for everyone in a bed there, in a set order: the person and the
+    bed identify them, then the situation, the background (optional), the assessment and the recommendation for the next shift;
+  - the handover can be given only when everyone in a bed on the ward has an entry;
+  - a different member of clinical staff accepts it, and from then it cannot change;
+  - each ward page shows the handover being written or waiting, and the last one accepted.
+- **Handover report** for up to a year: handovers given, accepted, the median minutes from giving to accepting, and how many still wait.
 
 ## Rules the code keeps
 
-- A meal needs how much was eaten, and the other way round; a supplement goes with a meal; drinks are whole millilitres from 1 to 3000; an
-  entry needs a meal or a drink; no entry before the stay began; one review per medium-risk screen, not before 3 days have passed.
-- The database refuses a meal without its portion, an empty entry, a supplement with no meal, drinks out of range, a struck entry without its
-  reason, time and person, and a second review of the same screen.
+- One open handover per ward at a time: a new one starts only once the last one is accepted, and the database refuses a second. Only the person who started it can write or give it; only someone else can accept it.
+- An entry only for a person in a bed on that ward whose visit is going on; situation, assessment and recommendation are needed, each part up to
+  300 characters; writing an entry again replaces it.
+- The database refuses a second handover being written on a ward, a given or accepted handover without its time, acceptance by the person who
+  started it, times out of order, and an entry without its situation, assessment or recommendation.
+- The activity log says what happened, never the words written. Anonymising a person clears their entries.
 
-## Source
+## Sources
 
-- BAPEN, 'MUST' flowchart and guide: in hospital, medium risk means observe by documenting dietary intake for 3 days; if adequate, little
-  concern and repeat screening; if inadequate, clinical concern: follow local policy, set goals, improve and increase overall intake.
+- Eggins S and Slade D, "Communication in clinical handover: improving the safety and quality of the patient experience", Journal of Public
+  Health Research 2015: the World Health Organization lists improved communication in handover among its top five patient safety solutions, and
+  SBAR and its variants (iSBAR, iSoBAR) are the tools most often recommended.
+- Australian Commission on Safety and Quality in Health Care, OSSIE guide to clinical handover improvement.
 
 ## Not in this version
 
-- No energy or protein counts, no menu or ward kitchen link, no fluid targets (fluid balance is 0.111 and stays separate), and no chart for
-  people who are not on a stay.
+- No shift times or rota, no handover for one person moving between wards, no medical handover, no reminder when a handover waits, and no
+  printing.
 
-Tests: `tests/test_v169.py` (8). Run alone, and with `tests.test_v09`, `tests.test_v57` and `tests.test_v166`, on SQLite: all passed. All 65
-deliberate breaks of the new code are caught. Not yet run on PostgreSQL or in a browser.
+Tests: `tests/test_v169.py` (11). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. Of 59 deliberate breaks of the new code, 58 are caught. The one left changes nothing: with one open handover per ward, the order of the open ones does not matter. Not yet run on PostgreSQL or in a browser.

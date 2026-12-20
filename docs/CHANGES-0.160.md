@@ -1,43 +1,46 @@
-# Changes in 0.160: ambulance pre-alerts and handovers
+# Changes in 0.160: HIV care and treatment register
 
-The emergency department (0.86) records that a person came by ambulance, but not the ambulance itself: when the crew rang ahead, when it arrived
-outside, or how long the crew waited to hand the person over. Long handover waits keep ambulances off the road. This version records each
-ambulance from the pre-alert to the handover and measures the wait against the limits NHS England set in a letter of 15 November 2017.
+The TB register (0.126) keeps each TB patient's HIV status, but nothing followed a person living with HIV through treatment. This version adds an
+HIV care and treatment register: diagnosis, the start of antiretroviral therapy (ART), the regimen, viral loads, adherence counselling and how
+care ended, with what is due worked out from WHO's information note on treatment monitoring (WHO/HIV/2017.22, July 2017).
 
 ## What changes
 
-- **Ambulances** page (`/ed/ambulances`, linked from the emergency department board), for clinical staff:
-  - a **pre-alert**: the ambulance service, the call sign, when it is expected and what the crew said (for example age, time, mechanism,
-    injuries, signs and treatment);
-  - the **arrival** outside the department, which starts the clock, for an expected ambulance or for one that came without a pre-alert;
-  - the **handover**: a clinician accepts the person from a named crew member onto the emergency visit of a person registered as arriving by
-    ambulance;
-  - an expected ambulance that does not come is taken off with a reason: taken to another hospital, not brought in, entered twice, other.
-- Ambulances waiting to hand over are shown longest first, with the minutes waited marked within 15 minutes, past 15, past 30 (escalate) and
-  past 60 (serious incident).
-- **Handover report** for up to a year: ambulances arrived, how many had a pre-alert, how many were handed over, the median minutes to
-  handover, the share within 15 minutes, how many went past 30 and past 60, and how many have not been handed over.
+- **HIV care tab** on each person's record (clinical staff only): add the person to the register with the date of diagnosis and, if known, the
+  start of ART and the regimen. Then record the start of ART, change the regimen, record viral loads (copies a millilitre, 0 if not detected),
+  record adherence counselling, and close the case (transferred to another clinic, lost to follow-up, died, stopped treatment).
+- **What is due**, worked out on the day: the start of ART until it is recorded; routine viral loads at 6 and 12 months after the start and then
+  every 12 months; after a result over 1,000 copies a millilitre, adherence counselling until it is recorded and a repeat test from 3 months,
+  shown as late after 6 months; and, after two results over 1,000 in a row at least three months apart with counselling between them, a review
+  for a change of treatment (WHO's definition of treatment failure).
+- **HIV care register** (`/hiv`, linked from Disease registers): everyone in care, the most due first, with how many are on ART, how many had a
+  viral load in the last year and how many were suppressed at that test, and diagnoses, ART starts, viral loads (suppressed or not) and closed
+  cases over any dates.
 
 ## Rules the code keeps
 
-- An arrival cannot be before its pre-alert, a handover cannot be before the arrival, and no time can be in the future.
-- A handover needs an emergency visit that is going on, for a person registered as arriving by ambulance; each visit takes one ambulance.
-- Only an expected ambulance can arrive from a pre-alert or be cancelled; a handed over ambulance cannot be handed over again.
-- The database refuses the same visit on two ambulances, a handover without a person, a visit, a crew member or an accepting clinician, a
-  handover before the arrival, an arrival before the pre-alert, a pre-alert without an expected time, and a cancel without a reason or after
-  an arrival.
-- The activity log says what happened (and the cancel reason), never the crew's words or the crew member's name. Anonymising a person clears
-  both.
+- One case going on per person. ART cannot start before the diagnosis; a viral load cannot be before the start of ART; one viral load and one
+  counselling session a day; no date in the future or more than 50 years back.
+- A viral load of 1,000 copies a millilitre or fewer counts as suppressed, as in the WHO note.
+- When the first test came within 60 days of the 12-month mark, it counts as the 12-month test and the next falls a year after it.
+- Striking out a case, a result or a session needs a dentist or a manager. Front desk staff cannot open any of it. Merging two records that both
+  have a case going on is refused.
+- The activity log says what happened, never a result, a regimen or a note. Anonymising a person clears the regimen and counselling notes.
+- The register never changes treatment. A review for a change is shown as due; the decision is the clinician's.
 
 ## Sources
 
-- NHS England, letter on ambulance handovers from Professor Keith Willett, Professor Jonathan Benger and Pauline Philip, 15 November 2017:
-  hospitals must always accept handover within 15 minutes of an ambulance arriving at the emergency department, must enact an escalation
-  protocol when handover passes 30 minutes, and must raise a serious incident for any handover longer than 60 minutes.
+- WHO, HIV treatment and care information note: what's new in treatment monitoring: viral load and CD4 testing, update July 2017
+  (WHO/HIV/2017.22): routine viral load at 6 and 12 months after ART initiation and every 12 months thereafter; viral load 1,000 copies/ml or
+  fewer counted as suppressed; evaluate adherence and repeat after 3 to 6 months; treatment failure as a viral load above 1,000 copies/ml on two
+  consecutive measurements 3 months apart with adherence support after the first.
+- WHO has advised ART for everyone living with HIV, whatever the CD4 count, since 2015.
 
 ## Not in this version
 
-- No link to an ambulance service's own system, no automatic arrival time from a vehicle, no escalation message to a manager, no crew
-  turnaround (clear) time, and the limits are the same for every clinic.
+- WHO's later papers (2021 and 2023) add an "undetectable" level below 1,000 copies; this version keeps the 2017 two-level line. Ghana's
+  national guideline should be checked by the clinic's HIV lead before use.
+- No HIV testing services (testing, linkage), no PrEP, no prevention of mother-to-child transmission steps, no CD4, no TB preventive treatment
+  link, no drug pick-ups or appointment spacing, and no national report.
 
-Tests: `tests/test_v160.py` (12). 60 deliberate breaks of the new code: all caught, after 2 tests were added for the 7 that first got through.
+Tests: `tests/test_v160.py` (20). Of 61 deliberate breaks of the new code, 60 are caught; the one that got through changed dead code in the page (a blank viral load sent as -1), which is now removed.

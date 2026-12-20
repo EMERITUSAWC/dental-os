@@ -1,4 +1,4 @@
-"""French for version 0.164: nursing shift handover."""
+"""French for version 0.169: nursing shift handover."""
 
 STAFF114 = {
     'A different member of staff must accept it.': 'Un autre membre du personnel doit l’accepter.',

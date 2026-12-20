@@ -1,31 +1,38 @@
-# Dental OS 0.184: a sepsis screen from the nursing readings
+# Dental OS 0.184: theatre sessions and how much of them was used
 
-The sepsis screen (0.161) asked the clinician to type the NEWS2 score, though the nurses had usually just worked it out from a set of readings (0.90). Typing it again is slower and can go wrong. This step lets the screen take the score from the readings.
+Until now a theatre had cases but no opening hours, so nobody could say how full a list was. This step adds sessions, the blocks of time a theatre is open and staffed, and works out how much of each session was used.
 
 ## What it does
 
-- On the person's Sepsis screens page, when the visit going on has nursing readings, a list offers the sets not struck out, newest first, with their time and NEWS2. Picking one fills the score from it; the score box can be left blank.
-- The set must be from the same visit, not struck out, and taken at or before the time of the screen. If a score is typed as well, it must be the same as the set's.
-- The set is kept with the screen. The screen then shows "From the readings taken at" with the time, and a "Scored 3" mark naming any single reading that scored 3 (breathing rate, oxygen level, top blood pressure, pulse, consciousness, temperature).
-- NICE NG253 counts a single parameter scoring 3 among the high-risk criteria when the infection causes it. Whether it does stays the clinician's call, so the high-risk box is not ticked for them; the mark is there so it is not missed.
-- If the set is struck out later, the screen says so and keeps the score it was made with.
-- A screen with a typed score works as before.
+- A Theatre sessions page (`/theatre/sessions`), a week at a time, linked from the theatre list. Clinical staff can see it. A manager plans and cancels sessions.
+- A session is a theatre, a day, a start and an end, and the surgeon whose list it is, or a shared list. It can be planned for one day or for the same day each week, for up to 12 weeks. If any of those days clashes with a planned session in the same theatre, none is planned.
+- A session can be cancelled with a reason from a fixed list: no surgeon, no anaesthetist, not enough theatre staff, theatre or equipment not ready, public holiday or closure, no cases to book, or another reason. A cancelled session leaves the time free.
+- The theatre list shows each theatre's sessions for the day.
+- For each planned session, from the cases done in that theatre (0.87):
+  - the touch time of a case runs from when the person was brought in to when they left the theatre;
+  - capped use is touch time inside the session, as a share of the session's planned time, so an overrun does not make a list look fuller;
+  - uncapped use is the whole touch time of the cases that fell in the session;
+  - a late start is a first person brought in more than 15 minutes after the session began, an early finish a last person out more than 15 minutes before it ended (the same 15 minutes the theatre report uses for a late case), and an overrun a last person out after the end.
+- The theatre report adds the sessions in the range: planned time, capped and uncapped use, late starts, early finishes, overruns, sessions with no case done, and cancelled sessions by reason.
+- The audit trail says `theatre.session_add` (with the number of sessions) and `theatre.session_cancel` (with the reason code), with nothing typed.
+
+## Sources
+
+- Capped utilisation: "Capped theatre utilisation refers to total touchtime being calculated only within the planned session time" (Anaesthesiology and Perioperative Science, 2024, on PubMed Central). https://pmc.ncbi.nlm.nih.gov/articles/PMC11488670
+- NHS England's theatres guidance names capped touch time utilisation as a measure but does not define it. https://www.england.nhs.uk/long-read/theatres-surgery-and-perioperative-care/
 
 ## Database
 
-- `sepsis_screen_readings`: one row per screen made from readings, with the set's id. One per screen (the database enforces it). It follows the screen (privacy.CHILD).
+- `theatre_sessions`: theatre, day, start and end as 08:30, surgeon (empty for a shared list), planned or cancelled with a reason. The database refuses an end not after the start, a cancelled session with no reason or time, and a planned one with them.
+- Privacy: a session holds no patient data, so nothing is added to `privacy.py`.
 
 ## Not built
 
-- The screen does not start by itself from a high NEWS2 on the nursing page.
-- No link the other way: the nursing page does not show that a set was used for a screen.
+- The paper measures touch time from the start of anaesthesia. Here it runs from when the person was brought into the theatre, because that is the time every case has. The anaesthetic record's own times (0.162) are not used.
+- Sessions are not used when a case is booked: a case can still be booked outside any session.
+- No session templates beyond weekly repeats, no change to a session's times once planned (cancel it and plan it again), and no staff rota.
+- The late-start and early-finish limit is 15 minutes for every clinic.
 
 ## Tests
 
-`tests.test_v184` (10 tests). The 0.161 tests still pass.
-
-What was run:
-
-- SQLite: `tests.test_v09 tests.test_v57 tests.test_v90 tests.test_v161 tests.test_v184`, 305 tests, OK (2 skipped).
-- Deliberate breaks: 25 changes to the new code, one at a time. 23 are caught. The two left change nothing a user can see: dropping the clinic check on the set of readings (a set from another clinic is on another visit, which is refused anyway), and keeping a typed score that equals the set's score.
-- PostgreSQL 16: not yet run for this step. The whole suite has not been run for this step yet. It has not been tried in a real browser.
+`tests.test_v184` (10 tests).

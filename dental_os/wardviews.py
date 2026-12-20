@@ -49,8 +49,8 @@ def board():
     b = W.board(get_db(), g.clinic)
     ids = [bed["occupant"]["visit_id"] for w in b["wards"] for bed in w["beds"] if bed["occupant"]]
     pids = [bed["occupant"]["patient_id"] for w in b["wards"] for bed in w["beds"] if bed["occupant"]]
-    return render_template("ward_board.html", b=b, kinds=W.KINDS, types=V.TYPES, edd=D.days_for_visits(get_db(), g.clinic["id"], ids),   # 0.185
-                           infection=INF.open_for(get_db(), g.clinic["id"], pids))   # 0.188
+    return render_template("ward_board.html", b=b, kinds=W.KINDS, types=V.TYPES, edd=D.days_for_visits(get_db(), g.clinic["id"], ids),   # 0.190
+                           infection=INF.open_for(get_db(), g.clinic["id"], pids))   # 0.193
 
 
 @bp.post("/wards/assign")
@@ -197,7 +197,7 @@ def void_charge(cid):
     return _do(lambda: BC.void_charge(get_db(), g.clinic, g.user["id"], cid, request.form.get("reason")), "The charge is voided.", url_for("wards.charges", pid=row["patient_id"]))
 
 
-# ------------------------------------------------------------------------------------------------------------------- discharge plans (0.185)
+# ------------------------------------------------------------------------------------------------------------------- discharge plans (0.190)
 @bp.get("/discharges")
 @clinical_required
 def discharges():
@@ -233,7 +233,7 @@ def discharge_ready(vid):
                "The person is marked ready to leave.", url_for("wards.discharge_plan", vid=vid))
 
 
-# ----------------------------------------------------------------------------------------------------------------------- ward staffing (0.187)
+# ----------------------------------------------------------------------------------------------------------------------- ward staffing (0.192)
 @bp.get("/wards/staffing")
 @clinical_required
 def staffing():

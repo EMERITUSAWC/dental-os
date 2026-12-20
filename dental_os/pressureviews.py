@@ -1,4 +1,4 @@
-"""Pressure ulcer care pages (version 0.163): the ward board of stays waiting for an assessment, a skin assessment or a change of position, the
+"""Pressure ulcer care pages (version 0.168): the ward board of stays waiting for an assessment, a skin assessment or a change of position, the
 report, and one stay's page. Clinical staff only."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 

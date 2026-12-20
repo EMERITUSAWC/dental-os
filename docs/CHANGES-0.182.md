@@ -1,30 +1,37 @@
-# Dental OS 0.182: how urgent an operation is
+# Dental OS 0.182: the WHO Surgical Safety Checklist questions
 
-Since 0.87 a theatre case has a priority (elective, urgent or emergency). That says what kind of case it is, but not how soon it must happen, and the record did not say when the decision to operate was made. Hospitals in the UK, and many elsewhere, use the NCEPOD Classification of Intervention for this. This step adds it.
+Since 0.87 the theatre steps record when the sign in, time out and sign out checks were done, by whom, in order. They did not record the questions themselves. This step adds the questions of the WHO Surgical Safety Checklist, so the record shows what was checked, and the system stops a step that is not safe to take.
 
 ## What it does
 
-- On a booked case, a dentist or a manager records the urgency from the case's Urgency page, linked from the theatre list: 1 Immediate, 2 Urgent, 3 Expedited or 4 Elective, and when the decision to operate was made (now when left blank). The page shows the four categories with NCEPOD's own description and timing.
-- The urgency can be changed until the person is brought in. The time of the decision stays unless a new one is given. A cancelled case cannot be given one.
-- NCEPOD gives the timing in words only ("within minutes", "within hours", "within days", "planned"), so no number is built in. A manager can set the clinic's own target in minutes for categories 1 to 3, or leave it blank.
-- A Waiting for urgent surgery board (`/theatre/urgent`) lists booked cases in categories 1 to 3 whose person has not been brought in, most urgent first, then longest waiting, with the minutes since the decision and a badge when the clinic's target is passed.
-- The theatre report adds, for decisions made in the range and for each category: decisions, how many reached theatre, were cancelled or still wait, the median minutes from decision to the person being brought in, and how many were within the clinic's target.
-- The audit trail says `theatre.urgency` with the category code (and the old one when it changed) and `theatre.urgency_target` with the category, and nothing typed.
+- A checklist page for each case (`/theatre/case/<id>/checklist`), linked beside the step buttons on the theatre list and on the person's theatre page.
+- The questions, as on the WHO checklist (2009):
+  - Sign in: identity, site, procedure and consent confirmed with the person; site marked (or not applicable); anaesthesia machine and medication check complete; pulse oximeter on the person and working; known allergy; difficult airway or aspiration risk; risk of more than 500 ml blood loss (7 ml/kg in children).
+  - Time out: all team members introduced by name and role; name, procedure and incision site confirmed; antibiotic prophylaxis given within the last 60 minutes (or not applicable); the surgeon, the anaesthetist and the nursing team have said what they expect; essential imaging displayed (or not applicable).
+  - Sign out: name of the procedure confirmed; instrument, sponge and needle counts complete (or not applicable); specimen labelled (or not applicable); equipment problems to be addressed; key concerns for recovery said by the team.
+- Answering a part does its step, in one go, at the time given or now. The order of steps is the same as before.
+- A question that must be confirmed refuses a no or a not applicable: "Stop: one of the checks is not confirmed. Put it right before going on." The yes or no questions (allergy, airway, blood loss, equipment) are kept as answered.
+- When the antibiotic was given, its time is asked, and it must be within the 60 minutes before the time out and not after it.
+- At the sign out, when surgical counts (0.180) were started, they must be correct or resolved and the counts answer must be yes. When none were started on the system, yes or not applicable are taken.
+- Each part is answered once per case.
+- The steps can still be done with the plain buttons, as before. The theatre report shows, for each step done in the range, how many had the questions answered.
+- The audit trail says `theatre.checklist_sign_in`, `theatre.checklist_time_out` or `theatre.checklist_sign_out`, with no answers.
 
-## Source
+## Sources
 
-The National Confidential Enquiry into Patient Outcome and Death, The NCEPOD Classification of Intervention, ncepod.org.uk/classification.html (read 20 December 2026). The descriptions and timings on the page are copied word for word.
+- WHO Surgical Safety Checklist (2009), items as listed in the checklist's article on Wikipedia (the WHO PDF and the WHO guidelines on the National Library of Medicine site could not be opened from here). https://en.wikipedia.org/wiki/WHO_Surgical_Safety_Checklist
 
 ## Database
 
-- `theatre_urgency`: one row per case, with the category and the time of the decision. It follows the case (privacy.CHILD), so a merge keeps it with the case.
-- `theatre_urgency_targets`: one target per clinic for each of categories 1 to 3, from 1 to 20160 minutes (14 days). The database refuses any other category or number.
+- `theatre_checklists`: one row per case and phase (`UNIQUE (case_id, phase)`); an antibiotic time only for the time out.
+- `theatre_checklist_answers`: one answer per question (`UNIQUE (checklist_id, question)`), yes, no or not applicable.
+- Privacy: `theatre_checklists` is in `DIRECT`, the answers are its child.
 
 ## Not built
 
-- The urgency does not change the booking itself: an immediate case does not move other cases off the list (no emergency pre-emption yet).
-- The 0.87 priority and the NCEPOD category are kept apart and not checked against each other.
-- No alert is sent when a target is passed; the board shows it.
+- The checklist cannot yet be required for every case; the plain step buttons still work. A clinic setting to require it is not built.
+- The local additions many hospitals make to the WHO list (for example, venous thromboembolism prophylaxis or warming) are not in it.
+- The anaesthetic record's own equipment check (0.162) and this sign in question are separate.
 
 ## Tests
 
@@ -32,7 +39,7 @@ The National Confidential Enquiry into Patient Outcome and Death, The NCEPOD Cla
 
 What was run:
 
-- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v181 tests.test_v182`, 264 tests, OK (2 skipped). `tests.test_v182` was run again alone after the last test changes: OK.
-- Deliberate breaks: 55 changes to the new code, one at a time. All 55 are caught.
-- PostgreSQL 16: the same nearby run, 264 tests, OK (6 skipped).
-- The whole suite has not been run for this step yet. It has not been tried in a real browser.
+- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v162 tests.test_v180 tests.test_v181 tests.test_v182`, 290 tests, OK (2 skipped).
+- PostgreSQL 16: the same modules, 290 tests, OK (6 skipped).
+- Deliberate breaks: 41 changes to the new code, one at a time. 39 are caught. The two that survive change nothing a user can see: a case id given as True or False is still refused by the theatre step itself, and the counts gate at the sign out is also checked by the theatre step (0.180), with the same words.
+- The whole suite was not run for this step, and it has not been tried in a real browser.

@@ -1,45 +1,36 @@
-# Dental OS 0.177: the WHO Surgical Safety Checklist questions
+# Changes in 0.177: emergency department flow times
 
-Since 0.87 the theatre steps record when the sign in, time out and sign out checks were done, by whom, in order. They did not record the questions themselves. This step adds the questions of the WHO Surgical Safety Checklist, so the record shows what was checked, and the system stops a step that is not safe to take.
+**Partly folded in at the merge (20 December 2026).** This step was first built as 0.166 on its own branch. Main already had another build's 0.130, which records the senior review and the bed request in `ed_milestones`, a table of the same name. So this step's own recording (its `ed_milestones` table, the Senior review and bed page and its two forms) was taken out, and the Waiting for admission page and its report now read 0.130's times. What stays: the people with a decision to admit still in the department, the 12-hour mark, and the report of waits from the decision to the bed request and to admission. The text below is the step as first built.
 
-## What it does
+The emergency pages (0.86) record arrival, the first clinician contact and the decision. They had no senior review, no bed request and no view
+of the wait between a decision to admit and admission. This version adds them.
 
-- A checklist page for each case (`/theatre/case/<id>/checklist`), linked beside the step buttons on the theatre list and on the person's theatre page.
-- The questions, as on the WHO checklist (2009):
-  - Sign in: identity, site, procedure and consent confirmed with the person; site marked (or not applicable); anaesthesia machine and medication check complete; pulse oximeter on the person and working; known allergy; difficult airway or aspiration risk; risk of more than 500 ml blood loss (7 ml/kg in children).
-  - Time out: all team members introduced by name and role; name, procedure and incision site confirmed; antibiotic prophylaxis given within the last 60 minutes (or not applicable); the surgeon, the anaesthetist and the nursing team have said what they expect; essential imaging displayed (or not applicable).
-  - Sign out: name of the procedure confirmed; instrument, sponge and needle counts complete (or not applicable); specimen labelled (or not applicable); equipment problems to be addressed; key concerns for recovery said by the team.
-- Answering a part does its step, in one go, at the time given or now. The order of steps is the same as before.
-- A question that must be confirmed refuses a no or a not applicable: "Stop: one of the checks is not confirmed. Put it right before going on." The yes or no questions (allergy, airway, blood loss, equipment) are kept as answered.
-- When the antibiotic was given, its time is asked, and it must be within the 60 minutes before the time out and not after it.
-- At the sign out, when surgical counts (0.175) were started, they must be correct or resolved and the counts answer must be yes. When none were started on the system, yes or not applicable are taken.
-- Each part is answered once per case.
-- The steps can still be done with the plain buttons, as before. The theatre report shows, for each step done in the range, how many had the questions answered.
-- The audit trail says `theatre.checklist_sign_in`, `theatre.checklist_time_out` or `theatre.checklist_sign_out`, with no answers.
+## What changes
 
-## Sources
+- **Senior review and bed** page for each emergency visit (`/ed/<id>/flow`, linked from the person's emergency page): arrival, first seen,
+  the decision, the senior review and the bed request.
+  - a dentist or a manager records the senior review, once, not before the first clinician contact;
+  - after a decision to admit, a clinician records the bed request, once, not before the decision.
+- **Waiting for admission** (`/ed/admissions`, linked from the emergency department page): people with a decision to admit who are still in the
+  department, the minutes since the decision, the bed request, and a mark once the wait passes 12 hours.
+- **Report** for up to a year: decisions to admit, how many had a bed request and the median minutes to it, how many were admitted and the
+  median minutes from the decision to admission, how many waited over 12 hours, and for arrivals the share with a senior review and the median
+  minutes from arrival to it. Admission is the end of the emergency visit as admitted.
 
-- WHO Surgical Safety Checklist (2009), items as listed in the checklist's article on Wikipedia (the WHO PDF and the WHO guidelines on the National Library of Medicine site could not be opened from here). https://en.wikipedia.org/wiki/WHO_Surgical_Safety_Checklist
+## Rules the code keeps
 
-## Database
+- One senior review and one bed request per visit; both only while the emergency visit is going on. The database refuses a second of either.
+- The activity log says what was recorded, with no words typed.
 
-- `theatre_checklists`: one row per case and phase (`UNIQUE (case_id, phase)`); an antibiotic time only for the time out.
-- `theatre_checklist_answers`: one answer per question (`UNIQUE (checklist_id, question)`), yes, no or not applicable.
-- Privacy: `theatre_checklists` is in `DIRECT`, the answers are its child.
+## Source
 
-## Not built
+- NHS England, A&E Attendances and Emergency Admissions, monthly return definitions v5.0 (2020): the decision to admit, and the 12-hour measure
+  from the decision to admit to admission.
 
-- The checklist cannot yet be required for every case; the plain step buttons still work. A clinic setting to require it is not built.
-- The local additions many hospitals make to the WHO list (for example, venous thromboembolism prophylaxis or warming) are not in it.
-- The anaesthetic record's own equipment check (0.157) and this sign in question are separate.
+## Not in this version
 
-## Tests
+- No pausing of the four-hour clock, no bed manager's view across wards, no ambulance or theatre wait in the same report, and the 12-hour mark
+  cannot be changed per clinic.
 
-`tests.test_v177` (9 tests).
-
-What was run:
-
-- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v157 tests.test_v175 tests.test_v176 tests.test_v177`, 290 tests, OK (2 skipped).
-- PostgreSQL 16: the same modules, 290 tests, OK (6 skipped).
-- Deliberate breaks: 41 changes to the new code, one at a time. 39 are caught. The two that survive change nothing a user can see: a case id given as True or False is still refused by the theatre step itself, and the counts gate at the sign out is also checked by the theatre step (0.175), with the same words.
-- The whole suite was not run for this step, and it has not been tried in a real browser.
+Tests: `tests/test_v177.py` (7), plus `tests.test_v86`, `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. All 36 deliberate breaks
+of the new code are caught. Not yet run on PostgreSQL or in a browser.

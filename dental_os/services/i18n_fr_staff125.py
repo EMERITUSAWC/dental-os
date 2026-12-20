@@ -1,4 +1,4 @@
-"""French for version 0.176: implants and consumables used in theatre."""
+"""French for version 0.181: implants and consumables used in theatre."""
 
 STAFF125 = {
     'Add or change an item': 'Ajouter ou modifier un article',

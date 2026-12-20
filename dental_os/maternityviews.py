@@ -489,7 +489,7 @@ def labour_strike(obs_id):
                url_for("maternity.labour_patient", pid=row["patient_id"]))
 
 
-# ------------------------------------------------------------------------------------------------------------------- 0.146 perinatal death review
+# ------------------------------------------------------------------------------------------------------------------- 0.151 perinatal death review
 def _pn_words():
     from .services import deathreview as DR, deaths as D
     return {"timings": PNR.TIMINGS, "icd_pm": PNR.ICD_PM, "maternal": PNR.MATERNAL, "answers": DR.ANSWERS, "delays": DR.DELAYS,
@@ -587,7 +587,7 @@ def perinatal_close(action_id):
     return _pn_do(lambda: PNR.close_action(get_db(), g.clinic, g.user, action_id, request.form.get("status") or ""), "The action is closed.", back)
 
 
-# ------------------------------------------------------------------------------------------------------------------- 0.150 postpartum haemorrhage
+# ------------------------------------------------------------------------------------------------------------------- 0.155 postpartum haemorrhage
 def _pph_words():
     from .services import pph as PPH
     return {"pph_methods": PPH.METHODS, "pph_triggers": PPH.TRIGGERS, "pph_elements": PPH.ELEMENTS, "pph_outcomes": PPH.OUTCOMES, "pph_core": PPH.CORE,
@@ -685,7 +685,7 @@ def pph_loss_strike(reading_id):
     return _do(lambda: PPH.strike_loss(get_db(), g.clinic, g.user, reading_id, request.form.get("reason")), "The reading is struck out.", back)
 
 
-# ------------------------------------------------------------------------------------------------------------------- 0.152 kangaroo mother care
+# ------------------------------------------------------------------------------------------------------------------- 0.157 kangaroo mother care
 @bp.get("/antenatal/kmc")
 @clinical_required
 def kmc_board():
@@ -749,7 +749,7 @@ def kmc_strike(session_id):
     return _do(lambda: KMC.strike(get_db(), g.clinic, g.user, session_id, request.form.get("reason")), "The spell of care is struck out.", back)
 
 
-# ------------------------------------------------------------------------------------------------------------------- 0.153 treatment for wasting
+# ------------------------------------------------------------------------------------------------------------------- 0.158 treatment for wasting
 def _ws_words():
     from .services import wasting as WS
     return {"ws_oedema": WS.OEDEMA, "ws_categories": WS.CATEGORIES, "ws_care": WS.CARE, "ws_outcomes": WS.OUTCOMES, "strike_reasons": M.STRIKE_REASONS}

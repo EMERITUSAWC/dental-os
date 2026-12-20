@@ -1,38 +1,40 @@
-# Dental OS 0.186: readings for children, against the clinic's own limits
+# Dental OS 0.186: the recovery room
 
-The nursing readings (0.90) use NEWS2, which is for adults, so a set for anyone under 16 was refused and children's readings had nowhere to go. Children's early warning charts (the UK's National PEWS, the WHO's ETAT signs and many hospitals' own charts) differ by country, by hospital and by age. So this step ships no limits: the clinic copies its own.
+After an operation the person goes to recovery (the post-anaesthesia care unit) until they are well enough to go to a ward, the day unit or home. Until now the record stopped when the person left the theatre. This step adds recovery.
 
 ## What it does
 
-- A manager sets age bands (Children's limits, `/children/limits`): a name and an age range in months, from birth up to 16 years. Bands in use cannot overlap. A band can be taken out of use.
-- For each band, the manager types the low and high limit of each reading: breathing rate, pulse, oxygen level, top blood pressure and temperature. Either limit may be blank.
-- Clinical staff record a set of readings for a child who is here (an inpatient, a day case or an emergency) on the child's page (`/children/patient/<id>`): breathing rate, pulse, oxygen level, temperature, how awake (alert, voice, pain, unresponsive, as AVPU), and if taken the top blood pressure, whether on oxygen and whether staff or family are worried.
-- The set is checked against the band for the child's age on that day. A reading below the low limit or above the high one is flagged, and so is a child who is not alert and a worry from staff or family. With no band for the age, only the last two are flagged.
-- A flagged set needs a response: who was told or what was called, from the same list as the adult readings, recorded once with its time. A wrong set is struck out with a reason and kept.
-- The children's board (`/children/readings`, linked from the nursing board) lists every child here with their latest set, its flags, and "Response needed" when one is due.
-- The audit trail says `childobs.record` (clear or flagged), `childobs.respond`, `childobs.strike`, and the band and limit changes, never the readings.
+- After the person has left the theatre, a clinician records their arrival in recovery from the theatre list (Arrived in recovery). The time cannot be before they left the theatre or in the future. One stay per case.
+- The stay page scores the person on the Aldrete scoring system, as often as needed: activity, respiration, circulation, consciousness and oxygenation, each 0, 1 or 2, with the wording shown beside each choice. The total is kept.
+- Leaving recovery for a ward, the day unit or home needs the latest score, taken at or before the time they leave, to be 8 or more. Going to intensive care or back to theatre is allowed at any score, because it is a move to more care. The score at the time is kept with the stay.
+- A Recovery room board (`/theatre/recovery`) lists everyone in recovery, longest first, with minutes since arrival, the latest score and a mark when they are ready to leave.
+- The theatre report adds recovery stays begun in the range: how many, how many are still in, the median minutes in recovery and where people went.
+- The audit trail says `recovery.arrive`, `recovery.score` (with the total) and `recovery.discharge` (with where to), and nothing typed.
 
-## What it is not
+## Sources
 
-It is a record and a prompt, not a score. What a flag means and what to do is the clinician's decision. It gives no total and no monitoring frequency.
+- StatPearls, "Aldrete Scoring System" (NCBI Bookshelf, updated 8 July 2023): Table 1 gives the five criteria and the wording for 2, 1 and 0, with oxygen saturation in place of colour ("Aldrete substituted pulse oximeter readings for the color parameter in 1995"), and "A score of 8 or higher indicates that a patient is suitable for discharge from the PACU." https://www.statpearls.com/point-of-care/155763
+- The same table with oxygen saturation appears in Anesthesia Essays and Researches (2019; 13(1): 57 to 62).
 
 ## Database
 
-- `child_obs_bands` and `child_obs_limits`: the clinic's setting. The database refuses a band whose end is not after its start, an age over 192 months, a limit pair whose low is not below its high, and a reading not on the list.
-- `child_observations`: the readings, with the band used and the flags. Patient data (privacy.DIRECT).
+- `recovery_stays`: one per case, arrival, and when leaving, the time, where to and the score then. The database refuses a stay left before it began, a place not on the list, and leaving for a ward, the day unit, home or another place with a score below 8.
+- `recovery_scores`: the five criteria 0 to 2 and the total, which the database checks is their sum.
+- Privacy: `recovery_stays` is in `DIRECT`, `recovery_scores` is its child. A merge moves the stay to the kept record.
 
 ## Not built
 
-- No score or chart of the readings over time (the adult chart is 0.168).
-- No capillary refill time, no pain score and no weight.
-- No reminder when a set is due.
+- The modified Aldrete score for day surgery discharge home (dressing, pain, walking, feeding, urine, 18 or more) is not built. Here leaving for home uses the same score of 8 or more.
+- No pain score, no nausea score, no observations chart in recovery (the nursing readings, 0.90, can be used), and no time limit on the last score.
+- Recovery beds or bays are not tracked.
 
 ## Tests
 
-`tests.test_v186` (10 tests).
+`tests.test_v186` (8 tests).
 
 What was run:
 
-- SQLite: `tests.test_v09 tests.test_v57 tests.test_v90 tests.test_v186`, 294 tests, OK (2 skipped). `tests.test_v186` was run again alone after the last changes: OK.
-- Deliberate breaks: 59 changes to the new code, one at a time. Two of them found code that nothing used (a filter no caller asked for, and limits passed to a page that did not show them), which was removed. Of the 57 left, 56 are caught. The one left changes nothing a user can see: on the children's board, dropping the outer check for struck-out sets, which the inner choice of the latest set already makes.
-- PostgreSQL 16: not yet run for this step. The whole suite has not been run for this step yet. It has not been tried in a real browser.
+- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v185 tests.test_v186`, 263 tests, OK (2 skipped). `tests.test_v186` was run again alone after the last test changes: OK.
+- Deliberate breaks: 45 changes to the new code, one at a time. 43 are caught. The two left change nothing a user can see: one drops the check that the case is done (a case cannot have a patient-out time without being done), and one rewrites the total in a way that gives the same number.
+- PostgreSQL 16: the same nearby run, 263 tests, OK (6 skipped).
+- The whole suite has not been run for this step yet. It has not been tried in a real browser.

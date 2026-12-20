@@ -1,4 +1,4 @@
-"""French for version 0.149: transfusions."""
+"""French for version 0.154: transfusions."""
 
 STAFF99 = {
     'Diastolic': 'Diastolique',

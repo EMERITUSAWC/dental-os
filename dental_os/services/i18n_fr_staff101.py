@@ -1,4 +1,4 @@
-"""French for version 0.151: blood charges."""
+"""French for version 0.156: blood charges."""
 
 STAFF101 = {
     'Charged %(a)s': 'Facturé %(a)s',

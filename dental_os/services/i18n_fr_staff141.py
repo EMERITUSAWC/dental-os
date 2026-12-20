@@ -1,4 +1,4 @@
-"""French for version 0.186: children's readings, checked against the clinic's own limits."""
+"""French for version 0.191: children's readings, checked against the clinic's own limits."""
 
 STAFF141 = {
     "Every child here with the latest set of readings, checked against the clinic's own limits for their age. A flagged set needs a response.":

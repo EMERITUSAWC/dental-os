@@ -1,27 +1,31 @@
-# Dental OS 0.185: planning when an inpatient goes home
+# Dental OS 0.185: the theatre team for a case
 
-Beds free up when people go home. Until now nothing said when a person was expected to go, and nothing showed a person who was well enough to leave but still in a bed. This step adds an expected day of discharge and a "ready to leave" mark for inpatient stays.
+A case names its surgeon and, if any, its anaesthetist (0.87). The rest of the team in the room were not recorded, though the WHO checklist's time out asks that all team members are introduced by name and role (0.182), and the surgical counts (0.180) are done by two of them. This step records the rest of the team.
 
 ## What it does
 
-- From the bed board (a new column) or the person's going-home page, clinical staff set the expected day of discharge for an inpatient stay that is going on. The day cannot have passed and must be within a year.
-- The day can be changed as the stay goes on. A change needs a reason from a list: still needs treatment here, waiting for a test or result, waiting for a review, waiting for care or a place outside, family or home not ready, waiting for transport, or other. Every change is kept with who and when, and the first day set is kept apart.
-- A dentist or a manager marks the person ready to leave (clinically fit to go home), from a time given or now. Once only.
-- An Expected discharges board (`/discharges`, linked from the bed board) lists inpatients who are here with their bed: those whose day has passed first, then today, tomorrow, later days and no day yet, and how many days each person has been ready to leave.
-- The same page reports, for inpatient stays that ended in a range: how many ended, how many had an expected day, how many left on or before the first day set, how many were marked ready, the days in a bed after being ready, and the changes of day by reason.
-- The audit trail says `discharge.expected_day` (with the reason code for a change) and `discharge.ready`, and nothing typed.
+- A Theatre team page for each case (`/theatre/case/<id>/team`), linked beside Checklist on the theatre list and on the person's theatre page. Clinical staff only.
+- While the person is in theatre, a member of the clinical staff is added in one role: scrub practitioner, circulating practitioner, anaesthetic practitioner, surgical assistant, recovery practitioner, or student or observer, from a time (now when left blank). The time cannot be before the person was brought in, or in the future.
+- When they leave, the time is recorded. Nobody can leave before they joined.
+- A person is on a case once. While they have not left one case that is still in theatre, they cannot be added to another.
+- The theatre report adds, for cases whose person was brought in during the range, each member of staff's cases, minutes and roles. Minutes run to when they left, or to when the person left the theatre.
+- The audit trail says `theatre.team_add` and `theatre.team_leave`, with the role, and nothing typed.
+
+## Sources
+
+- The WHO Surgical Safety Checklist's time out (all team members introduced by name and role), as in 0.182.
+- No minimum team is enforced. Published standards differ: for example, the New Zealand Nurses Organisation's perioperative college asks for one instrument nurse and two others during a general anaesthetic, with two nurses for the counts, but its document gives no date. A clinic's own rule is for a later step.
 
 ## Database
 
-- `discharge_plans`: one per visit, with the first day, the current day, and when the person was ready and who said so. Patient data (privacy.DIRECT); a merge moves it to the kept record.
-- `discharge_plan_changes`: every setting and change of the day with its reason. The database refuses a change without a reason and a first setting with one.
+- `theatre_team`: case, member of staff, role, joined and left times. `UNIQUE (case_id, user_id)`; left not before joined; the role from the list.
+- Privacy: the rows are staff, not patient data. They follow the case (`privacy.CHILD`, by `case_id`).
 
 ## Not built
 
-- Day cases and emergency stays have no expected day (a day case goes home the same day).
-- No message to the family or transport when the day is set.
-- The ready mark cannot be taken back here.
-- The delay after being ready is counted in whole days, not split by reason.
+- No minimum team or required roles per clinic or operation, and no warning for a case with no scrub practitioner.
+- A role cannot be changed once recorded, and a person who leaves cannot rejoin the same case.
+- Staff from outside the clinic (a visiting surgeon's assistant) need a user account first.
 
 ## Tests
 
@@ -29,6 +33,6 @@ Beds free up when people go home. Until now nothing said when a person was expec
 
 What was run:
 
-- SQLite: `tests.test_v09 tests.test_v57 tests.test_v81 tests.test_v185`, 197 tests, OK (2 skipped). `tests.test_v185` was run again alone after the last test changes: OK.
-- Deliberate breaks: 49 changes to the new code, one at a time. All 49 are caught (10 of them only after tests were added for them).
-- PostgreSQL 16: not yet run for this step. The whole suite has not been run for this step yet. It has not been tried in a real browser.
+- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v184 tests.test_v185`, 267 tests, OK (2 skipped).
+- Deliberate breaks: 37 changes to the new code, one at a time. All 37 are caught.
+- PostgreSQL 16: the same nearby run (tests.test_v09, test_v57, test_v87, test_v185 and the neighbours) ran 267 tests, OK (6 skipped). The whole suite has not been run for this step yet. It has not been tried in a real browser.

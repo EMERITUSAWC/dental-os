@@ -1,39 +1,38 @@
-# Changes in 0.153: treatment for child wasting
+# Changes in 0.153: blood groups and the blood fridge
 
-The child welfare clinic (0.125) marks a child whose arm measurement or oedema shows severe acute malnutrition. Until now nothing followed the child
-through treatment. This version is the outpatient (and inpatient) treatment register for children of 6 to 59 months, built on WHO's 2023
-guideline on the prevention and management of wasting and nutritional oedema.
+The first part of safe transfusion. Before a hospital can give blood it needs to know the person's group for certain and what is in its fridge.
+Heavy bleeding after birth is a leading cause of maternal death, so this sits next to the maternity work of the last few versions.
 
 ## What changes
 
-- **Treatment for wasting**, linked from the child's child welfare page: open a case from a first treatment visit, then record each visit with the
-  arm measurement (MUAC), any weight-for-height z-score the clinic worked out, oedema (none, +, ++, +++), the weight and the sachets of
-  ready-to-use therapeutic food given. Each visit is marked severe, moderate or as meeting the recovery measures.
-- **Closing a case**: recovered, stopped coming, referred elsewhere, died, or not responding to treatment.
-- **Treatment for wasting board** (`/child-welfare/wasting`, linked from the child welfare board): open cases, the longest since a visit first,
-  with the cases opened (by category and care) and closed (by outcome) over any dates, and the share of closed cases that recovered.
+- **Blood tab** on each person's record: every grouping sample with its ABO group, RhD type, date and sample reference. The page says whether the
+  group is confirmed, from one sample only, or in conflict, and when it is confirmed it lists the units in stock that suit the person for each
+  product, best choice first.
+- **Blood fridge** (`/blood`, linked from Registers): units in stock with their unit number, product, group and expiry, soonest expiry first;
+  expired units still in stock and units expiring within three days are marked. Units are taken into stock with one form and discarded with a
+  reason (expired, damaged, out of the cold chain, returned too late, other).
 
 ## Rules the code keeps
 
-- Severe: a MUAC below 115 mm, a z-score below -3, or any oedema. Moderate: otherwise a MUAC below 125 mm or a z-score below -2. A case can only
-  be opened from measurements that show one of these, for a child aged 6 to 59 months (180 to 1799 days, months counted as 30 days as elsewhere).
-- Recovered can be chosen only when the last two visits both have a MUAC of 125 mm or more, no oedema, and any recorded z-score at -2 or more.
-- One case going on per child; one visit a day; a visit cannot be dated before the last one or in the future; a case cannot close before its last
-  visit. Merging two records that both have a case going on is refused.
-- Striking out a visit or a case needs a dentist or a manager. Front desk staff cannot record anything here.
-- The weight-for-height z-score is typed, because the WHO growth tables are not built in yet.
+- A group is confirmed only when two standing groupings from samples taken on different days agree. Two results from the same day count as one
+  sample. If any two standing groupings disagree, no unit is matched until the wrong one is struck out (by a dentist or a manager).
+- Matching follows Australian Red Cross Lifeblood's component compatibility tables. Red cells: O gets O; A gets A then O; B gets B then O; AB gets
+  AB then O, A or B. Plasma and cryoprecipitate: O gets O, A, B or AB; A gets A then AB; B gets B then AB; AB gets AB. Platelets: any ABO group,
+  the same group first. Whole blood: the same ABO group only. An RhD negative person gets RhD negative red cells, whole blood and platelets only.
+  Lifeblood allows RhD positive red cells for some RhD negative patients; this version leaves that decision outside the system, so it never
+  offers them.
+- Expired units are never offered. A unit number is used once per clinic.
+- Merging two records with different blood groups is refused until the wrong grouping is struck out.
+- The audit trail records what happened, never the sample reference. Anonymising clears the sample reference.
 
-## Sources
+## Source
 
-- WHO, Guideline on the prevention and management of wasting and nutritional oedema (acute malnutrition) in infants and children under 5 years,
-  2023 (NCBI Bookshelf NBK601658): exit after MUAC 125 mm or more and z-score -2 or more at two consecutive visits, and no oedema at two
-  consecutive visits.
-- WHO, Guideline: updates on the management of severe acute malnutrition in infants and children, 2013 (NCBI Bookshelf): MUAC below 115 mm as a
-  criterion for severe acute malnutrition, from the 2009 WHO and UNICEF joint statement.
+- Australian Red Cross Lifeblood, Component compatibility (lifeblood.com.au, health professionals, products).
 
 ## Not in this version
 
-- No WHO growth tables, so no z-score is worked out; no appetite test or list of complications for choosing inpatient care.
-- No link from the therapeutic food given to stock.
+- Issuing a unit, the bedside check, observations during the transfusion and reactions come in 0.154.
+- No antibody screen or crossmatch result, Kell status, irradiated or CMV-negative flags, or low-titre group A plasma.
+- No emergency O RhD negative release before the group is known.
 
-Tests: `tests/test_v153.py` (13). Of 47 deliberate breaks of the new code, all 47 are caught.
+Tests: `tests/test_v153.py` (8). All 50 deliberate breaks of the new code are caught (six only after tests were added for the edges: a sample on the day of birth, a unit expiring today, the three-day mark, a unit no longer in stock, and two records with the same ABO but different RhD).

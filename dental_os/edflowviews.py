@@ -1,4 +1,4 @@
-"""Emergency department flow page (version 0.172): people waiting for admission, with the report. Clinical staff only."""
+"""Emergency department flow page (version 0.177): people waiting for admission, with the report. Clinical staff only."""
 from flask import Blueprint, flash, g, render_template, request
 
 from .auth import clinical_required

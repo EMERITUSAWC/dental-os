@@ -1,4 +1,4 @@
-"""Kangaroo mother care (version 0.152).
+"""Kangaroo mother care (version 0.157).
 
 WHO's recommendations for the care of preterm or low birth weight infants (news release, 15 November 2022) cover babies born before 37 weeks of
 pregnancy or under 2.5 kg at birth, and advise skin-to-skin care (kangaroo mother care) starting immediately after birth, without any initial period

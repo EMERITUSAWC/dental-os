@@ -41,7 +41,7 @@ def dispense(item_id):
     if not PH.get_item(get_db(), g.clinic["id"], item_id):
         abort(404)
     owed = (request.form.get("owed") or "").strip()
-    if owed:                                                                       # 0.174: part supply, the rest owed
+    if owed:                                                                       # 0.179: part supply, the rest owed
         return _do(lambda: OW.part_dispense(get_db(), g.clinic, g.user, item_id, _whole(request.form.get("qty")), _whole(owed),
                                             request.form.get("reason")), "Dispensed. The rest is owed.", url_for("pharmacy.queue"))
     return _do(lambda: PH.dispense(get_db(), g.clinic, g.user, item_id, _whole(request.form.get("qty")),

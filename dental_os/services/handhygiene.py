@@ -1,4 +1,4 @@
-"""Hand hygiene observations (version 0.190).
+"""Hand hygiene observations (version 0.195).
 
 Clinical staff observe a ward for a session, as on the WHO Hand Hygiene Observation Form, and record each opportunity: the professional
 category of the health worker (nurse or midwife, auxiliary, medical doctor, other health worker), the WHO moments that apply (1 before

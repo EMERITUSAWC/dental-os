@@ -1,4 +1,4 @@
-"""French for version 0.161: screens for suspected sepsis in people aged 16 or over."""
+"""French for version 0.166: screens for suspected sepsis in people aged 16 or over."""
 
 STAFF111 = {
     'Another high-risk criterion, or a single parameter scoring 3 caused by the infection': 'Un autre critère de risque élevé, ou un seul paramètre à 3 dû à l’infection',

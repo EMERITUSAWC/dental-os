@@ -1,39 +1,44 @@
-# Changes in 0.159: alerts for critical, urgent and significant unexpected imaging findings
+# Changes in 0.159: sickle cell register
 
-Imaging orders (0.85) keep the report, but a finding that needs someone to act could sit unread in the record. Lab results have had critical
-alerts since 0.95; imaging had none. This version adds fail-safe alerts on imaging reports, built on the Royal College of Radiologists (RCR)
-standards for communicating reports and alert notification (2016), as quoted by the Health Services Safety Investigations Body (HSSIB).
+Sickle cell disease is common in Ghana and across West Africa, and newborn screening is growing. Until now a haemoglobin result had nowhere to
+live, and nothing said what a child with sickle cell anaemia was due. This version adds a sickle cell register: test results, follow-up reviews
+and what is due, built on the 2014 NHLBI Expert Panel Report as summarised by the American Academy of Family Physicians.
 
 ## What changes
 
-- On a person's imaging page, a clinician can raise one alert on a written report (checked or not): **critical or urgent** (action needed at
-  once, or a medical review within 24 hours) or **significant unexpected finding** (the reporter judges it important; no set time).
-- **Imaging alerts** page (`/imagingorders/alerts`, linked from the imaging worklist with the number open): every open alert, critical first,
-  with how long it has been open; a critical or urgent alert open more than 24 hours is marked. A different clinician takes responsibility by
-  saying who told them and how, and what happens next. The last 20 acknowledged alerts are listed.
-- **Alerts report** for up to a year: alerts raised by kind, how many acknowledged, the median hours to acknowledgement, the share of critical or
-  urgent alerts acknowledged within 24 hours, and how many are still open past 24 hours.
+- **Sickle cell tab** on each person's record (clinical staff only): record a haemoglobin test (newborn screen, electrophoresis, HPLC or a
+  point-of-care test) with its result picked from a fixed list (HbAA, HbAS, HbAC, HbSS, HbSC, HbS beta-zero, HbS beta-plus, another variant) and an
+  optional sample reference. The page shows whether the result is confirmed, rests on one test, or the tests disagree.
+- **Reviews** for people whose tests show sickle cell disease: penicillin (taking, not taking, stopped), hydroxyurea (taking, offered, declined, not
+  offered yet), any transcranial Doppler (TCD) speed in cm a second, and a short note.
+- **What is due**, worked out on the day: a second test to confirm a disease result seen once; for HbSS, penicillin until the fifth birthday (with
+  the dose, 125 mg twice a day under three and 250 mg from three), a TCD screen in the last year from the second birthday to the sixteenth, and
+  hydroxyurea offered from nine months; and a referral to a specialist after a conditional (170 to 199) or elevated (200 or more) TCD result.
+- **Sickle cell register** (`/sickle`, linked from Disease registers): everyone with sickle cell disease or tests that disagree, the most due first,
+  how many people carry a trait, how many HbSS patients are up to date on each of the three measures, and tests and reviews over any dates.
 
 ## Rules the code keeps
 
-- Only clinical staff raise or acknowledge alerts; front desk cannot see the page.
-- One alert per exam, and only once a report is written.
-- The person who raised an alert cannot acknowledge it (the RCR asks for a record of who took responsibility for acting on the report).
-- The database refuses a second alert on an exam, another kind of alert, an acknowledgement by the person who raised it, an acknowledgement
-  without who told them or the next step, and an acknowledgement dated before the alert.
-- The activity log says an alert was raised (with its kind) or acknowledged, never the words typed. Anonymising a person clears them.
+- A result is confirmed only when two standing tests on different days agree. Any standing tests that disagree show a conflict and nothing is
+  worked out until the wrong one is struck out.
+- One test by the same method a day; one review a day; no date in the future or before the date of birth.
+- Reviews only for a person whose agreed result is HbSS, HbSC, HbS beta-zero or HbS beta-plus.
+- The three HbSS measures apply to HbSS only, as the AAFP summary words them. HbS beta-zero thalassaemia is not treated as sickle cell anaemia here;
+  that is for the clinic's specialist to decide.
+- Striking out a test or a review needs a dentist or a manager. Merging two records with different standing results is refused.
+- Anonymising a person clears sample references and review notes. The activity log says what happened, never a result or a note.
 
 ## Sources
 
-- Health Services Safety Investigations Body, "Failures in communication or follow-up of unexpected significant radiological findings",
-  investigation report, quoting the RCR standards for the communication of radiological reports and fail-safe alert notification (2016):
-  critical and urgent findings need emergency action as soon as possible or medical evaluation within 24 hours; significant unexpected
-  findings have no set time frame; IT systems should keep a permanent audit trail of who has read the report and who has taken responsibility
-  for acting upon it.
+- Yawn BP, John-Sowah J. Management of sickle cell disease: recommendations from the 2014 Expert Panel Report. Am Fam Physician.
+  2015;92(12):1069-1076: penicillin 125 mg twice daily under three years and 250 mg from three, through at least five years, for HbSS; yearly TCD
+  from 2 to at least 16 for sickle cell anaemia, not for HbSC or HbS beta-plus, with conditional 170 to 199 and elevated 200 or more cm a second
+  and referral; hydroxyurea for children 9 months and older with sickle cell anaemia.
 
 ## Not in this version
 
-- No text message, email or page to the referrer; no escalation to a second person when the 24 hours pass; no read receipts (the HSSIB found
-  opening a report is not a reliable acknowledgement); no alert raised by the reporting screen itself; no link to the lab alerts list.
+- No newborn screening programme workflow (sample cards, lab dispatch, tracing families who were not told).
+- No fever or pain-crisis record, no transfusion plan, no vaccines specific to sickle cell (the immunisation register holds those).
+- The penicillin and hydroxyurea status comes from the review, not from prescriptions.
 
-Tests: `tests/test_v159.py` (9). Tests near the change (1,490) passed on SQLite. 53 deliberate breaks of the new code: 52 caught after 2 tests were added for 6 that first got through. The one left (dropping the guard for an empty list of exams) changes nothing on SQLite, which accepts an empty `IN ()`; PostgreSQL refuses it, and the test of an empty list covers that there.
+Tests: `tests/test_v159.py` (14). Of 59 deliberate breaks of the new code, all 59 are caught.

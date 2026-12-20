@@ -1,4 +1,4 @@
-"""Ward staffing (version 0.187).
+"""Ward staffing (version 0.192).
 
 A manager puts members of staff on a ward for a shift, from a start to an end, in a role: nurse, midwife, nursing assistant, doctor or other.
 A person is on one shift at a time, a shift lasts at most 16 hours, and shifts can be planned up to 62 days ahead. A shift can be cancelled with

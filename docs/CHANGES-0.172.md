@@ -1,36 +1,41 @@
-# Changes in 0.172: emergency department flow times
+# Changes in 0.172: delirium screening with the 4AT
 
-**Partly folded in at the merge (20 December 2026).** This step was first built as 0.166 on its own branch. Main already had another build's 0.130, which records the senior review and the bed request in `ed_milestones`, a table of the same name. So this step's own recording (its `ed_milestones` table, the Senior review and bed page and its two forms) was taken out, and the Waiting for admission page and its report now read 0.130's times. What stays: the people with a decision to admit still in the department, the 12-hour mark, and the report of waits from the decision to the bed request and to admission. The text below is the step as first built.
-
-The emergency pages (0.86) record arrival, the first clinician contact and the decision. They had no senior review, no bed request and no view
-of the wait between a decision to admit and admission. This version adds them.
+Delirium is common in older people in hospital, and often missed. The falls assessment (0.170) asks whether a delirium screen was done, but
+there was nowhere to record one. This version adds the 4AT and the clinical assessment that follows a positive screen.
 
 ## What changes
 
-- **Senior review and bed** page for each emergency visit (`/ed/<id>/flow`, linked from the person's emergency page): arrival, first seen,
-  the decision, the senior review and the bed request.
-  - a dentist or a manager records the senior review, once, not before the first clinician contact;
-  - after a decision to admit, a clinician records the bed request, once, not before the decision.
-- **Waiting for admission** (`/ed/admissions`, linked from the emergency department page): people with a decision to admit who are still in the
-  department, the minutes since the decision, the bed request, and a mark once the wait passes 12 hours.
-- **Report** for up to a year: decisions to admit, how many had a bed request and the median minutes to it, how many were admitted and the
-  median minutes from the decision to admission, how many waited over 12 hours, and for arrivals the share with a senior review and the median
-  minutes from arrival to it. Admission is the end of the emergency visit as admitted.
+- **Delirium screening** pages (`/delirium`, linked from the wards page), for clinical staff:
+  - on an inpatient stay or day case for a person aged 18 or over, a clinician records a 4AT screen: alertness (normal 0, clearly abnormal 4),
+    the AMT4 (no mistakes 0, one 1, two or more or untestable 2), months of the year backwards (7 or more 0, fewer or refuses 1, untestable 2)
+    and an acute change or fluctuating course (no 0, yes 4), with the reason when a test could not be tried;
+  - the total and its band: 0 delirium unlikely, 1 to 3 possible cognitive impairment, 4 or more possible delirium;
+  - a dentist or a manager records the clinical assessment after a score of 4 or more: delirium or not.
+- **Board**: people 65 or over on a stay not screened yet, screens of 4 or more waiting for the clinical assessment, and people with delirium.
+- **Report** for up to a year: stays started for people 65 or over, the share screened, their screens by band, the assessments done and the
+  stays with delirium.
+- The pages carry the 4AT's licence line and say that this form is adapted (shortened wording).
 
 ## Rules the code keeps
 
-- One senior review and one bed request per visit; both only while the emergency visit is going on. The database refuses a second of either.
-- The activity log says what was recorded, with no words typed.
+- A reason is needed when the AMT4 or the months backwards could not be tried, and only then (up to 80 characters); no screen before the stay
+  began or the last screen; the clinical assessment only after a score of 4 or more, once, not before the screen.
+- The database refuses a total that does not match the four items, a band that does not match the total, a reason without an untestable item or
+  an untestable item without a reason, an outcome without its time and assessor, and an outcome on a screen under 4 or before the screen.
+- The activity log says the total and the outcome, never the reason. Anonymising a person clears the reason.
 
-## Source
+## Sources
 
-- NHS England, A&E Attendances and Emergency Admissions, monthly return definitions v5.0 (2020): the decision to admit, and the 12-hour measure
-  from the decision to admit to admission.
+- NICE guideline CG103, Delirium: prevention, diagnosis and management in hospital and long-term care: check people at risk on admission,
+  including everyone 65 or over, and have a trained professional carry out a clinical assessment when there are signs of delirium.
+- The 4AT user guide (www.the4at.com, version 1.2): the four items, their scores, the meaning of the total, and the rule for untestable items.
+  4AT (c) 2011-2014 Alasdair MacLullich, Tracy Ryan and Helen Cash, CC BY 4.0. Adapted here; the published validation of the official 4AT should
+  not be assumed to apply to this form.
 
 ## Not in this version
 
-- No pausing of the four-hour clock, no bed manager's view across wards, no ambulance or theatre wait in the same report, and the 12-hour mark
-  cannot be changed per clinic.
+- No delirium care plan or prevention bundle, no CAM or other tools, no reminder to screen again when a change is noticed, no link from the
+  falls assessment's delirium part to the screen, and no screen for children.
 
-Tests: `tests/test_v172.py` (7), plus `tests.test_v86`, `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. All 36 deliberate breaks
-of the new code are caught. Not yet run on PostgreSQL or in a browser.
+Tests: `tests/test_v172.py` (7). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. All 70 deliberate breaks of
+the new code are caught. Not yet run on PostgreSQL or in a browser.

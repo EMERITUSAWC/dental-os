@@ -1,38 +1,41 @@
-# Dental OS 0.179: theatre sessions and how much of them was used
+# Dental OS 0.179: part supply and owings
 
-Until now a theatre had cases but no opening hours, so nobody could say how full a list was. This step adds sessions, the blocks of time a theatre is open and staffed, and works out how much of each session was used.
+Pharmacy could only hand over a prescription item once, in one go. When the shelf held less than the person needed, the clinic had to either hand over nothing or lose track of what was still owed. This step adds part supply with an owing.
 
 ## What it does
 
-- A Theatre sessions page (`/theatre/sessions`), a week at a time, linked from the theatre list. Clinical staff can see it. A manager plans and cancels sessions.
-- A session is a theatre, a day, a start and an end, and the surgeon whose list it is, or a shared list. It can be planned for one day or for the same day each week, for up to 12 weeks. If any of those days clashes with a planned session in the same theatre, none is planned.
-- A session can be cancelled with a reason from a fixed list: no surgeon, no anaesthetist, not enough theatre staff, theatre or equipment not ready, public holiday or closure, no cases to book, or another reason. A cancelled session leaves the time free.
-- The theatre list shows each theatre's sessions for the day.
-- For each planned session, from the cases done in that theatre (0.87):
-  - the touch time of a case runs from when the person was brought in to when they left the theatre;
-  - capped use is touch time inside the session, as a share of the session's planned time, so an overrun does not make a list look fuller;
-  - uncapped use is the whole touch time of the cases that fell in the session;
-  - a late start is a first person brought in more than 15 minutes after the session began, an early finish a last person out more than 15 minutes before it ended (the same 15 minutes the theatre report uses for a late case), and an overrun a last person out after the end.
-- The theatre report adds the sessions in the range: planned time, capped and uncapped use, late starts, early finishes, overruns, sessions with no case done, and cancelled sessions by reason.
-- The audit trail says `theatre.session_add` (with the number of sessions) and `theatre.session_cancel` (with the reason code), with nothing typed.
-
-## Sources
-
-- Capped utilisation: "Capped theatre utilisation refers to total touchtime being calculated only within the planned session time" (Anaesthesiology and Perioperative Science, 2024, on PubMed Central). https://pmc.ncbi.nlm.nih.gov/articles/PMC11488670
-- NHS England's theatres guidance names capped touch time utilisation as a measure but does not define it. https://www.england.nhs.uk/long-read/theatres-surgery-and-perioperative-care/
+- On the pharmacy page, each dispense takes an optional Owed number. A clinician hands over what there is and records how many are owed. The first part is dispensed and charged as before.
+- Open owings are listed on the pharmacy page, the soonest last day first, with how much in-date stock there is and a mark when there is not enough or the time has passed.
+- Handing over the rest is part of the same dispense: stock comes out of the soonest-expiring batches in date (as since 0.107), each batch is kept on the owing, the dispense's quantity and amount go up, and a separate charge for the rest goes on the account at the unit price the first part was charged at. A later price change does not alter it.
+- The medicines are checked again against the person's allergies and medicines. A stop needs a dentist or a manager to write why. A controlled medicine needs a manager, as for any dispense.
+- An owing can be closed as not needed, with a reason (for example, the person got it elsewhere).
+- Taking the dispense back (a manager, as before) returns every batch of both parts to stock, voids both charges, and closes an open owing.
+- Nothing is handed over for a person with a standing death record, or when the prescription or the dispense is no longer live.
+- Time limits, UK rules as a safe default: a controlled medicine within 28 days of the prescription date, counting the prescription day as day 1 (the stricter reading); any other medicine within six months beginning with the prescription date.
+- The audit trail says `pharmacy.owe`, `pharmacy.owing_supplied` and `pharmacy.owing_closed`, with numbers only.
 
 ## Database
 
-- `theatre_sessions`: theatre, day, start and end as 08:30, surgeon (empty for a shared list), planned or cancelled with a reason. The database refuses an end not after the start, a cancelled session with no reason or time, and a planned one with them.
-- Privacy: a session holds no patient data, so nothing is added to `privacy.py`.
+- `dispense_owings`: one per dispense (`dispense_id UNIQUE`); owed quantity above 0; status open, supplied or cancelled; a close time exactly when it is not open; a reason when cancelled; a charge only when supplied.
+- `owing_batches`: the batches the rest came from (`UNIQUE (owing_id, batch_move_id)`).
+- The existing rule of one live dispense per item is unchanged.
+- Privacy: `dispense_owings` is in `DIRECT`, `owing_batches` is its child. Anonymising clears the safety reason and replaces the close reason with `[removed]`.
 
 ## Not built
 
-- The paper measures touch time from the start of anaesthesia. Here it runs from when the person was brought into the theatre, because that is the time every case has. The anaesthetic record's own times (0.157) are not used.
-- Sessions are not used when a case is booked: a case can still be booked outside any session.
-- No session templates beyond weekly repeats, no change to a session's times once planned (cancel it and plan it again), and no staff rota.
-- The late-start and early-finish limit is 15 minutes for every clinic.
+- The limits are the UK's. A country setting for other limits is not built; Ghana's Pharmacy Council rules on owings were not checked.
+- An owing is handed over in one go; the rest cannot itself be split again.
+- No printed owing slip for the person yet.
+- Repeat issues (0.178) and owings work together only through the pharmacy page; the repeat page does not show owings.
+
+## Sources
+
+- Community Pharmacy England, Dispensing controlled drugs: Schedule 2, 3 and 4 owings "must be dispensed within 28 days of the appropriate date". https://cpe.org.uk/dispensing-supply/dispensing-controlled-drugs/
+- The Human Medicines Regulations 2012, regulation 217: a prescription is not dispensed after "six months beginning with the appropriate date". https://legislation.gov.uk/uksi/2012/1916/regulation/217
+- Irish Pharmacy Union, Managing owings in community pharmacy settings (good practice: tell the person what is owed, review owings, an item with an open owing is not dispensed again until it is supplied). https://ipu.ie/ipu-review-article/managing-owings-in-community-pharmacy-settings/
 
 ## Tests
 
-`tests.test_v179` (10 tests).
+`tests.test_v179` (18 tests). Run on SQLite with the nearby modules (`test_v09`, `test_v83`, `test_v88`, `test_v107`, `test_v178`): 261 tests OK. The same modules on PostgreSQL 16: 261 tests OK.
+
+59 deliberate breaks of the new code were tried. The first round caught 55; tests were added for a closed accounting period, the last day itself and the order of the list, and on the second round 58 of 59 are caught. The one left drops the check that the dispense is still live, which changes nothing: taking a dispense back always closes its open owing first.

@@ -1,306 +1,298 @@
-"""v0.165: falls in hospital: the falls assessment for inpatients 65 or over and 50 to 64 with a condition (six parts; five or more is a good
-one; due again weekly or after a fall), and each fall (checked before moving, signs of injury and safe handling, head injury, fast-track, a
-medical examination within 12 hours or 30 minutes, harm); board and report (NICE NG249, NICE QS86, RCP National Audit of Inpatient Falls).
-All data here is made up."""
+"""v0.165: ambulance pre-alerts and handovers: a crew rings ahead; the arrival starts the clock; a clinician accepts the handover onto the emergency
+visit of a person registered as arriving by ambulance; waits are banded at 15, 30 and 60 minutes (NHS England letter, 15 November 2017); a
+pre-alert that does not come is cancelled with a reason; report. All data here is made up."""
 from tests.test_v86 import Svc as Base, mins, stamp, TODAY
-from dental_os.services import falls as FA, merge, privacy, visits as V
-
-ALL = list(FA.PARTS)
+from dental_os.services import ambulance as AM, merge, privacy
 
 
 class Svc(Base):
-    def setUp(self):
-        super().setUp()
-        self.conn.execute("UPDATE patients SET dob = '1950-01-01' WHERE id IN (1, 2)")
-        self.conn.commit()
-
-    def person(self, dob="1940-01-01"):
-        pid = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, dob, phone) VALUES (1, 'Esi', 'Test', ?, '0200000000')",
-                                (dob,)).lastrowid
-        self.conn.commit()
-        return pid
-
-    def stay(self, pid=1, at=0, kind="inpatient"):
-        vid = V.arrive(self.conn, self.clinic, 1, pid, kind, now=mins(at))
-        self.conn.commit()
-        return vid
-
-    def ass(self, vid, done=ALL, reason="", at=30, who="asst"):
-        a = FA.assess(self.conn, self.clinic, self.user(who), vid, done, reason, at=stamp(mins(at)), now=mins(at))
+    def pre(self, at=0, expected=20, summary="Man 60, fall at 09:40, hip pain, stable, analgesia given", who="dent"):
+        a = AM.prealert(self.conn, self.clinic, self.user(who), "National Ambulance Service", "NAS 12", stamp(mins(expected)), summary, now=mins(at))
         self.conn.commit()
         return a
 
-    def fall(self, vid, checked=True, signs=False, moved=None, head=False, vulnerable=False, at=60):
-        f = FA.record_fall(self.conn, self.clinic, self.user("asst"), vid, checked, signs, moved, head, vulnerable, at=stamp(mins(at)), now=mins(at))
+    def came(self, aid=None, at=25, **kw):
+        a = AM.arrive(self.conn, self.clinic, self.user("asst"), aid, now=mins(at), **kw)
         self.conn.commit()
-        return f
+        return a
 
-    def exam(self, fid, harm="none", at=120, who="dent"):
-        FA.examine(self.conn, self.clinic, self.user(who), fid, harm, at=stamp(mins(at)), now=mins(at))
+    def hand(self, aid, vid, at=30, crew="Paramedic K. Owusu"):
+        AM.handover(self.conn, self.clinic, self.user("dent"), aid, vid, crew, now=mins(at))
         self.conn.commit()
 
-    def frefused(self, fn, *a, **kw):
-        tabs = ("falls_assessments", "inpatient_falls")
-        snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
-        kw.setdefault("now", mins(3000))
-        with self.assertRaises(FA.FallsError) as cm:
+    def amb_visit(self, pid=1, at=24):
+        vid = self.reg(pid=pid, mode="ambulance", at=at)
+        self.conn.commit()
+        return vid
+
+    def arefused(self, fn, *a, **kw):
+        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM ambulance_arrivals ORDER BY id")]
+        kw.setdefault("now", mins(120))
+        with self.assertRaises(AM.AmbulanceError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
-        self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
+        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM ambulance_arrivals ORDER BY id")], snap)
         return str(cm.exception)
 
-
-class Assess(Svc):
-    def test_assess(self):
-        vid = self.stay()
-        a = self.user("asst")
-        self.assertIn("clinical staff", self.frefused(FA.assess, self.user("desk"), vid, ALL))
-        out = self.reg(pid=2, at=0)
-        self.conn.commit()
-        for v in (9999, True, str(vid), out):
-            self.assertIn("going on", self.frefused(FA.assess, a, v, ALL))
-        for done, words in ((["sight"], "from the list"), ("vision", "from the list"), ([None], "from the list"), ([], "at least one")):
-            self.assertIn(words, self.frefused(FA.assess, a, vid, done))
-        self.assertIn("80 characters", self.frefused(FA.assess, a, vid, ALL, "x" * 81))
-        for at, words in (("soon", "2026-12-31 14:30"), (stamp(mins(-5)), "before the stay"), (stamp(mins(3001)), "future")):
-            self.assertIn(words, self.frefused(FA.assess, a, vid, ALL, at=at))
-        first = self.ass(vid, ["vision", "delirium"], reason="Parkinson's", at=30)
-        r = self.conn.execute("SELECT * FROM falls_assessments WHERE id = ?", (first,)).fetchone()
-        self.assertEqual((r["kind"], r["vision"], r["blood_pressure"], r["delirium"], r["reason"], r["assessed_at"], r["patient_id"]),
-                         ("admission", 1, 0, 1, "", stamp(mins(30)), 1))
-        self.assertIn("before the stay began or the last", self.frefused(FA.assess, a, vid, ALL, at=stamp(mins(20))))
-        again = self.ass(vid, at=40)
-        self.assertEqual(self.conn.execute("SELECT kind FROM falls_assessments WHERE id = ?", (again,)).fetchone()[0], "review")
-        self.assertEqual([x[0] for x in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'falls.assess'")], ["2", "6"])
-
-    def test_age(self):
-        young = self.stay(self.person("1980-01-01"))
-        mid = self.stay(self.person("1970-01-01"))
-        nodob = self.stay(self.person(None))
-        a = self.user("asst")
-        self.assertIn("50 or over", self.frefused(FA.assess, a, young, ALL, "Stroke"))
-        for reason in ("", "  ab "):
-            self.assertIn("aged 50 to 64", self.frefused(FA.assess, a, mid, ALL, reason))
-        self.assertIn("date of birth", self.frefused(FA.assess, a, nodob, ALL))
-        self.ass(mid, reason="  Stroke,   weak  left leg ")
-        self.assertEqual(self.conn.execute("SELECT reason FROM falls_assessments").fetchone()[0], "Stroke, weak left leg")
-        turns_65 = self.stay(self.person("1961-12-08"))
-        self.ass(turns_65)
-        self.assertIn("aged 50 to 64", self.frefused(FA.assess, a, self.stay(self.person("1961-12-11")), ALL))
+    def row(self, aid):
+        return self.conn.execute("SELECT * FROM ambulance_arrivals WHERE id = ?", (aid,)).fetchone()
 
 
-class Falls(Svc):
-    def test_fall(self):
-        vid = self.stay()
-        a = self.user("asst")
-        self.assertIn("clinical staff", self.frefused(FA.record_fall, self.user("desk"), vid, True, False, None, False))
-        for args, words in (((None, False, None, False), "checked for injury"), ((True, "no", None, False), "fracture or a spinal"),
-                            ((True, False, None, 0), "head injury"), ((True, True, None, False), "safe manual handling"),
-                            ((True, False, True, False), "only when there were signs")):
-            self.assertIn(words, self.frefused(FA.record_fall, a, vid, *args))
-        self.assertIn("before the stay began", self.frefused(FA.record_fall, a, vid, True, False, None, False, at=stamp(mins(-1))))
-        plain = self.fall(vid, at=60)
-        r = self.conn.execute("SELECT * FROM inpatient_falls WHERE id = ?", (plain,)).fetchone()
-        self.assertEqual((r["checked_first"], r["injury_signs"], r["moved_safely"], r["head_injury"], r["fast_track"], r["fell_at"]),
-                         (1, 0, None, 0, 0, stamp(mins(60))))
-        self.assertIn("already recorded at that minute", self.frefused(FA.record_fall, a, vid, True, False, None, False, at=stamp(mins(60))))
-        signs = self.fall(vid, checked=False, signs=True, moved=False, at=70)
-        head = self.fall(vid, head=True, at=80)
-        frail = self.fall(vid, vulnerable=True, at=90)
-        flags = [tuple(x) for x in self.conn.execute("SELECT checked_first, moved_safely, fast_track FROM inpatient_falls ORDER BY id")]
-        self.assertEqual(flags, [(1, None, 0), (0, 0, 1), (1, None, 1), (1, None, 1)])
-        self.assertEqual([x[0] for x in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'falls.fall'")], ["", "fast_track", "fast_track", "fast_track"])
-        self.assertTrue(head and frail and signs)
-
-    def test_examine(self):
-        vid = self.stay()
-        fid = self.fall(vid, at=60)
-        self.assertIn("dentist or a manager", self.frefused(FA.examine, self.user("asst"), fid, "none"))
-        self.assertIn("dentist or a manager", self.frefused(FA.examine, self.user("desk"), fid, "none"))
+class Flow(Svc):
+    def test_prealert(self):
         d = self.user("dent")
-        for f in (9999, True, str(fid)):
-            self.assertIn("not found", self.frefused(FA.examine, d, f, "none"))
-        with self.assertRaises(FA.FallsError):
-            FA.examine(self.conn, self.other, self.user("mgr2"), fid, "none", now=mins(100))
+        ok = ("National Ambulance Service", "NAS 12", stamp(mins(20)), "Woman 30, cut hand")
+        self.assertIn("clinical staff", self.arefused(AM.prealert, self.user("desk"), *ok, now=mins(0)))
+        for args, words in ((("", "NAS", stamp(mins(20)), "Cut hand"), "Name the ambulance service"),
+                            (("x" * 81, "NAS", stamp(mins(20)), "Cut hand"), "80 characters"),
+                            (("NAS", "y" * 21, stamp(mins(20)), "Cut hand"), "20 characters"),
+                            (("NAS", "", stamp(mins(-1)), "Cut hand"), "cannot be in the past"),
+                            (("NAS", "", "soon", "Cut hand"), "2026-12-31 14:30"),
+                            (("NAS", "", stamp(mins(20)), "ab"), "what the crew said"),
+                            (("NAS", "", stamp(mins(20)), None), "what the crew said"),
+                            (("NAS", "", stamp(mins(20)), "z" * 501), "500 characters")):
+            self.assertIn(words, self.arefused(AM.prealert, d, *args, now=mins(0)))
+        a = AM.prealert(self.conn, self.clinic, d, "  National  Ambulance Service ", " NAS 12 ", "", "  Man 60,\nfall  ", now=mins(0))
+        self.conn.commit()
+        r = self.row(a)
+        self.assertEqual((r["service"], r["call_sign"], r["prealert_at"], r["expected_at"], r["summary"], r["status"], r["prealert_by"]),
+                         ("National Ambulance Service", "NAS 12", stamp(mins(0)), stamp(mins(0)), "Man 60, fall", "expected", d["id"]))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'ambulance.prealert'").fetchone()[0], "")
+
+    def test_arrive(self):
+        a = self.pre(at=0)
+        self.assertIn("clinical staff", self.arefused(AM.arrive, self.user("desk"), a))
+        self.assertIn("not found", self.arefused(AM.arrive, self.user(), 9999))
+        self.assertIn("not found", self.arefused(AM.arrive, self.user(), True))
+        self.assertIn("before the pre-alert", self.arefused(AM.arrive, self.user(), a, at=stamp(mins(-1)), now=mins(5)))
+        self.assertIn("future", self.arefused(AM.arrive, self.user(), a, at=stamp(mins(10)), now=mins(5)))
+        self.assertIn("2026-12-31 14:30", self.arefused(AM.arrive, self.user(), a, at="ten", now=mins(5)))
+        with self.assertRaises(AM.AmbulanceError):
+            AM.arrive(self.conn, self.other, self.user("mgr2"), a, now=mins(5))
         self.conn.rollback()
-        for harm in ("bad", None):
-            self.assertIn("harm", self.frefused(FA.examine, d, fid, harm))
-        self.assertIn("before the fall", self.frefused(FA.examine, d, fid, "low", at=stamp(mins(59))))
-        self.exam(fid, "moderate", at=200, who="mgr")
-        r = self.conn.execute("SELECT examined_at, examined_by, harm FROM inpatient_falls").fetchone()
-        self.assertEqual(tuple(r), (stamp(mins(200)), self.user("mgr")["id"], "moderate"))
-        self.assertIn("already recorded", self.frefused(FA.examine, d, fid, "none"))
-        self.assertEqual(FA.exam_due(self.conn.execute("SELECT * FROM inpatient_falls").fetchone()), mins(60 + 720))
-        fast = self.fall(vid, head=True, at=300)
-        self.assertEqual(FA.exam_due(self.conn.execute("SELECT * FROM inpatient_falls WHERE id = ?", (fast,)).fetchone()), mins(330))
+        self.assertEqual(self.came(a, at=25), a)
+        r = self.row(a)
+        self.assertEqual((r["status"], r["arrived_at"], r["arrived_by"]), ("arrived", stamp(mins(25)), self.user("asst")["id"]))
+        self.assertIn("Only an expected", self.arefused(AM.arrive, self.user(), a))
+        self.assertIn("Name the ambulance service", self.arefused(AM.arrive, self.user(), None, "", ""))
+        b = AM.arrive(self.conn, self.clinic, self.user(), None, "St John Ambulance", "", at=stamp(mins(40)), now=mins(45))
+        self.conn.commit()
+        r = self.row(b)
+        self.assertEqual((r["status"], r["prealert_at"], r["expected_at"], r["arrived_at"], r["summary"]), ("arrived", None, None, stamp(mins(40)), ""))
+
+    def test_handover(self):
+        a = self.pre()
+        self.came(a, at=25)
+        walk = self.reg(pid=2, mode="walk_in", at=20)
+        vid = self.amb_visit(pid=1, at=24)
+        d = self.user("dent")
+        self.assertIn("clinical staff", self.arefused(AM.handover, self.user("desk"), a, vid, "Crew"))
+        for v, words in ((9999, "emergency visit"), (True, "emergency visit"), (str(vid), "emergency visit"), (walk, "arriving by ambulance")):
+            self.assertIn(words, self.arefused(AM.handover, d, a, v, "Crew K"))
+        for crew, words in (("", "Name the crew"), ("K", "Name the crew"), ("c" * 81, "80 characters")):
+            self.assertIn(words, self.arefused(AM.handover, d, a, vid, crew))
+        self.assertIn("before the ambulance arrived", self.arefused(AM.handover, d, a, vid, "Crew K", at=stamp(mins(24))))
+        self.assertIn("future", self.arefused(AM.handover, d, a, vid, "Crew K", at=stamp(mins(121))))
+        b = self.pre(at=1)
+        self.assertIn("Record the arrival", self.arefused(AM.handover, d, b, vid, "Crew K"))
+        self.hand(a, vid, at=38)
+        r = self.row(a)
+        self.assertEqual((r["status"], r["patient_id"], r["visit_id"], r["crew_name"], r["handed_over_at"], r["accepted_by"]),
+                         ("handed_over", 1, vid, "Paramedic K. Owusu", stamp(mins(38)), d["id"]))
+        self.assertIn("Record the arrival", self.arefused(AM.handover, d, a, vid, "Crew K"))
+        self.came(b, at=40)
+        self.assertIn("already has an ambulance handover", self.arefused(AM.handover, d, b, vid, "Crew K"))
+        self.leave(vid, at=50)
+        self.conn.commit()
+        self.assertIn("emergency visit", self.arefused(AM.handover, d, b, vid, "Crew K"))
+        detail = self.conn.execute("SELECT detail FROM audit_log WHERE action = 'ambulance.handover'").fetchone()[0]
+        self.assertEqual(detail, "")
+
+    def test_cancel(self):
+        a = self.pre()
+        self.assertIn("clinical staff", self.arefused(AM.cancel, self.user("desk"), a, "diverted"))
+        for reason in ("", "lost", None):
+            self.assertIn("from the list", self.arefused(AM.cancel, self.user(), a, reason))
+        AM.cancel(self.conn, self.clinic, self.user(), a, "diverted", now=mins(10))
+        self.conn.commit()
+        r = self.row(a)
+        self.assertEqual((r["status"], r["cancel_reason"], r["cancelled_at"]), ("cancelled", "diverted", stamp(mins(10))))
+        self.assertIn("Only an expected", self.arefused(AM.cancel, self.user(), a, "other"))
+        self.assertIn("Only an expected", self.arefused(AM.arrive, self.user(), a))
+        b = self.came(None, at=20, service="NAS", call_sign="")
+        self.assertIn("Only an expected", self.arefused(AM.cancel, self.user(), b, "other"))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'ambulance.cancel'").fetchone()[0], "diverted")
 
 
 class Board(Svc):
-    def test_board(self):
-        new = self.stay(1, at=0)
-        mid = self.stay(self.person("1970-01-01"), at=0)
-        done = self.stay(2, at=0)
-        self.ass(done, at=10)
-        b = FA.board(self.conn, self.clinic, now=mins(60))
-        self.assertEqual(([v["id"] for v in b["unassessed"]], b["review_due"], b["exam_due"]), ([new], [], []))
-        self.assertNotIn(mid, [v["id"] for v in b["unassessed"]])
-        fid = self.fall(done, at=50)
-        fast = self.fall(new, head=True, at=55)
-        b = FA.board(self.conn, self.clinic, now=mins(90))
-        self.assertEqual([(v["id"], v["after_fall"]) for v in b["review_due"]], [(done, True)])
-        self.assertEqual([(f["id"], f["due"], f["overdue"]) for f in b["exam_due"]], [(fid, stamp(mins(50 + 720)), False), (fast, stamp(mins(85)), True)])
-        self.exam(fid, at=95)
-        self.ass(done, at=96)
-        b = FA.board(self.conn, self.clinic, now=mins(100))
-        self.assertEqual((b["review_due"], [f["id"] for f in b["exam_due"]]), ([], [fast]))
-        week = FA.board(self.conn, self.clinic, now=mins(96 + 7 * 24 * 60 + 1))
-        self.assertEqual([(v["id"], v["after_fall"], v["last"]) for v in week["review_due"]], [(done, False, stamp(mins(96)))])
-        self.assertEqual(FA.board(self.conn, self.clinic, now=mins(96 + 7 * 24 * 60))["review_due"], [])
-        V.finish(self.conn, self.clinic, 1, new, "home", now=mins(110))
-        self.conn.commit()
-        self.assertNotIn(new, [v["id"] for v in FA.board(self.conn, self.clinic, now=mins(120))["unassessed"]])
-        self.assertEqual(FA.board(self.conn, self.other, now=mins(120)), {"unassessed": [], "review_due": [], "exam_due": []})
-        page = FA.for_visit(self.conn, 1, done)
-        self.assertEqual(([a["kind"] for a in page["assessments"]], [f["due"] for f in page["falls"]]), (["admission", "review"], [stamp(mins(770))]))
+    def test_board_and_bands(self):
+        self.assertEqual([AM.band(m) for m in (0, 15, 16, 30, 31, 60, 61)], ["ok", "ok", "late", "late", "escalate", "escalate", "serious"])
+        a = self.pre(at=0, expected=40)
+        b = self.pre(at=1, expected=20)
+        c = self.came(None, at=10, service="NAS", call_sign="NAS 3")
+        d = self.came(None, at=5, service="NAS", call_sign="NAS 4")
+        self.came(a, at=30)
+        walk = self.reg(pid=2, mode="walk_in", at=3)
+        vid = self.amb_visit(pid=1, at=12)
+        x = AM.board(self.conn, self.clinic, now=mins(46))
+        self.assertEqual([r["id"] for r in x["expected"]], [b])
+        self.assertEqual([(r["id"], r["minutes"], r["band"]) for r in x["waiting"]], [(d, 41, "escalate"), (c, 36, "escalate"), (a, 16, "late")])
+        self.assertEqual([v["id"] for v in x["visits"]], [vid])
+        self.hand(c, vid, at=46)
+        x = AM.board(self.conn, self.clinic, now=mins(46))
+        self.assertEqual(([r["id"] for r in x["waiting"]], x["visits"]), ([d, a], []))
+        self.assertEqual(AM.board(self.conn, self.clinic, now=mins(0))["waiting"][0]["minutes"], 0)
+        self.assertEqual(AM.board(self.conn, self.other, now=mins(46)), {"expected": [], "waiting": [], "visits": []})
+        self.assertNotIn(walk, [v["id"] for v in x["visits"]])
 
 
 class Report(Svc):
     def test_report(self):
-        empty = FA.report(self.conn, self.clinic, TODAY, TODAY)
-        self.assertEqual((empty["stays"], empty["assessed"], empty["good"], empty["falls"], empty["checked_first"], empty["examined_in_time"]),
-                         (0, None, None, 0, None, None))
-        s1, s2, s3 = self.stay(1), self.stay(2), self.stay(self.person())
-        self.stay(self.person("1970-01-01"))
-        self.ass(s1, ALL[:5])
-        self.ass(s2, ALL[:4])
-        self.ass(s2, ALL[:4], at=31)
-        f1 = self.fall(s1, at=60)
-        f2 = self.fall(s2, checked=False, signs=True, moved=True, at=70)
-        f3 = self.fall(s3, head=True, at=80)
-        self.exam(f1, "none", at=60 + 720)
-        self.exam(f2, "severe", at=101)
-        self.assertTrue(f3)
-        r = FA.report(self.conn, self.clinic, TODAY, TODAY)
-        self.assertEqual({k: r[k] for k in ("stays", "assessed", "good", "falls", "injury_signs", "head_injury", "checked_first", "examined_in_time",
-                                             "not_examined")}, {"stays": 3, "assessed": 67, "good": 33, "falls": 3, "injury_signs": 1, "head_injury": 1,
-                                                                "checked_first": 67, "examined_in_time": 33, "not_examined": 1})
-        self.assertEqual(r["harm"], {"none": 1, "low": 0, "moderate": 0, "severe": 1, "death": 0})
-        self.stay(self.person(), at=24 * 60)
-        self.fall(s3, at=24 * 60)
-        self.assertEqual((FA.report(self.conn, self.clinic, TODAY, TODAY)["stays"], FA.report(self.conn, self.clinic, TODAY, TODAY)["falls"]), (3, 3))
-        self.assertEqual(FA.report(self.conn, self.clinic, "2026-12-09", "2026-12-09")["falls"], 1)
-        self.assertEqual(FA.report(self.conn, self.other, TODAY, TODAY)["falls"], 0)
+        empty = AM.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual(empty, {"arrived": 0, "prealerted": 0, "handed_over": 0, "median_minutes": None, "within_15": None, "over_30": 0, "over_60": 0,
+                                 "not_handed_over": 0})
+        waits = (10, 15, 31, 61)
+        for i, w in enumerate(waits):
+            a = self.pre(at=i) if i % 2 == 0 else None
+            a = self.came(a, at=10 + i) if a else self.came(None, at=10 + i, service="NAS", call_sign="")
+            vid = self.amb_visit(pid=1 if i % 2 == 0 else 2, at=10 + i)
+            self.hand(a, vid, at=10 + i + w)
+            self.leave(vid, at=200 + i)
+            self.conn.commit()
+        self.came(None, at=100, service="NAS", call_sign="")
+        self.pre(at=101, expected=120)
+        r = AM.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual(r, {"arrived": 5, "prealerted": 2, "handed_over": 4, "median_minutes": 23.0, "within_15": 50, "over_30": 2, "over_60": 1,
+                             "not_handed_over": 1})
+        self.assertEqual(AM.report(self.conn, self.clinic, "2026-12-09", "2026-12-09")["arrived"], 0)
+        self.assertEqual(AM.report(self.conn, self.other, TODAY, TODAY)["arrived"], 0)
         for s_, e_, words in (("x", TODAY, "2026-12-31"), (TODAY, "2026-12-07", "before the start"), ("2025-12-06", TODAY, "one year")):
-            with self.assertRaises(FA.FallsError) as cm:
-                FA.report(self.conn, self.clinic, s_, e_)
+            with self.assertRaises(AM.AmbulanceError) as cm:
+                AM.report(self.conn, self.clinic, s_, e_)
             self.assertIn(words, str(cm.exception))
-        self.assertEqual(FA.report(self.conn, self.clinic, "2025-12-07", TODAY)["falls"], 3)
+        self.assertEqual(AM.report(self.conn, self.clinic, "2025-12-07", TODAY)["arrived"], 5)
+
+    def test_report_rounds(self):
+        for i, w in enumerate((5, 10, 40)):
+            a = self.came(None, at=i, service="NAS", call_sign="")
+            vid = self.amb_visit(pid=1, at=i)
+            self.hand(a, vid, at=i + w)
+            self.leave(vid, at=100 + i)
+            self.conn.commit()
+        self.assertEqual(AM.report(self.conn, self.clinic, TODAY, TODAY)["within_15"], 67)
 
 
 class Database(Svc):
-    def test_checks_privacy_merge(self):
-        vid = self.stay(2)
-        self.ass(vid, reason="", at=10)
-        mid = self.stay(self.person("1970-01-01"))
-        self.ass(mid, reason="Stroke", at=10)
-        fid = self.fall(vid, at=60)
-        for sql in ("UPDATE falls_assessments SET vision = 0, blood_pressure = 0, delirium = 0, medicines = 0, mobility = 0, continence = 0",
-                    "UPDATE falls_assessments SET vision = 2", "UPDATE falls_assessments SET kind = 'other'",
-                    "UPDATE inpatient_falls SET moved_safely = 1", "UPDATE inpatient_falls SET injury_signs = 1",
-                    "UPDATE inpatient_falls SET head_injury = 1", "UPDATE inpatient_falls SET harm = 'none'",
-                    "UPDATE inpatient_falls SET examined_at = '2026-12-08 11:30', examined_by = 1",
-                    "UPDATE inpatient_falls SET examined_at = '2026-12-08 10:30', examined_by = 1, harm = 'none'",
-                    "UPDATE inpatient_falls SET examined_at = '2026-12-08 11:30', examined_by = 1, harm = 'worse'"):
+    def test_checks(self):
+        a = self.pre()
+        u = self.user()["id"]
+        for sql in ("UPDATE ambulance_arrivals SET status = 'lost'",
+                    "UPDATE ambulance_arrivals SET expected_at = NULL",
+                    "UPDATE ambulance_arrivals SET arrived_at = '2026-12-08 10:30'",
+                    "UPDATE ambulance_arrivals SET status = 'arrived'",
+                    "UPDATE ambulance_arrivals SET status = 'arrived', arrived_at = '2026-12-08 09:59'",
+                    "UPDATE ambulance_arrivals SET status = 'cancelled'",
+                    "UPDATE ambulance_arrivals SET cancel_reason = 'diverted'",
+                    "UPDATE ambulance_arrivals SET status = 'cancelled', cancel_reason = 'lost', cancelled_at = '2026-12-08 10:05'",
+                    "UPDATE ambulance_arrivals SET handed_over_at = '2026-12-08 10:40'",
+                    f"UPDATE ambulance_arrivals SET status = 'handed_over', arrived_at = '2026-12-08 10:30', handed_over_at = '2026-12-08 10:40', accepted_by = {u}"):
             with self.assertRaises(Exception, msg=sql):
                 self.conn.execute(sql)
             self.conn.rollback()
-        for sql in ("INSERT INTO falls_assessments(clinic_id, patient_id, visit_id, kind, vision, blood_pressure, delirium, medicines, mobility, continence, "
-                    "assessed_at, assessed_by) SELECT clinic_id, patient_id, visit_id, 'admission', 1, 1, 1, 1, 1, 1, assessed_at, assessed_by FROM falls_assessments LIMIT 1",
-                    "INSERT INTO inpatient_falls(clinic_id, patient_id, visit_id, fell_at, recorded_by, checked_first, injury_signs, head_injury, fast_track) "
-                    "SELECT clinic_id, patient_id, visit_id, fell_at, recorded_by, 1, 0, 0, 0 FROM inpatient_falls"):
+        self.came(a, at=25)
+        vid = self.amb_visit()
+        self.hand(a, vid, at=30)
+        for sql in ("UPDATE ambulance_arrivals SET handed_over_at = '2026-12-08 10:20'", "UPDATE ambulance_arrivals SET crew_name = ''",
+                    "UPDATE ambulance_arrivals SET visit_id = NULL", "UPDATE ambulance_arrivals SET patient_id = NULL"):
             with self.assertRaises(Exception, msg=sql):
                 self.conn.execute(sql)
             self.conn.rollback()
-        self.assertTrue(fid)
-        for t in ("falls_assessments", "inpatient_falls"):
-            self.assertIn(t, privacy.DIRECT)
-        V.finish(self.conn, self.clinic, 1, vid, "home", now=mins(80))
+        b = self.came(None, at=31, service="NAS", call_sign="")
+        with self.assertRaises(Exception):
+            self.conn.execute("UPDATE ambulance_arrivals SET visit_id = ? WHERE id = ?", (vid, b))
+        self.conn.rollback()
+
+    def test_privacy_and_merge(self):
+        self.assertIn("ambulance_arrivals", privacy.DIRECT)
+        a = self.came(self.pre(at=0), at=25)
+        vid = self.amb_visit(pid=2)
+        self.hand(a, vid)
+        merge_vid = vid
+        self.leave(merge_vid, at=60)
         self.conn.commit()
         merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
         self.conn.commit()
-        self.assertEqual({r[0] for r in self.conn.execute("SELECT patient_id FROM inpatient_falls")}, {1})
-        mpid = self.conn.execute("SELECT patient_id FROM visits WHERE id = ?", (mid,)).fetchone()[0]
-        V.finish(self.conn, self.clinic, 1, mid, "home", now=mins(80))
+        self.assertEqual(self.row(a)["patient_id"], 1)
+        privacy.anonymise(self.conn, self.clinic, self.user("mgr")["id"], 1, "Asked to be forgotten", privacy.ANONYMISE_WORD)
         self.conn.commit()
-        privacy.anonymise(self.conn, self.clinic, self.user("mgr")["id"], mpid, "Asked to be forgotten", privacy.ANONYMISE_WORD)
-        self.conn.commit()
-        self.assertEqual(sorted(r[0] for r in self.conn.execute("SELECT reason FROM falls_assessments")), ["", "(removed)"])
-        self.assertNotIn("Stroke", " ".join(str(r[0]) for r in self.conn.execute("SELECT detail FROM audit_log")))
+        self.assertEqual((self.row(a)["summary"], self.row(a)["crew_name"]), ("", "(removed)"))
 
 
 class Pages(Svc):
     def test_pages(self):
         from dental_os.services.timeutil import now_local
-        now = now_local(self.clinic["timezone"])
-        vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now)
-        self.conn.commit()
-        asst = self.login("asst")
-        self.assertIn("/falls", self.page(asst, "/wards"))
-        board = self.page(asst, "/falls")
-        self.assertIn(f"/falls/visit/{vid}", board)
-        self.assertIn("Record the assessment", self.page(asst, f"/falls/visit/{vid}"))
-        bad = self.post(asst, f"/falls/visit/{vid}/assess", {}, follow_redirects=True)
-        self.assertIn("Tick at least one part", bad.get_data(as_text=True))
-        self.post(asst, f"/falls/visit/{vid}/assess", {"vision": "1", "mobility": "1", "continence": "1", "reason": "<b>x</b>"})
-        r = self.conn.execute("SELECT vision, blood_pressure, mobility, continence, reason FROM falls_assessments").fetchone()
-        self.assertEqual(tuple(r), (1, 0, 1, 1, ""))
-        bad = self.post(asst, f"/falls/visit/{vid}/fall", {"checked_first": "yes", "injury_signs": "yes", "head_injury": "no"}, follow_redirects=True)
-        self.assertIn("safe manual handling", bad.get_data(as_text=True))
-        self.post(asst, f"/falls/visit/{vid}/fall", {"checked_first": "yes", "injury_signs": "no", "moved_safely": "yes", "head_injury": "no", "vulnerable": "1"})
-        f = self.conn.execute("SELECT id, moved_safely, fast_track FROM inpatient_falls").fetchone()
-        self.assertEqual(tuple(f)[1:], (None, 1))
-        page = self.page(asst, f"/falls/visit/{vid}")
-        self.assertIn("Fast-tracked", page)
-        self.assertNotIn(f"/falls/fall/{f[0]}/examine", page)
         dent = self.login("dent")
-        self.assertIn(f"/falls/fall/{f[0]}/examine", self.page(dent, f"/falls/visit/{vid}"))
-        self.post(dent, f"/falls/fall/{f[0]}/examine", {"harm": "low"})
-        self.assertEqual(self.conn.execute("SELECT harm FROM inpatient_falls").fetchone()[0], "low")
-        self.assertIn("Low harm", self.page(dent, f"/falls/visit/{vid}"))
-        self.assertIn("No fall is waiting", self.page(dent, "/falls"))
-        for url in ("/falls/visit/9999/assess", "/falls/visit/9999/fall", "/falls/fall/9999/examine"):
+        self.assertIn("/ed/ambulances", self.page(dent, "/ed"))
+        page = self.page(dent, "/ed/ambulances")
+        for word in ("No ambulance is expected.", "No ambulance is waiting to hand over.", "Ambulances arrived"):
+            self.assertIn(word, page)
+        self.post(dent, "/ed/ambulances/prealert", {"service": "National Ambulance Service", "call_sign": "NAS 7", "expected_at": "",
+                                                    "summary": "<b>Child 4</b>, burn"})
+        aid = self.conn.execute("SELECT id FROM ambulance_arrivals").fetchone()[0]
+        page = self.page(dent, "/ed/ambulances")
+        self.assertIn("&lt;b&gt;Child 4&lt;/b&gt;", page)
+        bad = self.post(dent, "/ed/ambulances/prealert", {"service": "", "summary": "abc"}, follow_redirects=True)
+        self.assertIn("Name the ambulance service", bad.get_data(as_text=True))
+        self.post(dent, f"/ed/ambulances/{aid}/arrive", {"at": ""})
+        self.assertEqual(self.row(aid)["status"], "arrived")
+        page = self.page(dent, "/ed/ambulances")
+        self.assertIn("Register the person as arriving by ambulance first", page)
+        vid = E_register(self, now_local(self.clinic["timezone"]))
+        page = self.page(dent, "/ed/ambulances")
+        self.assertIn("Accept the handover", page)
+        self.post(dent, f"/ed/ambulances/{aid}/handover", {"visit_id": str(vid), "crew_name": "Paramedic A. Boateng", "at": ""})
+        self.assertEqual(self.row(aid)["status"], "handed_over")
+        self.post(dent, "/ed/ambulances/arrive", {"service": "NAS", "call_sign": "NAS 9", "at": ""})
+        self.post(dent, "/ed/ambulances/prealert", {"service": "NAS", "summary": "Fall"})
+        last = self.conn.execute("SELECT MAX(id) FROM ambulance_arrivals").fetchone()[0]
+        self.post(dent, f"/ed/ambulances/{last}/cancel", {"reason": "not_conveyed"})
+        self.assertEqual(self.row(last)["status"], "cancelled")
+        for url in ("/ed/ambulances/9999/arrive", "/ed/ambulances/9999/handover", "/ed/ambulances/9999/cancel"):
             self.assertEqual(self.post(dent, url, {}).status_code, 404, url)
-        self.assertEqual(dent.get("/falls/visit/9999").status_code, 404)
-        self.assertIn("one year or less", self.page(dent, "/falls?start=2020-01-01&end=2026-12-31"))
-        self.assertNotEqual(self.login("desk").get("/falls").status_code, 200)
+        self.assertIn("one year or less", self.page(dent, "/ed/ambulances?start=2020-01-01&end=2026-12-31"))
+        self.assertNotEqual(self.login("desk").get("/ed/ambulances").status_code, 200)
+
+
+def E_register(test, now):
+    from dental_os.services import emergency as E
+    vid = E.register(test.conn, test.clinic, test.user("dent"), 1, 3, "ambulance", "Burn", now=now)
+    test.conn.commit()
+    return vid
 
 
 class Gaps(Svc):
     def test_edges(self):
-        a, d = self.user("asst"), self.user("dent")
-        done = self.stay(2)
-        V.finish(self.conn, self.clinic, 1, done, "home", now=mins(5))
+        self.assertIn("Name the ambulance service", self.arefused(AM.arrive, self.user(), None, "N", ""))
+        soon = self.pre(at=0, expected=30)
+        late = self.pre(at=1, expected=50)
+        self.assertEqual([r["id"] for r in AM.board(self.conn, self.clinic, now=mins(2))["expected"]], [soon, late])
+        gone = self.amb_visit(pid=2, at=3)
+        self.leave(gone, at=4)
         self.conn.commit()
-        self.assertIn("going on", self.frefused(FA.assess, a, done, ALL))
-        vid = self.stay(1)
-        self.assertIn("from the list", self.frefused(FA.assess, a, vid, {"vision": True}))
-        self.assertIn("50 or over", self.frefused(FA.assess, a, self.stay(self.person("1977-12-01")), ALL, "Stroke"))
-        fid = self.fall(vid, at=60)
-        FA.examine(self.conn, self.clinic, d, fid, "none", at=stamp(mins(90)), now=mins(200))
+        self.assertEqual(AM.board(self.conn, self.clinic, now=mins(5))["visits"], [])
+        for i, w in enumerate((30, 60)):
+            a = self.came(None, at=10 + i, service="NAS", call_sign="")
+            vid = self.amb_visit(pid=1, at=10 + i)
+            self.hand(a, vid, at=10 + i + w)
+            self.leave(vid, at=100 + i)
+            self.conn.commit()
+        AM.arrive(self.conn, self.clinic, self.user(), None, "NAS", "", now=mins(24 * 60))
         self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT examined_at FROM inpatient_falls").fetchone()[0], stamp(mins(90)))
-        for sql in ("UPDATE inpatient_falls SET injury_signs = 1, moved_safely = 1, examined_at = NULL, examined_by = NULL, harm = NULL",
-                    "UPDATE inpatient_falls SET examined_by = NULL"):
-            with self.assertRaises(Exception, msg=sql):
-                self.conn.execute(sql)
-            self.conn.rollback()
+        r = AM.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual((r["arrived"], r["over_30"], r["over_60"], r["within_15"]), (2, 1, 0, 0))
 
-    def test_anonymise_leaves_an_empty_condition_empty(self):
-        pid = self.person()
-        vid = self.stay(pid)
-        self.ass(vid)
-        V.finish(self.conn, self.clinic, 1, vid, "home", now=mins(40))
-        self.conn.commit()
-        privacy.anonymise(self.conn, self.clinic, self.user("mgr")["id"], pid, "Asked to be forgotten", privacy.ANONYMISE_WORD)
-        self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT reason FROM falls_assessments").fetchone()[0], "")
+    def test_cancel_page_needs_a_reason(self):
+        a = self.pre(at=0, expected=20)
+        dent = self.login("dent")
+        self.post(dent, f"/ed/ambulances/{a}/cancel", {})
+        self.assertEqual(self.row(a)["status"], "expected")

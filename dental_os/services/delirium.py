@@ -1,4 +1,4 @@
-"""Delirium screening with the 4AT, and the clinical assessment that follows a positive screen (version 0.167).
+"""Delirium screening with the 4AT, and the clinical assessment that follows a positive screen (version 0.172).
 
 NICE guideline CG103 (delirium: prevention, diagnosis and management) asks hospitals to check people at risk of delirium when they are admitted,
 including everyone aged 65 or over, and when a change is noticed, and to have a trained healthcare professional carry out a clinical assessment

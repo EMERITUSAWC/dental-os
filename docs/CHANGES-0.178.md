@@ -1,41 +1,47 @@
-# Dental OS 0.178: surgeon preference cards
+# Dental OS 0.178: repeat prescriptions
 
-Since 0.176 each implant and consumable used in a case is recorded on its own. For an operation done often, the same ten or twenty items are typed every time. This step adds preference cards: the consumables usually opened for an operation, so they are recorded in one go and the bill is complete with less typing.
+Pharmacy had no repeats. A person on a long-term medicine needed a new prescription written every month. This step adds repeat prescriptions, laid out like NHS England's electronic repeat dispensing (eRD).
 
 ## What it does
 
-- A list of cards (`/theatre/cards`), linked from the theatre list and the items page. Clinical staff can see the cards. A dentist or a manager adds and changes them.
-- A card is for one operation, named as it is booked, and for one surgeon or for any surgeon. One card per operation and surgeon, and one for any surgeon. The name is matched without regard to case or extra spaces.
-- Each item on a card is a consumable from the theatre price list (0.176), with how many and whether it is opened for every case or held and opened only if needed. A quantity of 0 takes an item off. Implants stay off cards, because each one is picked by its lot.
-- A card can be stopped and started again.
-- On a case's items page, while the person is in theatre, the card for the case is shown: the surgeon's own card first, then the card for any surgeon. The quantities are filled from the card, with held items at 0. The clinician changes them to what was used and records them in one go. Each item goes through the 0.176 item use, so stock goes down and the price goes on the account in the same way. One refusal, for example not enough stock of one item, records none of them.
-- The card page shows, for each item, in how many of the last 20 cases of that operation (and that surgeon, for a surgeon's card) that are over it was used, counting only uses not taken back. A rarely used item can then be moved to hold.
-- The audit trail says `theatre.pref_card`, `theatre.pref_item` and `theatre.pref_card_use` (with the number of items), with no names typed.
+- A dentist or a manager opens a written prescription and authorises it as a repeat: the number of issues (2 to 13, this prescription being issue 1) and the days between issues (7 to 91, 28 by default). A repeat covers at most a year (issues times days, 366 at most). NHS England: a batch covers "up to 12 months", at most 13 issues, usually 28 days apart.
+- A prescription with a controlled medicine cannot be repeated. NHS England says eRD "should not be used" for controlled drugs.
+- Before each later issue a clinician asks the person two questions and ticks both: they still take each medicine as written, and there is no reason not to supply it. Without both ticks no issue is made, and the page says to put the repeat on hold for the prescriber instead. NHS England: dispensers "must ask patients if they require all items on their prescription before each issue" and check the medicines are "still safe and appropriate"; Community Pharmacy England asks teams to identify concerns that need referral back to the prescriber.
+- Medicines the person does not need this time can be left out of that issue. The count left out is kept on the issue.
+- Each medicine is checked again against the person's allergies and medicines (the same checks as writing a prescription). A stop warning means no issue is made. A medicine that has left the clinic's list, or has become controlled, also stops the issue.
+- An issue is due one interval after the one before. It can be made from seven days before its due day (the Spine sends the next issue to the pharmacy seven days ahead), and earlier only with a reason, such as a holiday.
+- Each issue is a new prescription, copied from the authorising one, so printing, the pharmacy check code, dispensing, stock and charges work as for any prescription, and the rule of one live dispense per item still holds.
+- A clinician can put a repeat on hold with what the prescriber needs to look at. Only a dentist or a manager can take it off hold or cancel the rest of it, with a reason.
+- Cancelling the authorising prescription cancels the rest of the repeat. Cancelling one issue's prescription does not.
+- No repeat is authorised, and no issue is made, for a person with a standing death record or an archived record.
+- After the last issue the repeat is finished, and the pages say the person needs a new prescription.
+- Pages: Repeats due (`/repeats`, linked from Pharmacy), a person's repeats (`/patients/<id>/repeats`, linked from Prescriptions), one repeat with its issues (`/repeats/<id>`), and the authorise page (`/prescriptions/<id>/repeat`, a Repeat link beside each prescription).
+- The audit trail says `repeat.authorise`, `repeat.issue`, `repeat.hold`, `repeat.resume` and `repeat.cancel` with numbers only, never the words typed.
 
-## Sources
+## A fault fixed on the way
 
-- American College of Surgeons, "7 steps to optimize a preference card": a card led by the surgeon for each procedure, a review of each item for ongoing need, rarely used items moved from opened for every case to available if needed, and tracking what was opened. https://www.facs.org/media/ev4bwr0n/7-steps-to-optimize-a-preference-card.pdf
+`rx_patient.html` (since 0.58) read `x.items`, which in Jinja is the dictionary's own `items` method, not the list of medicines. So a person's Prescriptions page failed with a server error as soon as they had one prescription. No test opened that page with a prescription on it. It now reads `x['items']`, and `tests.test_v178` opens it with one.
 
 ## Database
 
-- `theatre_pref_cards`: the operation's name, its matching key, the surgeon (empty for any surgeon) and whether it is in use. `UNIQUE (clinic_id, procedure_key, surgeon_provider_id)`, and a unique index for the one card for any surgeon.
-- `theatre_pref_items`: an item, a quantity from 1 to 999 and open or hold, one row per item on a card (`UNIQUE (card_id, item_id)`).
-- Privacy: a card holds no patient data, so nothing is added to `privacy.py`. The uses recorded from a card are 0.176 item uses, already covered.
+- `repeat_series`: one per authorising prescription (`UNIQUE (clinic_id, prescription_id)`); issues 2 to 13; interval 7 to 91; issues times interval at most 366; status active, on hold, finished or cancelled; a hold reason exactly when on hold; an end reason when cancelled.
+- `repeat_issues`: one row per issue (`UNIQUE (series_id, issue_no)`), and each issue's prescription belongs to one repeat only (`UNIQUE (prescription_id)`); both questions must be 1.
+- Privacy: `repeat_series` is in `DIRECT`, `repeat_issues` is its child. Merging two records moves the repeat with the person. Anonymising the person replaces the hold reason, the cancel reason and any early reason with `[removed]`.
 
 ## Not built
 
-- Items opened but not used (waste) are not recorded. The usage figure counts what was used, not what was opened.
-- Gloves, instruments, trays and the surgeon's notes (position, prep, special requests) are not on the card.
-- The usage figure looks at all of the clinic's cases to find the matching ones. A clinic with many thousands of cases would want this kept as a summary.
-- Copying a card to another surgeon is not built.
+- No link to a national prescription service: there is no Spine, nomination or electronic claim here.
+- Leaving a medicine out applies to that issue only. In eRD a pharmacy can mark an item "Not dispensed" so that it is cancelled from later issues; here the prescriber cancels the repeat and writes a new one.
+- The prescriber cannot set a different interval per medicine, or specific dates.
+- Two issues cannot be made together; each needs its own step.
+
+## Sources
+
+- NHS England, Electronic repeat dispensing (eRD): https://england.nhs.uk/long-read/electronic-repeat-dispensing-erd
+- Community Pharmacy England, Repeat Dispensing and eRD: https://cpe.org.uk/services-commissioning/essential-services/repeat-dispensing/
 
 ## Tests
 
-`tests.test_v178` (10 tests).
+`tests.test_v178` (17 tests). Run on SQLite with the nearby modules (`test_v09`, `test_v17`, `test_v83`, `test_v88`, `test_v106`, `test_v145`): 314 tests OK. The same modules on PostgreSQL 16: 314 tests OK.
 
-What was run:
-
-- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v175 tests.test_v176 tests.test_v177 tests.test_v178`, 287 tests, OK (2 skipped).
-- PostgreSQL 16: the same modules, 287 tests, OK (6 skipped). After the last test changes, `tests.test_v178` again on PostgreSQL, 10 tests, OK.
-- Deliberate breaks: 55 changes to the new code, one at a time. 54 are caught. The one that survives is the clinical staff check when the card is used: the 0.176 item use refuses anyone else with the same words, so nothing a user can see changes.
-- The whole suite was not run for this step, and it has not been tried in a real browser.
+76 deliberate breaks of the new code were tried. The first round caught 66; tests were added for the rest (who made issue 1, the ended message, a held repeat that is not ready, the due day, the first question on the page, the hold button, each unique rule on issues, a held repeat ended by cancelling its prescription), and on the second round 75 of 76 are caught. The one left copies the item's controlled mark as 0, which changes nothing: a repeat cannot hold a controlled item, and an issue is refused if its medicine has become controlled.

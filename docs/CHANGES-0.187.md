@@ -1,31 +1,38 @@
-# Dental OS 0.187: ward staffing
+# Dental OS 0.187: how urgent an operation is
 
-A ward is safe when there are enough nurses for the people in its beds. The bed board showed the patients but not who was looking after them. This step adds shifts on each ward and shows each ward against its own targets.
+Since 0.87 a theatre case has a priority (elective, urgent or emergency). That says what kind of case it is, but not how soon it must happen, and the record did not say when the decision to operate was made. Hospitals in the UK, and many elsewhere, use the NCEPOD Classification of Intervention for this. This step adds it.
 
 ## What it does
 
-- On Ward staffing (`/wards/staffing`, linked from the bed board), a manager adds a shift: a ward, a member of staff, a role (nurse, midwife, nursing assistant, doctor or other), a start and an end. A person is on one shift at a time, a shift lasts at most 16 hours, and shifts can be planned up to 62 days ahead. A shift can be cancelled with a reason (off sick, on leave, moved to another ward, not needed, other) and is kept.
-- For each ward, a manager can set two targets: the most patients for each registered nurse or midwife on duty, and the fewest registered nurses or midwives on duty. Either can be blank. No numbers are built in, because safe staffing levels are set by each country, hospital and ward.
-- The board shows each ward in use with the patients in its beds now, who is on duty now, how many are registered, the patients for each registered member, and a flag when the ward is below its minimum or has too many patients for each registered member (including patients with no registered staff at all). Without targets, nothing is flagged.
-- The page lists the shifts now and to come, and the staffed hours by role for each ward over a range of days (a shift across midnight is split between the days).
-- The audit trail says `wardstaff.shift` with the role, `wardstaff.cancel` with the reason and `wardstaff.targets`, and nothing typed.
+- On a booked case, a dentist or a manager records the urgency from the case's Urgency page, linked from the theatre list: 1 Immediate, 2 Urgent, 3 Expedited or 4 Elective, and when the decision to operate was made (now when left blank). The page shows the four categories with NCEPOD's own description and timing.
+- The urgency can be changed until the person is brought in. The time of the decision stays unless a new one is given. A cancelled case cannot be given one.
+- NCEPOD gives the timing in words only ("within minutes", "within hours", "within days", "planned"), so no number is built in. A manager can set the clinic's own target in minutes for categories 1 to 3, or leave it blank.
+- A Waiting for urgent surgery board (`/theatre/urgent`) lists booked cases in categories 1 to 3 whose person has not been brought in, most urgent first, then longest waiting, with the minutes since the decision and a badge when the clinic's target is passed.
+- The theatre report adds, for decisions made in the range and for each category: decisions, how many reached theatre, were cancelled or still wait, the median minutes from decision to the person being brought in, and how many were within the clinic's target.
+- The audit trail says `theatre.urgency` with the category code (and the old one when it changed) and `theatre.urgency_target` with the category, and nothing typed.
+
+## Source
+
+The National Confidential Enquiry into Patient Outcome and Death, The NCEPOD Classification of Intervention, ncepod.org.uk/classification.html (read 20 December 2026). The descriptions and timings on the page are copied word for word.
 
 ## Database
 
-- `ward_shifts`: shifts, staff data and not patient data. The database refuses a shift that does not end after it starts, a role or reason not on the list.
-- `ward_staff_targets`: one row per ward. The database refuses a target outside 1 to 50 and a row with no target.
+- `theatre_urgency`: one row per case, with the category and the time of the decision. It follows the case (privacy.CHILD), so a merge keeps it with the case.
+- `theatre_urgency_targets`: one target per clinic for each of categories 1 to 3, from 1 to 20160 minutes (14 days). The database refuses any other category or number.
 
 ## Not built
 
-- No rota patterns or swaps, no skill mix beyond the roles, no acuity weighting, and no link from the readings or the board to how many staff a ward needs.
-- No message to staff about their shifts.
+- The urgency does not change the booking itself: an immediate case does not move other cases off the list (no emergency pre-emption yet).
+- The 0.87 priority and the NCEPOD category are kept apart and not checked against each other.
+- No alert is sent when a target is passed; the board shows it.
 
 ## Tests
 
-`tests.test_v187` (7 tests).
+`tests.test_v187` (9 tests).
 
 What was run:
 
-- SQLite: `tests.test_v09 tests.test_v57 tests.test_v81 tests.test_v187`, 197 tests, OK (2 skipped). `tests.test_v187` was run again alone after the last test changes: OK.
-- Deliberate breaks: 42 changes to the new code, one at a time. All 42 are caught (7 of them only after tests were added for them).
-- PostgreSQL 16: not yet run for this step. The whole suite has not been run for this step yet. It has not been tried in a real browser.
+- SQLite: `tests.test_v09 tests.test_v57 tests.test_v87 tests.test_v186 tests.test_v187`, 264 tests, OK (2 skipped). `tests.test_v187` was run again alone after the last test changes: OK.
+- Deliberate breaks: 55 changes to the new code, one at a time. All 55 are caught.
+- PostgreSQL 16: the same nearby run, 264 tests, OK (6 skipped).
+- The whole suite has not been run for this step yet. It has not been tried in a real browser.

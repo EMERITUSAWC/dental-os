@@ -1,4 +1,4 @@
-"""Readings for children, checked against the clinic's own limits (version 0.186).
+"""Readings for children, checked against the clinic's own limits (version 0.191).
 
 The nursing readings (0.90) are scored with NEWS2, which is for adults, so sets for people under 16 were refused. Children's early warning
 charts differ by country, by hospital and by age, so no limits are built in here. A manager sets age bands (from and to, in months, up to 16

@@ -256,13 +256,13 @@ def anonymise(db, clinic, user_id, pid, reason, confirm, request_id=None):
     db.execute("UPDATE external_orders SET note = '', reason = '', ordered_by = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE visits SET reason = '', location = '', note = '', payer_ref = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))
     db.execute("UPDATE lab_alerts SET told = '(removed)' WHERE clinic_id = ? AND patient_id = ? AND told != ''", (cid, pid))
-    db.execute("UPDATE imaging_alerts SET told = '(removed)', action = '(removed)' WHERE clinic_id = ? AND patient_id = ? AND told != ''", (cid, pid))   # 0.159
-    db.execute("UPDATE ambulance_arrivals SET summary = '', crew_name = '(removed)' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))   # 0.160
-    db.execute("UPDATE pressure_ulcers SET site = '(removed)' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))   # 0.163
+    db.execute("UPDATE imaging_alerts SET told = '(removed)', action = '(removed)' WHERE clinic_id = ? AND patient_id = ? AND told != ''", (cid, pid))   # 0.164
+    db.execute("UPDATE ambulance_arrivals SET summary = '', crew_name = '(removed)' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))   # 0.165
+    db.execute("UPDATE pressure_ulcers SET site = '(removed)' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))   # 0.168
     db.execute("""UPDATE handover_entries SET situation = '(removed)', background = '', assessment = '(removed)', recommendation = '(removed)'
-                  WHERE clinic_id = ? AND patient_id = ?""", (cid, pid))   # 0.164
-    db.execute("UPDATE falls_assessments SET reason = '(removed)' WHERE clinic_id = ? AND patient_id = ? AND reason != ''", (cid, pid))   # 0.165
-    db.execute("UPDATE delirium_screens SET reason = '(removed)' WHERE clinic_id = ? AND patient_id = ? AND reason != ''", (cid, pid))   # 0.167
+                  WHERE clinic_id = ? AND patient_id = ?""", (cid, pid))   # 0.169
+    db.execute("UPDATE falls_assessments SET reason = '(removed)' WHERE clinic_id = ? AND patient_id = ? AND reason != ''", (cid, pid))   # 0.170
+    db.execute("UPDATE delirium_screens SET reason = '(removed)' WHERE clinic_id = ? AND patient_id = ? AND reason != ''", (cid, pid))   # 0.172
     db.execute("UPDATE clinic_referrals SET reason = '(removed)' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))      # 0.96
     db.execute("UPDATE patient_problems SET title = '(removed)' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))      # 0.99: the code stays
     db.execute("UPDATE lab_result_changes SET reason = '' WHERE clinic_id = ? AND order_id IN (SELECT id FROM lab_orders WHERE clinic_id = ? AND patient_id = ?)",
@@ -284,18 +284,18 @@ def anonymise(db, clinic, user_id, pid, reason, confirm, request_id=None):
     db.execute("""UPDATE death_reviews SET summary = 'Removed', factors = '' WHERE clinic_id = ?
                   AND death_id IN (SELECT id FROM deaths WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))     # 0.144
     db.execute("""UPDATE perinatal_reviews SET summary = 'Removed', factors = '' WHERE clinic_id = ? AND (death_id IN (SELECT id FROM deaths WHERE clinic_id = ?
-                  AND patient_id = ?) OR birth_id IN (SELECT id FROM births WHERE clinic_id = ? AND patient_id = ?))""", (cid, cid, pid, cid, pid))     # 0.146
+                  AND patient_id = ?) OR birth_id IN (SELECT id FROM births WHERE clinic_id = ? AND patient_id = ?))""", (cid, cid, pid, cid, pid))     # 0.151
     db.execute("""UPDATE civil_notices SET reference = '' WHERE clinic_id = ? AND (death_id IN (SELECT id FROM deaths WHERE clinic_id = ?
-                  AND patient_id = ?) OR birth_id IN (SELECT id FROM births WHERE clinic_id = ? AND patient_id = ?))""", (cid, cid, pid, cid, pid))     # 0.147
-    db.execute("UPDATE blood_groupings SET sample_ref = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.148
-    db.execute("UPDATE sickle_tests SET sample_ref = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.154
-    db.execute("UPDATE sickle_reviews SET note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.154
-    db.execute("UPDATE hiv_cases SET regimen = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.155
+                  AND patient_id = ?) OR birth_id IN (SELECT id FROM births WHERE clinic_id = ? AND patient_id = ?))""", (cid, cid, pid, cid, pid))     # 0.152
+    db.execute("UPDATE blood_groupings SET sample_ref = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.153
+    db.execute("UPDATE sickle_tests SET sample_ref = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.159
+    db.execute("UPDATE sickle_reviews SET note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.159
+    db.execute("UPDATE hiv_cases SET regimen = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.160
     db.execute("UPDATE hiv_counselling SET note = '' WHERE clinic_id = ? AND case_id IN (SELECT id FROM hiv_cases WHERE clinic_id = ? AND patient_id = ?)",
-               (cid, cid, pid))     # 0.155
+               (cid, cid, pid))     # 0.160
     db.execute("""UPDATE anaesthetic_records SET plan_note = '', complications = '' WHERE clinic_id = ?
-                  AND case_id IN (SELECT id FROM theatre_cases WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))     # 0.157
-    db.execute("UPDATE transfusions SET note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.149
+                  AND case_id IN (SELECT id FROM theatre_cases WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))     # 0.162
+    db.execute("UPDATE transfusions SET note = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.154
     db.execute("UPDATE labour_records SET risk_factors = '' WHERE clinic_id = ? AND patient_id = ?", (cid, pid))     # 0.143
     db.execute("""UPDATE labour_observations SET assessment = '', plan = '' WHERE clinic_id = ?
                   AND labour_id IN (SELECT id FROM labour_records WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))     # 0.143
@@ -305,14 +305,14 @@ def anonymise(db, clinic, user_id, pid, reason, confirm, request_id=None):
     db.execute("UPDATE imaging_report_changes SET reason = '' WHERE clinic_id = ? AND order_id IN (SELECT id FROM imaging_orders WHERE clinic_id = ? AND patient_id = ?)",
                (cid, cid, pid))
     db.execute("UPDATE dispenses SET safety_reason = '' WHERE clinic_id = ? AND patient_id = ? AND safety_reason IS NOT NULL", (cid, pid))
-    db.execute("UPDATE repeat_series SET hold_reason = '[removed]' WHERE clinic_id = ? AND patient_id = ? AND hold_reason != ''", (cid, pid))   # 0.173
+    db.execute("UPDATE repeat_series SET hold_reason = '[removed]' WHERE clinic_id = ? AND patient_id = ? AND hold_reason != ''", (cid, pid))   # 0.178
     db.execute("UPDATE repeat_series SET end_reason = '[removed]' WHERE clinic_id = ? AND patient_id = ? AND end_reason != ''", (cid, pid))
     db.execute("""UPDATE repeat_issues SET early_reason = '[removed]' WHERE clinic_id = ? AND early_reason != ''
                   AND series_id IN (SELECT id FROM repeat_series WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))
-    db.execute("UPDATE dispense_owings SET safety_reason = '' WHERE clinic_id = ? AND patient_id = ? AND safety_reason IS NOT NULL", (cid, pid))   # 0.174
+    db.execute("UPDATE dispense_owings SET safety_reason = '' WHERE clinic_id = ? AND patient_id = ? AND safety_reason IS NOT NULL", (cid, pid))   # 0.179
     db.execute("""UPDATE theatre_count_resolutions SET note = '[removed]' WHERE clinic_id = ?
-                  AND case_id IN (SELECT id FROM theatre_cases WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))   # 0.175
-    db.execute("UPDATE theatre_item_uses SET return_reason = '[removed]' WHERE clinic_id = ? AND patient_id = ? AND return_reason != ''", (cid, pid))   # 0.176
+                  AND case_id IN (SELECT id FROM theatre_cases WHERE clinic_id = ? AND patient_id = ?)""", (cid, cid, pid))   # 0.180
+    db.execute("UPDATE theatre_item_uses SET return_reason = '[removed]' WHERE clinic_id = ? AND patient_id = ? AND return_reason != ''", (cid, pid))   # 0.181
     db.execute("UPDATE dispense_owings SET close_reason = '[removed]' WHERE clinic_id = ? AND patient_id = ? AND close_reason != ''", (cid, pid))
     webhooks.redact_patient(db, cid, pid)
     audit.log(db, cid, user_id, "patient.anonymise", "patient", pid, reason[:120])

@@ -1,4 +1,4 @@
-"""Notices to the civil registry (version 0.147). Ghana's Registration of Births and Deaths Act, 2020 (Act 1027) asks the person in charge of a
+"""Notices to the civil registry (version 0.152). Ghana's Registration of Births and Deaths Act, 2020 (Act 1027) asks the person in charge of a
 health facility to notify the District Registrar of each birth in the facility within seven days of the birth (s.16(1)), and the practitioner in
 charge to record each death and notify the District Registrar within seven days (s.23(1)). A foetal death (a stillbirth) is not a birth under the
 Act (s.48); it is registered by the District Registrar on a written certificate signed by a registered medical practitioner or midwife (s.24, s.25).

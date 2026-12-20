@@ -1,4 +1,4 @@
-"""French for version 0.190: hand hygiene observations."""
+"""French for version 0.195: hand hygiene observations."""
 
 STAFF146 = {
     '%(a)s actions in %(o)s opportunities over %(s)s sessions': '%(a)s actions pour %(o)s opportunités sur %(s)s séances',

@@ -1,4 +1,4 @@
-"""Implants and consumables used in a theatre case (version 0.176).
+"""Implants and consumables used in a theatre case (version 0.181).
 
 A manager keeps a theatre price list: a stock item, whether it is an implant or a consumable, and the price of one unit (0 when it is part of
 the operation's price, as under a tariff group). During a case, a clinician records what was used. The stock goes down and the price goes on

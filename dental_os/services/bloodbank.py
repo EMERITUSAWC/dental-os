@@ -1,11 +1,11 @@
-"""Blood groups and blood stock (version 0.148), the first part of transfusion.
+"""Blood groups and blood stock (version 0.153), the first part of transfusion.
 
 A person's group: each grouping sample is recorded with its ABO and RhD group. The group counts as confirmed only when at least two standing
 groupings from samples taken on different days agree; one grouping is "one sample only", and any disagreement is a conflict that stops units from
 being matched until the wrong grouping is struck out.
 
 Blood stock: each unit received is kept with its unit number, product, ABO and RhD group and expiry date. It stays in stock until it is issued for a
-transfusion (0.149) or discarded with a reason. Expired units still in stock are marked, as are units expiring within three days.
+transfusion (0.154) or discarded with a reason. Expired units still in stock are marked, as are units expiring within three days.
 
 Compatibility follows Australian Red Cross Lifeblood's component compatibility tables:
 - red cells: O receives O; A receives A then O; B receives B then O; AB receives AB then O, A or B;
@@ -213,7 +213,7 @@ def recent_units(db, clinic, days=30, now=None):
 
 
 
-# ------------------------------------------------------------------------------------------------------------------- 0.151 prices
+# ------------------------------------------------------------------------------------------------------------------- 0.156 prices
 CODE, CODE_NAME, CODE_CATEGORY = "BLOOD", "Blood unit", "Blood bank"
 
 

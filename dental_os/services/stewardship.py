@@ -1,4 +1,4 @@
-"""Antibiotic stewardship by WHO AWaRe group (version 0.158).
+"""Antibiotic stewardship by WHO AWaRe group (version 0.163).
 
 WHO sorts antibiotics into three groups in its AWaRe classification: Access (first and second choices, with a lower risk of resistance), Watch
 (a higher risk of resistance, to be watched as a priority) and Reserve (last-resort antibiotics). At the UN General Assembly in September 2024,

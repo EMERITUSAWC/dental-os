@@ -1,4 +1,4 @@
-"""Surgical counts for a theatre case (version 0.175): swabs, sharps and instruments.
+"""Surgical counts for a theatre case (version 0.180): swabs, sharps and instruments.
 
 The WHO Surgical Safety Checklist's sign out has the nurse confirm the "completion of instrument, sponge and needle counts". The Pennsylvania
 Patient Safety Authority's advisory on retained surgical items (2009, after the American College of Surgeons, AORN and the Joint Commission)

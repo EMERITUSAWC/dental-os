@@ -1,43 +1,43 @@
-# Changes in 0.162: blood clot (VTE) risk assessment on admission
+# Changes in 0.162: the anaesthetic record
 
-Blood clots in the legs or lungs (venous thromboembolism, VTE) that start in hospital are a common, often preventable cause of harm. Wards (0.81)
-and ward medicines (0.106) had no VTE assessment. This version adds one, built on NICE guideline NG89 (VTE in over 16s: reducing the risk of
-hospital-acquired deep vein thrombosis or pulmonary embolism).
+Theatre (0.87) records the WHO surgical safety steps and the times of each case, but not the anaesthetic itself. This version adds an anaesthetic
+record for each theatre case, built on the WHO-WFSA International Standards for a Safe Practice of Anaesthesia (2018).
 
 ## What changes
 
-- **VTE assessment** page for each inpatient stay or day case going on, for people aged 16 or over: a clinician records the result of the
-  clinic's chosen published tool (VTE risk increased or not, bleeding risk increased or not), the plan (drug prophylaxis, mechanical, both, or
-  none) and whether spoken and written information was given. The first is the assessment on admission; later ones are reassessments.
-- The first dose of drug prophylaxis is recorded with its time.
-- The decision to admit is the emergency department's decision time when the stay began there, otherwise the start of the stay.
-- **VTE assessments** list (`/vte`, linked from the wards page): stays with no assessment yet, with the hours since the decision to admit, and
-  stays where drug prophylaxis is planned but not given 14 hours after it.
-- **VTE report** for up to a year: stays started for people 16 or over, the share assessed and assessed within 24 hours, how many were at
-  increased risk and the share of those given information, and the share of drug prophylaxis planned at admission that started within 14 hours,
-  with the median hours.
+- **Anaesthetic record** for each case, linked from the theatre day list and the person's theatre page (clinical staff only):
+  - the pre-anaesthesia assessment: ASA class 1 to 6, an emergency mark, a difficult airway mark, consent, the plan (general, spinal, epidural,
+    regional block, sedation, local with monitoring) and a short note; it can be changed until the anaesthetic starts;
+  - the check of the equipment and medicines;
+  - the start of the anaesthetic;
+  - readings: oxygen saturation and heart rate every time, blood pressure, end-tidal carbon dioxide and temperature when taken;
+  - drugs given, with the dose;
+  - the end of the anaesthetic with any complications;
+  - the handover to a named member of clinical staff, with a pain score from 0 to 10.
+- The record shows what is still missing and every gap of more than five minutes without a blood pressure, from the start to the end (or to now
+  while the anaesthetic goes on).
+- **Anaesthetic records report** (`/theatre/anaesthesia-report`): for cases done in a period, how many have a record, a start and end, no blood
+  pressure gap, a handover, and a complication.
 
 ## Rules the code keeps
 
-- Only clinical staff; only on an inpatient stay or day case going on; only for a person with a date of birth who is 16 or over.
-- Prophylaxis is planned only when the VTE risk is increased, and then only after the information is given.
-- An assessment cannot be before the stay began or before the last assessment. One assessment on admission per stay.
-- The first dose needs a plan with drug prophylaxis, cannot be before that assessment, and is recorded once.
-- The database refuses prophylaxis without increased risk, prophylaxis without information, a second assessment on admission and a second first
-  dose.
-- The activity log gives the result and the plan, never a note.
+- The anaesthetic cannot start without an assessment with consent and a check, nor before both, nor before the person came into theatre.
+- Readings and drugs only between the start and the end; one reading a minute; both blood pressure numbers or neither, diastolic below systolic.
+- The end cannot come before the last reading or drug; the handover only after the end, once, to someone else on the clinical staff.
+- The database refuses a start without a check, an end without a start, a handover without an end, and a record without consent.
+- The activity log says what happened, never a reading, a drug, a note or a complication (it only marks that there were complications).
+  Anonymising a person clears the assessment note and the complications.
 
 ## Sources
 
-- NICE NG89, recommendations 1.1.2 and 1.1.5: assess all medical, surgical and trauma patients for VTE and bleeding risk as soon as possible after
-  admission or by the time of the first consultant review, using a published tool; 1.1.3 and 1.1.6: weigh VTE risk against bleeding risk; 1.1.4:
-  for medical patients start drug prophylaxis as soon as possible and within 14 hours of a decision to admit; 1.1.8: reassess at consultant
-  review or if the condition changes; 1.2.2: give spoken and written information before prophylaxis is offered.
-- The 24 hour figure in the report is a measure for the clinic's own review, not a NICE rule.
+- Gelb AW and others, World Health Organization-World Federation of Societies of Anaesthesiologists (WHO-WFSA) International Standards for a
+  Safe Practice of Anesthesia, Canadian Journal of Anesthesia 2018 (doi 10.1007/s12630-018-1111-5): assessment, plan and consent before the
+  anaesthetic; checks of equipment and medicines; continuous pulse oximetry and heart rate; blood pressure usually at least every five minutes;
+  a record of each anaesthetic with the assessment, plan and complications; handover in recovery; postoperative pain addressed.
 
 ## Not in this version
 
-- The tool's questions are not built in (each clinic records the result of the tool it has chosen); no drug, dose or stocking type; no link to
-  ward medicine rounds; no reminder at consultant review; no children's assessment.
+- No link from drugs to the pharmacy stock or prescriptions, no fluids or blood loss on the anaesthetic chart (the fluid balance and the
+  transfusion pages hold those), no recovery-room scores or discharge criteria, no device feed from monitors.
 
-Tests: `tests/test_v162.py` (11). 57 deliberate breaks of the new code: 56 caught after 4 tests were added for 16 that first got through. The one left drops the filter for the assessment on admission in the report, which changes nothing, because the first assessment on a stay is always the one on admission.
+Tests: `tests/test_v162.py` (13). Tests near the change (186) passed on SQLite. 61 deliberate breaks of the new code: all caught, after 5 tests were added for the 9 that first got through.

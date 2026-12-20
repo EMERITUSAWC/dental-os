@@ -1,218 +1,284 @@
-"""v0.181: the recovery room. After the person leaves the theatre a clinician records the arrival in recovery, scores the person on the five
-Aldrete criteria (StatPearls, Table 1) and records where they went; leaving for a ward, the day unit or home needs the latest score to be 8
-or more (StatPearls: "A score of 8 or higher indicates that a patient is suitable for discharge from the PACU"); intensive care or back to
-theatre can be at any score. All data here is made up."""
-from tests.test_v180 import Svc as Base
-from tests.test_v87 import mins, stamp, DAY
-from dental_os.services import merge, privacy, recovery as R, theatre as T
+"""v0.181: implants and consumables used in a theatre case. A manager keeps a theatre price list; a clinician records what was used; stock goes
+down and the price goes on the account; an implant is one unit from the lot picked, in date and not recalled, with its lot (typed from the
+label when the delivery has no batch number), serial, device identifier and site; a manager can take a use back; everyone given an implant
+from a lot can be found (UK device regulation response, chapter 11; EU MDR article 27(9)). All data here is made up."""
+import datetime
 
-GOOD = {"activity": 2, "respiration": 2, "circulation": 2, "consciousness": 1, "oxygenation": 2}
-LOW = {"activity": 1, "respiration": 1, "circulation": 2, "consciousness": 1, "oxygenation": 2}
+from tests.test_v180 import Svc as Base, mins
+from dental_os.services import billing, money, periodlock, privacy, stock as ST, theatre as T, theatreitems as TI
 
 
 class Svc(Base):
-    def rrefused(self, fn, *a, **kw):
+    def setUp(self):
+        super().setUp()
+        self.hip = ST.save_item(self.conn, self.clinic, 1, None, "Hip stem size 3", unit="each")
+        self.gauze = ST.save_item(self.conn, self.clinic, 1, None, "Gauze swab pack", unit="pack")
+        self.lot_a = ST.move(self.conn, self.clinic, 1, self.hip, "receive", 3, unit_cost_p=100, batch_no="lot-a1",
+                             expires_on=(datetime.date.today() + datetime.timedelta(days=400)).isoformat())
+        self.lot_b = ST.move(self.conn, self.clinic, 1, self.hip, "receive", 2, unit_cost_p=100)
+        ST.move(self.conn, self.clinic, 1, self.gauze, "receive", 50, unit_cost_p=5, batch_no="G1")
+        TI.set_price(self.conn, self.clinic, self.user("mgr"), self.hip, "implant", "500")
+        TI.set_price(self.conn, self.clinic, self.user("mgr"), self.gauze, "consumable", "2")
         self.conn.commit()
-        tabs = ("recovery_stays", "recovery_scores")
+
+    def p(self, text):
+        return money.parse_money(text, self.clinic["currency"])
+
+    def balance(self, pid=1):
+        return billing.totals(self.conn, 1, pid)["balance"]
+
+    def irefused(self, fn, *a, **kw):
+        self.conn.commit()
+        tabs = ("theatre_item_uses", "theatre_use_batches", "stock_moves", "procedures", "theatre_item_prices")
         snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
-        if fn not in (R.report,):
-            kw.setdefault("now", mins(400))
         with self.assertRaises(T.TheatreError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
         self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
         return str(cm.exception)
 
-    def out(self, pid=1, theatre=None, start=60, surgeon=None):
-        """A case run to patient out: in at start-10, out at start+50."""
-        cid = self.in_room(pid, theatre, start, surgeon)
-        self.run_to(cid, "patient_out", base=start - 10, skip=1)
+
+class PriceList(Svc):
+    def test_price_list(self):
+        m = self.user("mgr")
+        self.assertIn("Only a manager", self.irefused(TI.set_price, self.user("dent"), self.hip, "implant", "5"))
+        for bad in (9999, None, True, str(self.hip)):
+            self.assertIn("Pick a stock item", self.irefused(TI.set_price, m, bad, "implant", "5"))
+        self.assertIn("implant or a consumable", self.irefused(TI.set_price, m, self.hip, "device", "5"))
+        self.assertNotEqual(self.irefused(TI.set_price, m, self.hip, "implant", "five"), "")
+        TI.set_price(self.conn, self.clinic, m, self.hip, "implant", "650", active=True)
+        TI.set_price(self.conn, self.clinic, m, self.gauze, "consumable", "0", active=False)
         self.conn.commit()
-        return cid
-
-    def stay(self, cid, at=115):
-        sid = R.arrive(self.conn, self.clinic, self.user("asst"), cid, stamp(mins(at)), now=mins(400))
+        rows = {r["item_id"]: r for r in TI.price_list(self.conn, 1)}
+        self.assertEqual((rows[self.hip]["unit_price_p"], rows[self.gauze]["unit_price_p"], rows[self.gauze]["active"]), (self.p("650"), 0, 0))
+        self.assertEqual([r["item_id"] for r in TI.price_list(self.conn, 1, active_only=True)], [self.hip])
+        self.assertEqual(TI.price_list(self.conn, 2), [])
+        other_item = ST.save_item(self.conn, self.other, 1, None, "Other clinic stem", unit="each")
+        off_item = ST.save_item(self.conn, self.clinic, 1, None, "Old stem", unit="each")
+        self.conn.execute("UPDATE stock_items SET active = 0 WHERE id = ?", (off_item,))
         self.conn.commit()
-        return sid
-
-    def mark(self, sid, values=None, at=130):
-        n = R.score(self.conn, self.clinic, self.user("asst"), sid, dict(values or GOOD), stamp(mins(at)), now=mins(400))
-        self.conn.commit()
-        return n
+        for bad in (other_item, off_item):
+            self.assertIn("Pick a stock item", self.irefused(TI.set_price, m, bad, "implant", "5"))
+        self.assertEqual(self.count("theatre_item_prices"), 2)
 
 
-class Arrival(Svc):
-    def test_arrival(self):
+class Using(Svc):
+    def test_an_implant_from_the_lot_picked(self):
+        cid = self.in_theatre()
         a = self.user("asst")
-        live = self.in_room()
-        self.assertIn("after leaving the theatre", self.rrefused(R.arrive, a, live))
-        cid = self.out(pid=2, theatre=self.t2, start=60, surgeon=self.second)          # out at 110
-        self.assertIn("clinical staff", self.rrefused(R.arrive, self.user("desk"), cid))
-        self.assertIn("not found", self.rrefused(R.arrive, a, 9999))
-        self.assertIn("not found", self.rrefused(R.arrive, a, True))
-        self.assertIn("before the person left", self.rrefused(R.arrive, a, cid, stamp(mins(109))))
-        self.assertIn("future", self.rrefused(R.arrive, a, cid, stamp(mins(401))))
-        sid = self.stay(cid, at=110)
-        row = R.get(self.conn, 1, sid)
-        self.assertEqual((row["case_id"], row["patient_id"], row["arrived_at"], row["discharged_at"]), (cid, 2, stamp(mins(110)), None))
-        self.assertEqual(R.for_case(self.conn, 1, cid)["id"], sid)
-        self.assertIsNone(R.for_case(self.conn, 1, live))
-        self.assertIn("already has a recovery stay", self.rrefused(R.arrive, a, cid))
-        self.assertIsNone(R.get(self.conn, 2, sid))
+        self.assertIn("clinical staff", self.irefused(TI.use, self.user("desk"), cid, self.hip, 1, self.lot_a))
+        self.assertIn("price list", self.irefused(TI.use, a, cid, self.gauze + 999, 1, self.lot_a))
+        self.assertIn("one implant at a time", self.irefused(TI.use, a, cid, self.hip, 2, self.lot_a))
+        for bad in (None, 9999, True, str(self.lot_a)):
+            self.assertIn("Pick the lot", self.irefused(TI.use, a, cid, self.hip, 1, bad))
+        self.assertIn("type the lot number", self.irefused(TI.use, a, cid, self.hip, 1, self.lot_b).lower())
+        self.assertNotEqual(self.irefused(TI.use, a, cid, self.hip, 1, self.lot_b, lot="bad lot!"), "")
+        self.assertIn("60 characters", self.irefused(TI.use, a, cid, self.hip, 1, self.lot_a, serial="x" * 61))
+        self.assertIn("120 characters", self.irefused(TI.use, a, cid, self.hip, 1, self.lot_a, udi="x" * 121))
+        self.assertIn("60 characters", self.irefused(TI.use, a, cid, self.hip, 1, self.lot_a, site="x" * 61))
+        uid = TI.use(self.conn, self.clinic, a, cid, self.hip, 1, self.lot_a, serial=" SN-1 ", udi="(01)0123", site="Left  hip", now=mins(80))
+        self.conn.commit()
+        r = TI.for_case(self.conn, 1, cid)[0]
+        self.assertEqual((r["id"], r["kind"], r["qty"], r["lot"], r["serial"], r["udi"], r["site"], r["amount_p"], r["used_by"], r["status"]),
+                         (uid, "implant", 1, "LOT-A1", "SN-1", "(01)0123", "Left hip", self.p("500"), a["id"], "used"))
+        self.assertEqual(ST.level(self.conn, 1, self.hip), 4)
+        self.assertEqual([(b["batch_no"], b["qty"]) for b in ST.batches(self.conn, 1, self.hip) if b["id"] == self.lot_a], [("LOT-A1", 2)])
+        self.assertEqual(self.balance(), self.p("500"))
+        kept = TI.use(self.conn, self.clinic, a, cid, self.hip, 1, self.lot_a, lot="OTHER-9", now=mins(80))
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT lot FROM theatre_item_uses WHERE id = ?", (kept,)).fetchone()[0], "LOT-A1")
+        TI.take_back(self.conn, self.clinic, self.user("mgr"), kept, "Recorded twice")
+        self.conn.commit()
+        typed = TI.use(self.conn, self.clinic, a, cid, self.hip, 1, self.lot_b, lot="xy-77", now=mins(81))
+        self.conn.commit()
+        left = {b["id"]: b["qty"] for b in ST.batches(self.conn, 1, self.hip)}
+        self.assertEqual((left[self.lot_a], left[self.lot_b]), (2, 1))
+        self.assertEqual(self.conn.execute("SELECT lot FROM theatre_item_uses WHERE id = ?", (typed,)).fetchone()[0], "XY-77")
+        self.assertEqual(self.conn.execute("SELECT batch_move_id, qty FROM theatre_use_batches WHERE use_id = ?", (typed,)).fetchone()[:], (self.lot_b, 1))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'theatre.item_use'").fetchone()[0], "implant, 1 units")
+        TI.use(self.conn, self.clinic, a, cid, self.gauze, 3, now=mins(82))
+        self.conn.commit()
+        self.assertEqual([r["lot"] for r in TI.implants_for_patient(self.conn, 1, 1)], ["LOT-A1", "XY-77"])
+
+    def test_an_item_off_the_list_cannot_be_used(self):
+        cid = self.in_theatre()
+        TI.set_price(self.conn, self.clinic, self.user("mgr"), self.gauze, "consumable", "2", active=False)
+        self.conn.commit()
+        self.assertIn("price list", self.irefused(TI.use, self.user("asst"), cid, self.gauze, 1))
+        TI.set_price(self.conn, self.clinic, self.user("mgr"), self.gauze, "consumable", "2", active=True)
+        self.conn.execute("UPDATE stock_items SET active = 0 WHERE id = ?", (self.gauze,))
+        self.conn.commit()
+        self.assertIn("price list", self.irefused(TI.use, self.user("asst"), cid, self.gauze, 1))
+
+    def test_a_recalled_or_empty_lot_cannot_be_picked(self):
+        cid = self.in_theatre()
+        ST.recall(self.conn, self.clinic, self.user("mgr"), self.hip, self.lot_a)
+        self.conn.commit()
+        self.assertIn("Pick the lot", self.irefused(TI.use, self.user("asst"), cid, self.hip, 1, self.lot_a))
+
+    def test_consumables(self):
+        cid = self.in_theatre()
+        a = self.user("asst")
+        for bad in (0, 1000, None, "3", True):
+            self.assertIn("from 1 to 999", self.irefused(TI.use, a, cid, self.gauze, bad))
+        self.assertIn("goes with an implant", self.irefused(TI.use, a, cid, self.gauze, 3, lot="G1"))
+        self.assertIn("goes with an implant", self.irefused(TI.use, a, cid, self.gauze, 3, serial="S"))
+        self.assertIn("goes with an implant", self.irefused(TI.use, a, cid, self.gauze, 3, udi="U"))
+        self.assertNotEqual(self.irefused(TI.use, a, cid, self.gauze, 60), "")
+        uid = TI.use(self.conn, self.clinic, a, cid, self.gauze, 3, now=mins(80))
+        self.conn.commit()
+        r = TI.for_case(self.conn, 1, cid)[0]
+        self.assertEqual((r["kind"], r["qty"], r["lot"], r["amount_p"]), ("consumable", 3, None, self.p("6")))
+        self.assertEqual(ST.level(self.conn, 1, self.gauze), 47)
+        self.assertEqual(self.conn.execute("SELECT batch_no, qty FROM theatre_use_batches WHERE use_id = ?", (uid,)).fetchone()[:], ("G1", 3))
+        TI.set_price(self.conn, self.clinic, self.user("mgr"), self.gauze, "consumable", "0")
+        TI.use(self.conn, self.clinic, a, cid, self.gauze, 2, now=mins(81))
+        self.conn.commit()
+        self.assertIsNone(TI.for_case(self.conn, 1, cid)[1]["procedure_id"])
+        self.assertEqual(self.balance(), self.p("6"))
+
+    def test_only_while_in_theatre(self):
+        booked = self.book(start=200, minutes=30)
+        self.conn.commit()
+        self.assertIn("in theatre", self.irefused(TI.use, self.user("asst"), booked, self.gauze, 1))
+        self.assertIn("not found", self.irefused(TI.use, self.user("asst"), 9999, self.gauze, 1))
+        self.assertIn("not found", self.irefused(TI.use, self.user("asst"), True, self.gauze, 1))
+        cid = self.in_theatre()
+        self.run_to(cid, "patient_out", skip=1)
+        self.conn.commit()
+        self.assertIn("in theatre", self.irefused(TI.use, self.user("asst"), cid, self.gauze, 1))
+
+    def test_a_closed_period(self):
+        cid = self.in_theatre()
+        periodlock.set_lock(self.conn, self.clinic, 1, (datetime.date.today() - datetime.timedelta(days=1)).isoformat(), "Closed")
+        self.conn.commit()
+        self.assertNotEqual(self.irefused(TI.use, self.user("asst"), cid, self.gauze, 1, now=datetime.datetime.combine(
+            datetime.date.today() - datetime.timedelta(days=2), datetime.time(9))), "")
+
+
+class TakingBack(Svc):
+    def test_take_back(self):
+        cid = self.in_theatre()
+        a, m = self.user("asst"), self.user("mgr")
+        uid = TI.use(self.conn, self.clinic, a, cid, self.hip, 1, self.lot_a, serial="SN-1", now=mins(80))
+        cons = TI.use(self.conn, self.clinic, a, cid, self.gauze, 4, now=mins(80))
+        self.conn.commit()
+        self.assertIn("Only a manager", self.irefused(TI.take_back, self.user("dent"), uid, "Dropped"))
+        self.assertIn("not found", self.irefused(TI.take_back, m, 9999, "Dropped"))
+        self.assertIn("Say why", self.irefused(TI.take_back, m, uid, "no"))
+        self.assertIn("200 characters", self.irefused(TI.take_back, m, uid, "x" * 201))
+        TI.take_back(self.conn, self.clinic, m, uid, "Wrong  size opened")
+        TI.take_back(self.conn, self.clinic, m, cons, "Not opened")
+        self.conn.commit()
+        r = TI.for_case(self.conn, 1, cid)[0]
+        self.assertEqual((r["status"], r["return_reason"], r["returned_by"]), ("returned", "Wrong size opened", m["id"]))
+        self.assertEqual((ST.level(self.conn, 1, self.hip), ST.level(self.conn, 1, self.gauze)), (5, 50))
+        self.assertEqual(self.balance(), 0)
+        self.assertIn("already taken back", self.irefused(TI.take_back, m, uid, "Again"))
+        self.assertEqual(TI.implants_for_patient(self.conn, 1, 1), [])
+        self.assertEqual(TI.by_lot(self.conn, 1, "LOT-A1"), [])
+        self.assertNotIn("size", " ".join(r[0] or "" for r in self.conn.execute("SELECT detail FROM audit_log")))
+
+
+class Lots(Svc):
+    def test_find_by_lot_and_records(self):
+        cid = self.in_theatre()
+        TI.use(self.conn, self.clinic, self.user("asst"), cid, self.hip, 1, self.lot_a, serial="SN-1", site="Left hip", now=mins(80))
+        self.conn.commit()
+        rows = TI.by_lot(self.conn, 1, " lot-a1 ")
+        self.assertEqual([(r["patient_id"], r["serial"], r["first_name"]) for r in rows], [(1, "SN-1", "Ama")])
+        self.assertEqual(TI.by_lot(self.conn, 2, "LOT-A1"), [])
+        self.assertEqual(TI.by_lot(self.conn, 1, ""), [])
         with self.assertRaises(T.TheatreError):
-            R.arrive(self.conn, self.other, self.user("mgr2"), cid, now=mins(400))
-        self.conn.rollback()
+            TI.by_lot(self.conn, 1, "bad lot!")
+        self.assertIn("theatre_item_uses", privacy.DIRECT)
+        self.assertEqual(privacy.CHILD["theatre_use_batches"], ("use_id", "theatre_item_uses"))
 
-
-class Scores(Svc):
-    def test_scores(self):
-        a = self.user("asst")
-        sid = self.stay(self.out())
-        self.assertIn("clinical staff", self.rrefused(R.score, self.user("desk"), sid, GOOD))
-        self.assertIn("not found", self.rrefused(R.score, a, sid + 50, GOOD))
-        for bad in (dict(GOOD, activity=3), dict(GOOD, activity=-1), dict(GOOD, oxygenation="2"), dict(GOOD, consciousness=True),
-                    {k: v for k, v in GOOD.items() if k != "circulation"}, None, "good"):
-            self.assertIn("five criteria", self.rrefused(R.score, a, sid, bad))
-        self.assertIn("before the person arrived", self.rrefused(R.score, a, sid, GOOD, stamp(mins(114))))
-        self.assertIn("future", self.rrefused(R.score, a, sid, GOOD, stamp(mins(401))))
-        first = self.mark(sid, LOW, at=120)
-        self.mark(sid, GOOD, at=140)
-        rows = R.scores(self.conn, 1, sid)
-        self.assertEqual([(r["id"], r["total"]) for r in rows][:1], [(first, 7)])
-        self.assertEqual([r["total"] for r in rows], [7, 9])
-        self.assertEqual(R.latest(self.conn, 1, sid)["total"], 9)
-        self.assertEqual(R.latest(self.conn, 1, sid, mins(130))["total"], 7)
-        self.assertIsNone(R.latest(self.conn, 1, sid, mins(119)))
-        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'recovery.score' ORDER BY id")], ["7", "9"])
-        self.mark(sid, dict(GOOD, activity=1), at=125)          # entered last, timed earlier
-        self.assertEqual([r["total"] for r in R.scores(self.conn, 1, sid)], [7, 8, 9])
-        self.assertEqual(R.latest(self.conn, 1, sid)["total"], 9)
-
-    def test_criteria_wording(self):
-        self.assertEqual([k for k, _l, _w in R.CRITERIA], ["activity", "respiration", "circulation", "consciousness", "oxygenation"])
-        words = dict((k, w) for k, _l, w in R.CRITERIA)
-        self.assertEqual(words["oxygenation"][2], "Able to maintain O2 saturation >92% on room air")
-        self.assertEqual(words["circulation"][0], "Blood pressure +/- 50% or more of the preanesthetic level")
-        self.assertEqual(R.DISCHARGE_SCORE, 8)
-
-
-class Discharge(Svc):
-    def test_discharge_needs_8(self):
-        a = self.user("asst")
-        sid = self.stay(self.out())
-        self.assertIn("Score the person", self.rrefused(R.discharge, a, sid, "ward", stamp(mins(150))))
-        self.mark(sid, LOW, at=120)
-        self.assertIn("below 8", self.rrefused(R.discharge, a, sid, "home", stamp(mins(150))))
-        self.mark(sid, dict(LOW, respiration=2), at=130)           # 8
-        self.assertIn("below 8", self.rrefused(R.discharge, a, sid, "ward", stamp(mins(125))))      # the 8 was later than that
-        self.assertIn("from the list", self.rrefused(R.discharge, a, sid, "garden", stamp(mins(150))))
-        self.assertIn("clinical staff", self.rrefused(R.discharge, self.user("desk"), sid, "ward"))
-        self.assertIn("before they arrived", self.rrefused(R.discharge, a, sid, "ward", stamp(mins(114))))
-        self.assertIn("future", self.rrefused(R.discharge, a, sid, "ward", stamp(mins(401))))
-        R.discharge(self.conn, self.clinic, a, sid, "ward", stamp(mins(150)), now=mins(400))
+    def test_anonymising_removes_the_reason(self):
+        cid = self.in_theatre()
+        uid = TI.use(self.conn, self.clinic, self.user("asst"), cid, self.gauze, 2, now=mins(80))
+        TI.take_back(self.conn, self.clinic, self.user("mgr"), uid, "Opened for Mrs Mensah by mistake")
+        self.run_to(cid, "patient_out", skip=1)
+        self.conn.execute("UPDATE visits SET status = 'finished', ended_at = '2026-12-08 18:00', disposition = 'home'")
         self.conn.commit()
-        row = R.get(self.conn, 1, sid)
-        self.assertEqual((row["discharged_at"], row["destination"], row["discharge_score"]), (stamp(mins(150)), "ward", 8))
-        self.assertIn("already left", self.rrefused(R.discharge, a, sid, "home"))
-        self.assertIn("left recovery", self.rrefused(R.score, a, sid, GOOD))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'recovery.discharge'").fetchone()[0], "ward")
-
-    def test_more_care_at_any_score(self):
-        a = self.user("asst")
-        s1 = self.stay(self.out())
-        R.discharge(self.conn, self.clinic, a, s1, "icu", stamp(mins(120)), now=mins(400))
-        s2 = self.stay(self.out(pid=2, theatre=self.t2, start=60, surgeon=self.second))
-        self.mark(s2, LOW, at=120)
-        R.discharge(self.conn, self.clinic, a, s2, "theatre", stamp(mins(125)), now=mins(400))
+        privacy.anonymise(self.conn, self.clinic, 1, 1, "Asked to be forgotten", "ANONYMISE")
         self.conn.commit()
-        self.assertEqual((R.get(self.conn, 1, s1)["discharge_score"], R.get(self.conn, 1, s2)["discharge_score"]), (None, 7))
+        self.assertEqual(TI.for_case(self.conn, 1, cid)[0]["return_reason"], "[removed]")
 
-
-class Board(Svc):
-    def test_board_and_report(self):
-        a = self.user("asst")
-        s1 = self.stay(self.out(), at=112)
-        s2 = self.stay(self.out(pid=2, theatre=self.t2, start=60, surgeon=self.second), at=115)
-        self.mark(s1, LOW, at=118)
-        self.mark(s2, GOOD, at=120)
-        b = R.board(self.conn, self.clinic, now=mins(160))
-        self.assertEqual([(r["id"], r["minutes"], r["score"], r["ready"]) for r in b], [(s1, 48, 7, False), (s2, 45, 9, True)])
-        R.discharge(self.conn, self.clinic, a, s2, "day_unit", stamp(mins(145)), now=mins(400))
+    def test_database_rules(self):
+        cid = self.in_theatre()
+        imp = TI.use(self.conn, self.clinic, self.user("asst"), cid, self.hip, 1, self.lot_a, now=mins(80))
+        con = TI.use(self.conn, self.clinic, self.user("asst"), cid, self.gauze, 2, now=mins(80))
         self.conn.commit()
-        self.assertEqual([r["id"] for r in R.board(self.conn, self.clinic, now=mins(160))], [s1])
-        self.assertEqual(R.board(self.conn, self.other, now=mins(160)), [])
-        r = R.report(self.conn, self.clinic, DAY, DAY)
-        self.assertEqual((r["stays"], r["left"], r["still_in"], r["median_minutes"], r["destinations"]["day_unit"], r["destinations"]["ward"]),
-                         (2, 1, 1, 30, 1, 0))
-        self.assertEqual(R.report(self.conn, self.clinic, "2026-12-09", "2026-12-09")["stays"], 0)
-        self.assertEqual(R.report(self.conn, self.clinic, "2026-12-07", "2026-12-07")["stays"], 0)
-        self.assertIsNone(R.report(self.conn, self.other, DAY, DAY)["median_minutes"])
-        self.assertIn("comes after", self.rrefused(R.report, "2026-12-09", DAY))
-        self.assertIn("one year", self.rrefused(R.report, "2025-01-01", DAY))
-
-
-class Rules(Svc):
-    def test_database_privacy_and_merge(self):
-        sid = self.stay(self.out(pid=2))
-        sc = self.mark(sid, LOW)
-        bad = [("UPDATE recovery_scores SET total = 9 WHERE id = ?", (sc,)),
-               ("UPDATE recovery_scores SET activity = 3, total = total + 2 WHERE id = ?", (sc,)),
-               ("UPDATE recovery_stays SET discharged_at = '2026-12-08 12:00' WHERE id = ?", (sid,)),
-               ("UPDATE recovery_stays SET discharged_at = '2026-12-08 09:00', destination = 'icu' WHERE id = ?", (sid,)),
-               ("UPDATE recovery_stays SET discharged_at = '2026-12-08 12:00', destination = 'ward', discharge_score = 7 WHERE id = ?", (sid,)),
-               ("UPDATE recovery_stays SET discharged_at = '2026-12-08 12:00', destination = 'garden', discharge_score = 9 WHERE id = ?", (sid,)),
-               ("INSERT INTO recovery_stays(clinic_id, case_id, patient_id, arrived_at, arrived_by) SELECT clinic_id, case_id, patient_id, arrived_at, arrived_by FROM recovery_stays WHERE id = ?", (sid,))]
+        bad = [("UPDATE theatre_item_uses SET qty = 2, amount_p = 2 * unit_price_p WHERE id = ?", (imp,)),
+               ("UPDATE theatre_item_uses SET lot = NULL WHERE id = ?", (imp,)),
+               ("UPDATE theatre_item_uses SET lot = '' WHERE id = ?", (imp,)),
+               ("UPDATE theatre_item_uses SET lot = 'X' WHERE id = ?", (con,)),
+               ("UPDATE theatre_item_uses SET serial = 'X' WHERE id = ?", (con,)),
+               ("UPDATE theatre_item_uses SET udi = 'X' WHERE id = ?", (con,)),
+               ("UPDATE theatre_item_uses SET amount_p = amount_p + 1 WHERE id = ?", (con,)),
+               ("UPDATE theatre_item_uses SET qty = 0, amount_p = 0 WHERE id = ?", (con,)),
+               ("UPDATE theatre_item_uses SET qty = 1000, amount_p = 1000 * unit_price_p WHERE id = ?", (con,)),
+               ("UPDATE theatre_item_uses SET kind = 'other' WHERE id = ?", (con,)),
+               ("UPDATE theatre_item_uses SET status = 'returned' WHERE id = ?", (con,)),
+               ("UPDATE theatre_item_uses SET status = 'gone' WHERE id = ?", (con,)),
+               ("UPDATE theatre_item_uses SET status = 'returned', returned_at = '2026-01-01' WHERE id = ?", (con,)),
+               ("UPDATE theatre_item_uses SET unit_price_p = -1, amount_p = -2 WHERE id = ?", (con,)),
+               ("UPDATE theatre_item_prices SET kind = 'device' WHERE item_id = ?", (self.hip,)),
+               ("UPDATE theatre_item_prices SET unit_price_p = -1 WHERE item_id = ?", (self.hip,)),
+               ("UPDATE theatre_item_prices SET active = 2 WHERE item_id = ?", (self.hip,)),
+               ("INSERT INTO theatre_item_prices(clinic_id, item_id, kind, unit_price_p) VALUES (1, ?, 'implant', 1)", (self.hip,)),
+               ("INSERT INTO theatre_use_batches(clinic_id, use_id, batch_move_id, use_move_id, qty) SELECT clinic_id, use_id, batch_move_id, use_move_id, qty FROM theatre_use_batches WHERE use_id = ?", (imp,)),
+               ("UPDATE theatre_use_batches SET qty = 0 WHERE use_id = ?", (imp,))]
         for sql, args in bad:
             with self.assertRaises(Exception, msg=sql):
                 self.conn.execute(sql, args)
             self.conn.rollback()
-        self.conn.execute("UPDATE recovery_stays SET discharged_at = '2026-12-08 12:00', destination = 'icu' WHERE id = ?", (sid,))
-        self.conn.rollback()
-        self.assertIn("recovery_stays", privacy.DIRECT)
-        self.assertEqual(privacy.CHILD["recovery_scores"], ("stay_id", "recovery_stays"))
-        merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 1, 2, confirm=True)
-        self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT patient_id FROM recovery_stays WHERE id = ?", (sid,)).fetchone()[0], 1)
 
 
 class Pages(Svc):
     def test_pages(self):
         from dental_os.services import visits as V
         from dental_os.services.timeutil import now_local
-        import datetime
         now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
-        start = (now - datetime.timedelta(minutes=90)).strftime("%Y-%m-%d %H:%M")
-        cid = T.book(self.conn, self.clinic, self.user(), 1, self.t1, "Hip replacement", "elective", self.surgeon, start, 60, now=now - datetime.timedelta(minutes=120))
-        V.arrive(self.conn, self.clinic, 1, 1, "day_case", now=now - datetime.timedelta(minutes=100))
-        for i, name in enumerate(T.STEPS):
-            getattr(T, name)(self.conn, self.clinic, self.user(), cid, now=now - datetime.timedelta(minutes=80 - 5 * i))
+        start = (now - datetime.timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M")
+        cid = T.book(self.conn, self.clinic, self.user(), 1, self.t1, "Hip replacement", "elective", self.surgeon, start, 60, now=now - datetime.timedelta(minutes=60))
+        V.arrive(self.conn, self.clinic, 1, 1, "day_case", now=now - datetime.timedelta(minutes=50))
+        T.bring_in(self.conn, self.clinic, self.user(), cid, now=now - datetime.timedelta(minutes=10))
         self.conn.commit()
-        asst, desk = self.login("asst"), self.login("desk")
-        day = self.page(asst, "/theatre?date=" + start[:10])
-        self.assertIn("/theatre/recovery", day)
-        self.assertIn(f"/theatre/case/{cid}/recovery", day)
-        self.assertNotEqual(desk.get("/theatre/recovery").status_code, 200)
-        self.assertIn("Nobody is in recovery", self.page(asst, "/theatre/recovery"))
-        self.post(asst, f"/theatre/case/{cid}/recovery", {"at": ""})
-        sid = self.conn.execute("SELECT id FROM recovery_stays").fetchone()[0]
-        out = self.post(asst, f"/theatre/case/{cid}/recovery", {}, follow_redirects=True).get_data(as_text=True)
-        self.assertIn("already has a recovery stay", out)
-        page = self.page(asst, f"/theatre/recovery/{sid}")
-        self.assertIn("Able to maintain O2 saturation &gt;92% on room air", page)
-        self.assertIn("Not scored yet", self.page(asst, "/theatre/recovery"))
-        out = self.post(asst, f"/theatre/recovery/{sid}/score", dict({k: str(v) for k, v in LOW.items()}, activity="x"), follow_redirects=True).get_data(as_text=True)
-        self.assertIn("five criteria", out)
-        self.post(asst, f"/theatre/recovery/{sid}/score", {k: str(v) for k, v in LOW.items()})
-        out = self.post(asst, f"/theatre/recovery/{sid}/discharge", {"destination": "home"}, follow_redirects=True).get_data(as_text=True)
-        self.assertIn("below 8", out)
-        self.post(asst, f"/theatre/recovery/{sid}/score", {k: str(v) for k, v in GOOD.items()})
-        self.assertIn("Ready to leave", self.page(asst, "/theatre/recovery"))
-        self.post(asst, f"/theatre/recovery/{sid}/discharge", {"destination": "home"})
-        page = self.page(asst, f"/theatre/recovery/{sid}")
-        self.assertIn("Left recovery", page)
-        self.assertNotIn("Record the score", page)
-        for url in ("/theatre/recovery/9999", ):
-            self.assertEqual(asst.get(url).status_code, 404)
-        self.assertEqual(self.post(asst, "/theatre/recovery/9999/score", {}).status_code, 404)
-        self.assertEqual(self.post(asst, "/theatre/recovery/9999/discharge", {}).status_code, 404)
-        self.assertIn("Median minutes in recovery", self.page(asst, f"/theatre/report?start={start[:10]}&end={start[:10]}"))
+        asst, mgr = self.login("asst"), self.login("mgr")
+        self.assertIn(f"/theatre/case/{cid}/items", self.page(asst, "/theatre/patient/1"))
+        day = self.page(mgr, "/theatre?date=" + start[:10])
+        self.assertIn(f"/theatre/case/{cid}/items", day)
+        self.assertIn("/theatre/item-prices", day)
+        self.assertIn("/theatre/implants", day)
+        page = self.page(asst, f"/theatre/case/{cid}/items")
+        self.assertIn("Record the item", page)
+        self.assertIn("LOT-A1", page)
+        self.assertIn("Pick the lot", self.post(asst, f"/theatre/case/{cid}/items", {"item_id": str(self.hip), "qty": "1"},
+                                                follow_redirects=True).get_data(as_text=True))
+        self.post(asst, f"/theatre/case/{cid}/items", {"item_id": str(self.hip), "qty": "1", "batch_id": str(self.lot_a), "serial": "<b>SN</b>", "site": "Left hip"})
+        self.post(asst, f"/theatre/case/{cid}/items", {"item_id": str(self.gauze), "qty": "", "batch_id": ""})
+        self.assertEqual(self.count("theatre_item_uses"), 2)
+        page = self.page(mgr, f"/theatre/case/{cid}/items")
+        self.assertIn("&lt;b&gt;SN&lt;/b&gt;", page)
+        self.assertIn("Take back", page)
+        self.assertNotIn("Take back</button>", self.page(asst, f"/theatre/case/{cid}/items"))
+        self.assertIn("Left hip", self.page(asst, "/theatre/patient/1"))
+        self.assertIn("Ama", self.page(asst, "/theatre/implants?lot=lot-a1"))
+        self.assertIn("No implant from this lot", self.page(asst, "/theatre/implants?lot=NONE"))
+        uid = self.conn.execute("SELECT id FROM theatre_item_uses WHERE kind = 'implant'").fetchone()[0]
+        self.assertEqual(self.post(asst, f"/theatre/case/{cid}/items/{uid}/back", {"reason": "Dropped"}).status_code, 403)
+        self.post(mgr, f"/theatre/case/{cid}/items/{uid}/back", {"reason": "Dropped"})
+        self.assertEqual(self.conn.execute("SELECT status FROM theatre_item_uses WHERE id = ?", (uid,)).fetchone()[0], "returned")
+        self.assertEqual(asst.get("/theatre/item-prices").status_code, 403)
+        page = self.page(mgr, "/theatre/item-prices")
+        self.assertIn("Hip stem size 3", page)
+        self.post(mgr, "/theatre/item-prices", {"item_id": str(self.gauze), "kind": "consumable", "price": "3", "active": "1"})
+        self.assertEqual(self.conn.execute("SELECT unit_price_p FROM theatre_item_prices WHERE item_id = ?", (self.gauze,)).fetchone()[0], self.p("3"))
+        later = (now + datetime.timedelta(days=1)).strftime("%Y-%m-%d %H:%M")
+        c2 = T.book(self.conn, self.clinic, self.user(), 2, self.t1, "Hernia repair", "elective", self.surgeon, later, 60, now=now)
+        self.conn.commit()
+        self.assertNotIn("Record the item", self.page(asst, f"/theatre/case/{c2}/items"))
+        self.assertEqual(asst.get("/theatre/case/9999/items").status_code, 404)
+        self.assertEqual(self.login("mgr2").get(f"/theatre/case/{cid}/items").status_code, 404)

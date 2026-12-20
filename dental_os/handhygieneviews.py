@@ -1,4 +1,4 @@
-"""Hand hygiene observation pages (version 0.190): sessions with the compliance report, and one session's opportunities. Clinical staff
+"""Hand hygiene observation pages (version 0.195): sessions with the compliance report, and one session's opportunities. Clinical staff
 only. Staff practice data: no person cared for and no health worker is named."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 

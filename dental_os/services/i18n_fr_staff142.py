@@ -1,4 +1,4 @@
-"""French for version 0.187: ward staffing."""
+"""French for version 0.192: ward staffing."""
 
 STAFF142 = {
     'no minimum': 'pas de minimum',

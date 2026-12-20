@@ -469,10 +469,10 @@ def create_app(test_config=None):
     app.register_blueprint(cervicalviews.bp)
     app.register_blueprint(stewardviews.bp)
     app.register_blueprint(sepsisviews.bp)
-    app.register_blueprint(childobsviews.bp)                                   # 0.186
-    app.register_blueprint(infectionviews.bp)                                  # 0.188
-    app.register_blueprint(deviceviews.bp)                                     # 0.189
-    app.register_blueprint(handhygieneviews.bp)                                # 0.190
+    app.register_blueprint(childobsviews.bp)                                   # 0.191
+    app.register_blueprint(infectionviews.bp)                                  # 0.193
+    app.register_blueprint(deviceviews.bp)                                     # 0.194
+    app.register_blueprint(handhygieneviews.bp)                                # 0.195
     app.register_blueprint(vteviews.bp)
     app.register_blueprint(pressureviews.bp)
     app.register_blueprint(handoverviews.bp)

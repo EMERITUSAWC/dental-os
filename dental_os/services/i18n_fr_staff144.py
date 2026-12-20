@@ -1,4 +1,4 @@
-"""French for version 0.188: infection alerts and isolation."""
+"""French for version 0.193: infection alerts and isolation."""
 
 STAFF144 = {
     '%(n)s new alerts, %(h)s of them hospital onset, %(o)s still open.': "%(n)s nouvelles alertes, dont %(h)s d'origine hospitalière, %(o)s encore ouvertes.",

@@ -1,4 +1,4 @@
-"""Blood bank screens (version 0.148): the blood fridge (units in stock, soonest expiry first, receive a unit, discard one) and one person's blood
+"""Blood bank screens (version 0.153): the blood fridge (units in stock, soonest expiry first, receive a unit, discard one) and one person's blood
 page (grouping samples, the group and whether it is confirmed, and the units in stock that suit them). Clinical staff only (not front desk)."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 

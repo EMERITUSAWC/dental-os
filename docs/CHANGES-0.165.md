@@ -1,50 +1,43 @@
-# Changes in 0.165: falls in hospital
+# Changes in 0.165: ambulance pre-alerts and handovers
 
-Falls are among the most common incidents on hospital wards. Wards (0.81), nursing (0.90) and the safety steps since 0.161 had no falls
-assessment and no record of what happened after a fall. This version adds both.
+The emergency department (0.86) records that a person came by ambulance, but not the ambulance itself: when the crew rang ahead, when it arrived
+outside, or how long the crew waited to hand the person over. Long handover waits keep ambulances off the road. This version records each
+ambulance from the pre-alert to the handover and measures the wait against the limits NHS England set in a letter of 15 November 2017.
 
 ## What changes
 
-- **Falls in hospital** pages (`/falls`, linked from the wards page), for clinical staff:
-  - on an inpatient stay or day case, a clinician records each falls assessment: which of the six audited parts were done (vision, lying and
-    standing blood pressure, a delirium screen with the 4AT, a medicines review, walking and transfers, continence), and for a person aged 50 to
-    64 the condition that raises their risk;
-  - each fall during the stay: when, whether the person was checked for injury before being moved, any signs of a fracture or spinal injury
-    and then whether they were moved with safe manual handling, a head injury, and whether the fall is fast-tracked (signs of injury or a head
-    injury always are; a clinician can also fast-track a person highly vulnerable to injury or who could not be moved);
-  - a dentist or a manager records the medical examination and the harm the fall caused (none, low, moderate, severe, death).
-- **Board**: people 65 or over with no assessment yet, assessments due again (more than 7 days old, or older than a fall), and falls waiting for
-  the medical examination with the time it is due (12 hours, or 30 minutes when fast-tracked) and an overdue mark.
-- **Falls report** for up to a year: stays of people 65 or over, the share assessed and the share with a good assessment (5 or more of the 6
-  parts), the falls, with signs of injury, with a head injury, the share checked before moving, the share examined in time, the falls not yet
-  examined, and the falls by harm.
+- **Ambulances** page (`/ed/ambulances`, linked from the emergency department board), for clinical staff:
+  - a **pre-alert**: the ambulance service, the call sign, when it is expected and what the crew said (for example age, time, mechanism,
+    injuries, signs and treatment);
+  - the **arrival** outside the department, which starts the clock, for an expected ambulance or for one that came without a pre-alert;
+  - the **handover**: a clinician accepts the person from a named crew member onto the emergency visit of a person registered as arriving by
+    ambulance;
+  - an expected ambulance that does not come is taken off with a reason: taken to another hospital, not brought in, entered twice, other.
+- Ambulances waiting to hand over are shown longest first, with the minutes waited marked within 15 minutes, past 15, past 30 (escalate) and
+  past 60 (serious incident).
+- **Handover report** for up to a year: ambulances arrived, how many had a pre-alert, how many were handed over, the median minutes to
+  handover, the share within 15 minutes, how many went past 30 and past 60, and how many have not been handed over.
 
 ## Rules the code keeps
 
-- The assessment is for people aged 50 or over; aged 50 to 64 it needs the condition; at least one part must be done; no assessment before the
-  stay began or the last one; the first on a stay is the admission one.
-- Safe handling is recorded only when there were signs of injury; one fall per stay per minute; the examination only once, not before the fall.
-- The database refuses an assessment with no part done, a second admission assessment on a stay, safe handling without signs of injury, a fall
-  with signs of injury or a head injury that is not fast-tracked, an examination without its time, examiner and harm, an examination before the
-  fall, and two falls at the same minute on one stay.
-- The activity log says what happened (the number of parts done, a fast-track, the harm), never the condition written. Anonymising a person
-  clears the condition.
+- An arrival cannot be before its pre-alert, a handover cannot be before the arrival, and no time can be in the future.
+- A handover needs an emergency visit that is going on, for a person registered as arriving by ambulance; each visit takes one ambulance.
+- Only an expected ambulance can arrive from a pre-alert or be cancelled; a handed over ambulance cannot be handed over again.
+- The database refuses the same visit on two ambulances, a handover without a person, a visit, a crew member or an accepting clinician, a
+  handover before the arrival, an arrival before the pre-alert, a pre-alert without an expected time, and a cancel without a reason or after
+  an arrival.
+- The activity log says what happened (and the cancel reason), never the crew's words or the crew member's name. Anonymising a person clears
+  both.
 
 ## Sources
 
-- NICE guideline NG249, Falls: assessment and prevention in older people and in people 50 and over at higher risk (2025): offer a
-  comprehensive falls assessment to people in hospital inpatient settings.
-- Royal College of Physicians, National Audit of Inpatient Falls, comprehensive falls assessment for inpatients: inpatients 65 or over, and 50 to
-  64 with a condition that raises the risk; the six audited parts; 5 or more of the 6 counts as a high-quality assessment; repeat weekly or
-  sooner after a fall or a change in condition.
-- NICE quality standard QS86, Falls in older people, statements 4 to 6 (2015): check for signs of fracture and potential for spinal injury
-  before moving, move with safe manual handling, and a medical examination; its post-fall protocol puts the examination within 12 hours, or 30
-  minutes if fast-tracked.
+- NHS England, letter on ambulance handovers from Professor Keith Willett, Professor Jonathan Benger and Pauline Philip, 15 November 2017:
+  hospitals must always accept handover within 15 minutes of an ambulance arriving at the emergency department, must enact an escalation
+  protocol when handover passes 30 minutes, and must raise a serious incident for any handover longer than 60 minutes.
 
 ## Not in this version
 
-- No falls per 1,000 bed days, no lying and standing blood pressure readings or 4AT score stored with the assessment, no care plan from the
-  assessment, no link to the incident log, and no head injury pathway (scan timing).
+- No link to an ambulance service's own system, no automatic arrival time from a vehicle, no escalation message to a manager, no crew
+  turnaround (clear) time, and the limits are the same for every clinic.
 
-Tests: `tests/test_v165.py` (11). Run alone, and with `tests.test_v09` and `tests.test_v57`, on SQLite: all passed. All 85 deliberate breaks of
-the new code are caught. Not yet run on PostgreSQL or in a browser.
+Tests: `tests/test_v165.py` (12). 60 deliberate breaks of the new code: all caught, after 2 tests were added for the 7 that first got through.

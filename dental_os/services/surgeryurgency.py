@@ -1,4 +1,4 @@
-"""How urgent an operation is (version 0.182).
+"""How urgent an operation is (version 0.187).
 
 Since 0.87 a theatre case has a priority (elective, urgent or emergency), which says nothing about how soon the operation must happen. Here a
 dentist or a manager records the NCEPOD Classification of Intervention for a booked case, and when the decision to operate was made. The four

@@ -1,4 +1,4 @@
-"""Nursing shift handover for a ward, in a set order, signed by the person taking over (version 0.164).
+"""Nursing shift handover for a ward, in a set order, signed by the person taking over (version 0.169).
 
 Handover between shifts is where information is lost. Structured handover, using a set order such as ISBAR (identify, situation, background,
 assessment, recommendation), is the tool most often recommended (Eggins and Slade, Journal of Public Health Research, 2015; the Australian

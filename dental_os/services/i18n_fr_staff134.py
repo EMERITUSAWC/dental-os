@@ -1,4 +1,4 @@
-"""French for version 0.179: theatre sessions and how much of them was used."""
+"""French for version 0.184: theatre sessions and how much of them was used."""
 
 STAFF134 = {
     '%(n)s of %(m)s min': '%(n)s sur %(m)s min',

@@ -1,4 +1,4 @@
-"""Lines and catheters pages (version 0.189): the devices board with the report, the devices of a visit, a person's devices, and how often
+"""Lines and catheters pages (version 0.194): the devices board with the report, the devices of a visit, a person's devices, and how often
 each kind is reviewed. Clinical staff only; a manager sets the review hours, a dentist or a manager strikes out a record."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 

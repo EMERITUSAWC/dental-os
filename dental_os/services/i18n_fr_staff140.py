@@ -1,4 +1,4 @@
-"""French for version 0.185: planning when an inpatient goes home."""
+"""French for version 0.190: planning when an inpatient goes home."""
 
 STAFF140 = {
     'This is not an inpatient stay that is going on.': 'Ce n’est pas une hospitalisation en cours.',

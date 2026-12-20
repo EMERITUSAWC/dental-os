@@ -1,46 +1,42 @@
-# Changes in 0.155: HIV care and treatment register
+# Changes in 0.155: bleeding after birth, caught early and treated as a bundle
 
-The TB register (0.126) keeps each TB patient's HIV status, but nothing followed a person living with HIV through treatment. This version adds an
-HIV care and treatment register: diagnosis, the start of antiretroviral therapy (ART), the regimen, viral loads, adherence counselling and how
-care ended, with what is due worked out from WHO's information note on treatment monitoring (WHO/HIV/2017.22, July 2017).
+Postpartum haemorrhage is the commonest direct cause of maternal death worldwide. In 2023 the E-MOTIVE trial showed that measuring blood loss with
+a calibrated drape and giving a bundle of treatments together, as soon as a threshold is reached, cut severe bleeding, surgery for bleeding and
+death from bleeding by more than half. On 5 October 2025 WHO, FIGO and ICM made that the standard in their consolidated guidelines.
 
 ## What changes
 
-- **HIV care tab** on each person's record (clinical staff only): add the person to the register with the date of diagnosis and, if known, the
-  start of ART and the regimen. Then record the start of ART, change the regimen, record viral loads (copies a millilitre, 0 if not detected),
-  record adherence counselling, and close the case (transferred to another clinic, lost to follow-up, died, stopped treatment).
-- **What is due**, worked out on the day: the start of ART until it is recorded; routine viral loads at 6 and 12 months after the start and then
-  every 12 months; after a result over 1,000 copies a millilitre, adherence counselling until it is recorded and a repeat test from 3 months,
-  shown as late after 6 months; and, after two results over 1,000 in a row at least three months apart with counselling between them, a review
-  for a change of treatment (WHO's definition of treatment failure).
-- **HIV care register** (`/hiv`, linked from Disease registers): everyone in care, the most due first, with how many are on ART, how many had a
-  viral load in the last year and how many were suppressed at that test, and diagnoses, ART starts, viral loads (suppressed or not) and closed
-  cases over any dates.
+- **Blood loss after birth**, linked from each delivery: readings of the total loss so far, each with how it was measured (calibrated drape,
+  weighed pads and swabs, or a visual estimate) and whether an observation was abnormal.
+- **A haemorrhage record opens by itself** at the first reading of 500 mL or more, or 300 mL or more with an abnormal observation. A clinician can
+  open one earlier on judgement.
+- **The MOTIVE bundle**: the time each part was given (massage of the uterus, an oxytocic drug, tranexamic acid, intravenous fluids,
+  examination of the vagina and genital tract, and escalation of care), with the minutes from recognition. The record closes with the outcome and
+  the final measured loss; 1000 mL or more is marked severe.
+- **Bleeding after birth** (`/antenatal/pph`, linked from the maternity board): open records with the core parts not yet given and the minutes
+  since recognition, and for any dates the births, how many were measured with a drape, haemorrhages by trigger, how many got all five core
+  parts, the median minutes to tranexamic acid and the severe ones.
 
 ## Rules the code keeps
 
-- One case going on per person. ART cannot start before the diagnosis; a viral load cannot be before the start of ART; one viral load and one
-  counselling session a day; no date in the future or more than 50 years back.
-- A viral load of 1,000 copies a millilitre or fewer counts as suppressed, as in the WHO note.
-- When the first test came within 60 days of the 12-month mark, it counts as the 12-month test and the next falls a year after it.
-- Striking out a case, a result or a session needs a dentist or a manager. Front desk staff cannot open any of it. Merging two records that both
-  have a case going on is refused.
-- The activity log says what happened, never a result, a regimen or a note. Anonymising a person clears the regimen and counselling notes.
-- The register never changes treatment. A review for a change is shown as due; the decision is the clinician's.
+- Readings are taken from the birth to 24 hours after it. A time cannot be in the future, before the birth, or before recognition.
+- One standing haemorrhage record per birth; a second trigger while one stands opens nothing new.
+- Each part of the bundle is recorded once. A closed record takes no more parts.
+- The final loss cannot be less than a loss already measured (struck readings aside).
+- Striking out a record or a reading needs a dentist or a manager. Front desk staff cannot record anything here.
+- The guidelines set no minute target for the bundle, so none is enforced; the minutes are shown so that teams can see their own times.
 
 ## Sources
 
-- WHO, HIV treatment and care information note: what's new in treatment monitoring: viral load and CD4 testing, update July 2017
-  (WHO/HIV/2017.22): routine viral load at 6 and 12 months after ART initiation and every 12 months thereafter; viral load 1,000 copies/ml or
-  fewer counted as suppressed; evaluate adherence and repeat after 3 to 6 months; treatment failure as a viral load above 1,000 copies/ml on two
-  consecutive measurements 3 months apart with adherence support after the first.
-- WHO has advised ART for everyone living with HIV, whatever the CD4 count, since 2015.
+- WHO, FIGO and ICM, Consolidated guidelines for the prevention, diagnosis and treatment of postpartum haemorrhage, 5 October 2025 (WHO news
+  release): act when blood loss reaches 300 mL with abnormal vital signs; use calibrated drapes; the MOTIVE bundle.
+- Gallos and others, Randomized trial of early detection and treatment of postpartum hemorrhage, New England Journal of Medicine 2023 (E-MOTIVE):
+  triggers of 500 mL, 300 mL with one abnormal observation, or clinical judgement; severe as 1000 mL or more.
 
 ## Not in this version
 
-- WHO's later papers (2021 and 2023) add an "undetectable" level below 1,000 copies; this version keeps the 2017 two-level line. Ghana's
-  national guideline should be checked by the clinic's HIV lead before use.
-- No HIV testing services (testing, linkage), no PrEP, no prevention of mother-to-child transmission steps, no CD4, no TB preventive treatment
-  link, no drug pick-ups or appointment spacing, and no national report.
+- The abnormal observation is ticked by the midwife; it is not read from the maternity early warning score (0.141) yet.
+- No drug doses or stock: the oxytocic and tranexamic acid given are recorded on the prescription as before.
+- After a caesarean the same readings work, but this version does not separate the two in the report.
 
-Tests: `tests/test_v155.py` (20). Of 61 deliberate breaks of the new code, 60 are caught; the one that got through changed dead code in the page (a blank viral load sent as -1), which is now removed.
+Tests: `tests/test_v155.py` (10). All 53 deliberate breaks of the new code are caught (eleven only after tests were added, among them the abnormal mark kept, a final loss equal to the largest reading, struck records left out of the board and the report, a birth measured only by eye, and the counts of complete bundles and open records).

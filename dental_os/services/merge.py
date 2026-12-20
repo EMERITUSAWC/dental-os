@@ -150,24 +150,24 @@ def merge(db, clinic, user_id, keep_id, dup_id, confirm):
         raise MergeError("Both records have a death recorded. Strike out the wrong one first, then merge.")     # 0.142
     if db.execute("""SELECT COUNT(DISTINCT abo || rhd) FROM blood_groupings WHERE clinic_id = ? AND patient_id IN (?, ?) AND void_reason = ''""",
                   (cid, keep_id, dup_id)).fetchone()[0] > 1:
-        raise MergeError("The two records have different blood groups. Strike out the wrong grouping first, then merge.")     # 0.148
+        raise MergeError("The two records have different blood groups. Strike out the wrong grouping first, then merge.")     # 0.153
     if db.execute("SELECT COUNT(*) FROM wasting_cases WHERE clinic_id = ? AND patient_id IN (?, ?) AND outcome = '' AND void_reason = ''",
                   (cid, keep_id, dup_id)).fetchone()[0] > 1:
-        raise MergeError("Both records have a wasting case going on. Close or strike out the wrong one first, then merge.")     # 0.153
+        raise MergeError("Both records have a wasting case going on. Close or strike out the wrong one first, then merge.")     # 0.158
     if db.execute("SELECT COUNT(DISTINCT result) FROM sickle_tests WHERE clinic_id = ? AND patient_id IN (?, ?) AND void_reason = ''",
                   (cid, keep_id, dup_id)).fetchone()[0] > 1:
-        raise MergeError("The two records have different sickle cell results. Strike out the wrong test first, then merge.")     # 0.154
+        raise MergeError("The two records have different sickle cell results. Strike out the wrong test first, then merge.")     # 0.159
     if db.execute("SELECT COUNT(*) FROM hiv_cases WHERE clinic_id = ? AND patient_id IN (?, ?) AND outcome = '' AND void_reason = ''",
                   (cid, keep_id, dup_id)).fetchone()[0] > 1:
-        raise MergeError("Both records have an HIV case going on. Close or strike out the wrong one first, then merge.")     # 0.155
+        raise MergeError("Both records have an HIV case going on. Close or strike out the wrong one first, then merge.")     # 0.160
     if db.execute("""SELECT 1 FROM cervical_screens a JOIN cervical_screens b ON b.clinic_id = a.clinic_id AND b.screened_on = a.screened_on
                      WHERE a.clinic_id = ? AND a.patient_id = ? AND b.patient_id = ? AND a.void_reason = '' AND b.void_reason = ''""",
                   (cid, keep_id, dup_id)).fetchone():
-        raise MergeError("Both records have a cervical screen on the same day. Strike out the wrong one first, then merge.")     # 0.156
+        raise MergeError("Both records have a cervical screen on the same day. Strike out the wrong one first, then merge.")     # 0.161
     if db.execute("""SELECT 1 FROM infection_alerts a JOIN infection_alerts b ON b.condition_id = a.condition_id
                      WHERE a.clinic_id = ? AND a.patient_id = ? AND b.patient_id = ? AND a.cleared_at IS NULL AND a.void_reason = ''
                        AND b.cleared_at IS NULL AND b.void_reason = ''""", (cid, keep_id, dup_id)).fetchone():
-        raise MergeError("Both records have an open alert for the same infection condition. Clear or strike out one first, then merge.")     # 0.188
+        raise MergeError("Both records have an open alert for the same infection condition. Clear or strike out one first, then merge.")     # 0.193
     moved, left = {}, []
     for t in TABLES:
         where = "patient_id = ? AND clinic_id = ?" if _has_clinic(t) else "patient_id = ?"

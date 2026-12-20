@@ -1,130 +1,226 @@
-"""v0.184: a sepsis screen can take its NEWS2 from a set of nursing readings. The clinician picks a set taken on the same visit, at or before the
-screen; the score comes from the set (or must match it when typed too), the set is kept with the screen, and the screen shows when it was taken
-and which single readings scored 3. The criteria stay the clinician's judgement. All data here is made up."""
-from tests.test_v161 import Svc as Base
-from tests.test_v86 import mins, stamp
-from dental_os.services import merge, nursing as N, privacy, sepsis as S
+"""v0.184: theatre sessions and how much of them was used. A manager plans sessions (a theatre, a day, a start, an end and the surgeon whose
+list it is), one day or weekly for up to 12 weeks, and can cancel one with a reason from a list. Two planned sessions in one theatre cannot
+overlap. Each session shows capped utilisation (touch time inside the session, as a share of its planned time), the uncapped figure, late
+starts, early finishes and overruns (Anaesthesiology and Perioperative Science, 2024). All data here is made up."""
+from tests.test_v183 import Svc as Base
+from tests.test_v87 import DAY, mins
+from dental_os.services import theatre as T, theatresessions as TS
 
 
 class Svc(Base):
-    def obs(self, pid=1, resp=16, spo2=97, systolic=120, pulse=72, conscious="alert", temp="36.8", at=3, now=None):
-        oid = N.record_observation(self.conn, self.clinic, self.user("asst"), pid, resp, spo2, systolic, pulse, conscious, temp,
-                                   at=stamp(mins(at)), now=mins(now if now is not None else at))
+    def srefused(self, fn, *a, **kw):
         self.conn.commit()
-        return oid
-
-    def link(self, sid):
-        return self.conn.execute("SELECT observation_id FROM sepsis_screen_readings WHERE screen_id = ?", (sid,)).fetchone()
-
-
-class FromReadings(Svc):
-    def test_score_from_readings(self):
-        vid = self.visit()
-        seven = self.obs(resp=25, spo2=93, pulse=115)                    # 3 + 2 + 2
-        sid = S.screen(self.conn, self.clinic, self.user("dent"), vid, None, at=stamp(mins(5)), now=mins(5), observation_id=seven)
-        self.conn.commit()
-        row = self.row(sid)
-        self.assertEqual((row["news2"], row["band"]), (7, "high"))
-        self.assertEqual(self.link(sid)[0], seven)
-        r = S.reading(self.conn, 1, sid)
-        self.assertEqual((r["id"], r["taken_at"], r["news_score"], r["threes"], r["voided"]), (seven, stamp(mins(3)), 7, ["resp"], False))
-        self.assertIsNone(S.reading(self.conn, 2, sid))
-        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'sepsis.screen'")], ["high"])
-
-    def test_typed_score_must_match(self):
-        vid = self.visit()
-        oid = self.obs(resp=25)                                           # 3, a single 3
-        d = self.user("dent")
-        self.assertIn("differs from the readings", self.srefused(S.screen, d, vid, 4, observation_id=oid, at=stamp(mins(5))))
-        sid = self.scr(vid, news2=3, observation_id=oid)
-        self.assertEqual((self.row(sid)["band"], S.reading(self.conn, 1, sid)["threes"]), ("low", ["resp"]))
-
-    def test_no_score_and_no_readings(self):
-        vid = self.visit()
-        self.assertIn("NEWS2 score", self.srefused(S.screen, self.user("dent"), vid, None, at=stamp(mins(5))))
-
-    def test_which_readings(self):
-        vid = self.visit()
-        other_vid = self.visit(pid=2)
-        d = self.user("dent")
-        theirs = self.obs(pid=2)
-        late = self.obs(at=20)
-        struck = self.obs(at=4)
-        N.strike_observation(self.conn, self.clinic, self.user("asst"), struck, "wrong_value", now=mins(21))
-        self.conn.commit()
-        for bad, word in ((theirs, "this visit"), (late, "after the screen"), (struck, "struck out"), (9999, "not found"), (True, "not found"), ("1", "not found")):
-            self.assertIn(word, self.srefused(S.screen, d, vid, None, observation_id=bad, at=stamp(mins(10))))
-        self.assertIn("this visit", self.srefused(S.screen, d, other_vid, None, observation_id=late, at=stamp(mins(25))))
-        sid = self.scr(vid, news2=None, observation_id=late, at=20)
-        self.assertEqual(self.link(sid)[0], late)
-        self.assertEqual([r["id"] for r in S.readings_for_visit(self.conn, 1, vid)], [late])
-        self.assertEqual(S.readings_for_visit(self.conn, 2, vid), [])
-
-    def test_same_person_other_visit_and_order(self):
-        vid = self.visit()
-        first = self.obs(at=2)
-        second = self.obs(at=4)
-        self.assertEqual([r["id"] for r in S.readings_for_visit(self.conn, 1, vid)], [second, first])
-        old = self.conn.execute("""INSERT INTO visits(clinic_id, patient_id, visit_type, status, arrived_at, triage_level, ended_at, disposition)
-                                   SELECT clinic_id, patient_id, visit_type, 'finished', arrived_at, triage_level, arrived_at, 'home' FROM visits WHERE id = ?""", (vid,)).lastrowid
-        self.conn.execute("UPDATE nursing_observations SET visit_id = ? WHERE id = ?", (old, first))
-        self.conn.commit()
-        self.assertIn("this visit", self.srefused(S.screen, self.user("dent"), vid, None, observation_id=first, at=stamp(mins(10))))
-
-    def test_oxygen_scale_two(self):
-        vid = self.visit()
-        oid = N.record_observation(self.conn, self.clinic, self.user("asst"), 1, 16, 88, 120, 72, "alert", "36.8", spo2_scale=2,
-                                   at=stamp(mins(3)), now=mins(3))
-        self.conn.commit()
-        sid = self.scr(vid, news2=None, observation_id=oid)
-        self.assertEqual((self.row(sid)["news2"], S.reading(self.conn, 1, sid)["threes"]), (0, []))
-
-    def test_struck_after_the_screen(self):
-        vid = self.visit()
-        oid = self.obs()
-        sid = self.scr(vid, news2=None, observation_id=oid)
-        N.strike_observation(self.conn, self.clinic, self.user("asst"), oid, "wrong_person", now=mins(30))
-        self.conn.commit()
-        self.assertTrue(S.reading(self.conn, 1, sid)["voided"])
-        self.assertEqual(self.row(sid)["news2"], 0)                        # the screen keeps the score it was made with
-
-    def test_typed_screen_has_no_reading(self):
-        vid = self.visit()
-        sid = self.scr(vid, news2=5)
-        self.assertIsNone(S.reading(self.conn, 1, sid))
-        self.assertIsNone(self.link(sid))
-
-
-class Database(Svc):
-    def test_database_and_privacy(self):
-        vid = self.visit()
-        oid = self.obs()
-        sid = self.scr(vid, news2=None, observation_id=oid)
-        with self.assertRaises(Exception):
-            self.conn.execute("INSERT INTO sepsis_screen_readings(clinic_id, screen_id, observation_id) VALUES (1, ?, ?)", (sid, oid))
+        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM theatre_sessions ORDER BY id")]
+        with self.assertRaises(T.TheatreError) as cm:
+            fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
-        self.assertEqual(privacy.CHILD["sepsis_screen_readings"], ("screen_id", "sepsis_screens"))
-        merge.merge(self.conn, self.clinic, self.user("mgr")["id"], 2, 1, confirm=True)
+        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM theatre_sessions ORDER BY id")], snap)
+        return str(cm.exception)
+
+    def session(self, starts="10:00", ends="12:00", day=DAY, theatre=None, weeks=1, surgeon=None):
+        ids = TS.add(self.conn, self.clinic, self.user("mgr"), theatre or self.t1, day, starts, ends, surgeon, weeks)
         self.conn.commit()
-        self.assertEqual(S.reading(self.conn, 1, sid)["id"], oid)
+        return ids[0] if weeks == 1 else ids
+
+    def done_case(self, pid, start, base, theatre=None):
+        cid = self.book(pid=pid, theatre=theatre, start=start)
+        self.here(pid, at=base - 5)
+        self.run_to(cid, "patient_out", base=base)
+        self.conn.commit()
+        return cid
+
+
+class Planning(Svc):
+    def test_a_session_is_planned(self):
+        m = self.user("mgr")
+        self.assertIn("Only a manager", self.srefused(TS.add, self.user("dent"), self.t1, DAY, "08:30", "13:00"))
+        self.assertIn("theatre in use", self.srefused(TS.add, m, 9999, DAY, "08:30", "13:00"))
+        self.assertIn("theatre in use", self.srefused(TS.add, m, True, DAY, "08:30", "13:00"))
+        theirs = T.add_theatre(self.conn, self.other, self.user("mgr2"), "Their theatre")
+        old = T.add_theatre(self.conn, self.clinic, m, "Old theatre")
+        self.conn.execute("UPDATE theatres SET active = 0 WHERE id = ?", (old,))
+        self.conn.commit()
+        self.assertIn("theatre in use", self.srefused(TS.add, m, theirs, DAY, "08:30", "13:00"))
+        self.assertIn("theatre in use", self.srefused(TS.add, m, old, DAY, "08:30", "13:00"))
+        for bad in ("2026-12-32", "08/12/2026", None):
+            self.assertIn("day as", self.srefused(TS.add, m, self.t1, bad, "08:30", "13:00"))
+        for bad in ("8:30", "25:00", "0830", None, " 08:30x"):
+            self.assertIn("08:30", self.srefused(TS.add, m, self.t1, DAY, bad, "13:00"))
+        self.assertIn("end after", self.srefused(TS.add, m, self.t1, DAY, "13:00", "13:00"))
+        self.assertIn("end after", self.srefused(TS.add, m, self.t1, DAY, "13:00", "08:30"))
+        self.assertIn("surgeon", self.srefused(TS.add, m, self.t1, DAY, "08:30", "13:00", self.foreign_doc))
+        self.assertIn("surgeon", self.srefused(TS.add, m, self.t1, DAY, "08:30", "13:00", "1"))
+        for bad in (0, 13, "2", True):
+            self.assertIn("1 to 12 weeks", self.srefused(TS.add, m, self.t1, DAY, "08:30", "13:00", None, bad))
+        sid = self.session(" 08:30 ".strip(), "13:00", surgeon=self.surgeon)
+        row = TS.get(self.conn, 1, sid)
+        self.assertEqual((row["theatre_id"], row["day"], row["starts"], row["ends"], row["surgeon_provider_id"], row["status"]),
+                         (self.t1, DAY, "08:30", "13:00", self.surgeon, "planned"))
+        self.assertIsNone(TS.get(self.conn, 2, sid))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'theatre.session_add'").fetchone()[0], "1 sessions")
+
+    def test_no_overlap_in_one_theatre(self):
+        m = self.user("mgr")
+        self.session("08:30", "13:00")
+        self.assertIn("already has a session at that time", self.srefused(TS.add, m, self.t1, DAY, "12:00", "17:00"))
+        self.assertIn("already has a session at that time", self.srefused(TS.add, m, self.t1, DAY, "08:00", "09:00"))
+        self.assertIn("already has a session at that time", self.srefused(TS.add, m, self.t1, DAY, "09:00", "10:00"))
+        self.session("13:00", "17:00")
+        self.session("13:00", "17:00", theatre=self.t2)
+        self.session("08:30", "13:00", theatre=self.t2)
+        self.session("08:30", "13:00", day="2026-12-09")
+
+    def test_weekly(self):
+        m = self.user("mgr")
+        self.session("08:30", "13:00", day="2026-12-22")
+        self.assertIn("one of those days", self.srefused(TS.add, m, self.t1, DAY, "09:00", "10:00", None, 4))
+        ids = self.session("08:30", "13:00", weeks=2)
+        days = [TS.get(self.conn, 1, i)["day"] for i in ids]
+        self.assertEqual(days, ["2026-12-08", "2026-12-15"])
+
+    def test_cancel(self):
+        m = self.user("mgr")
+        sid = self.session()
+        self.assertIn("Only a manager", self.srefused(TS.cancel, self.user("dent"), sid, "no_surgeon"))
+        self.assertIn("from the list", self.srefused(TS.cancel, m, sid, "bored"))
+        self.assertIn("not found", self.srefused(TS.cancel, m, sid + 50, "no_surgeon"))
+        TS.cancel(self.conn, self.clinic, m, sid, "no_surgeon")
+        self.conn.commit()
+        row = TS.get(self.conn, 1, sid)
+        self.assertEqual((row["status"], row["cancel_reason"]), ("cancelled", "no_surgeon"))
+        self.assertIsNotNone(row["cancelled_at"])
+        self.assertIn("already cancelled", self.srefused(TS.cancel, m, sid, "other"))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'theatre.session_cancel'").fetchone()[0], "no_surgeon")
+        self.session()                       # a cancelled session leaves the time free
+        self.assertEqual(TS.for_day(self.conn, 1, DAY)[0]["status"], "planned")
+        self.assertEqual(len(TS.for_day(self.conn, 1, DAY)), 1)
+
+
+class Use(Svc):
+    def test_capped_and_uncapped(self):
+        sid = self.session("10:00", "12:00")
+        empty = TS.use(self.conn, 1, TS.get(self.conn, 1, sid))
+        self.assertEqual((empty["cases"], empty["capped_minutes"], empty["capped_pct"], empty["late_start"], empty["late_start_minutes"]),
+                         (0, 0, 0.0, False, None))
+        self.done_case(1, 60, 10)            # in at 10:10, out at 11:10
+        u = TS.use(self.conn, 1, TS.get(self.conn, 1, sid))
+        self.assertEqual((u["planned_minutes"], u["cases"], u["capped_minutes"], u["uncapped_minutes"], u["capped_pct"]), (120, 1, 60, 60, 50.0))
+        self.assertEqual((u["late_start_minutes"], u["late_start"], u["early_finish_minutes"], u["early_finish"], u["overrun"]), (10, False, 50, True, False))
+        self.done_case(2, 130, 100)          # in at 11:40, out at 12:40
+        u = TS.use(self.conn, 1, TS.get(self.conn, 1, sid))
+        self.assertEqual((u["cases"], u["capped_minutes"], u["uncapped_minutes"], u["capped_pct"], u["uncapped_pct"]), (2, 80, 120, 66.7, 100.0))
+        self.assertEqual((u["early_finish_minutes"], u["early_finish"], u["overrun_minutes"], u["overrun"]), (0, False, 40, True))
+        self.assertEqual(u["late_start_minutes"], 10)
+
+    def test_the_15_minute_limits(self):
+        sid = self.session("10:00", "11:20")
+        self.done_case(1, 60, 15)            # in at 10:15, out at 11:15
+        u = TS.use(self.conn, 1, TS.get(self.conn, 1, sid))
+        self.assertEqual((u["late_start_minutes"], u["late_start"], u["early_finish_minutes"], u["early_finish"]), (15, False, 5, False))
+
+    def test_only_done_cases_in_that_theatre(self):
+        sid = self.session("10:00", "12:00")
+        self.done_case(1, 60, 10, theatre=self.t2)
+        live = self.book(pid=2, start=30)
+        self.here(2, at=20)
+        self.step("bring_in", live, 25)
+        self.conn.commit()
+        self.assertEqual(TS.use(self.conn, 1, TS.get(self.conn, 1, sid))["cases"], 0)
+        before = self.session("07:00", "09:00")
+        self.assertEqual(TS.use(self.conn, 1, TS.get(self.conn, 1, before))["cases"], 0)
+        for starts, ends in (("09:00", "10:10"), ("11:10", "12:00")):          # touching the case's ends, not overlapping
+            touch = self.session(starts, ends, theatre=self.t2)
+            self.assertEqual(TS.use(self.conn, 1, TS.get(self.conn, 1, touch))["cases"], 0)
+
+    def test_a_late_start(self):
+        sid = self.session("09:00", "12:00")
+        self.done_case(1, 60, 10)            # in at 10:10: 70 minutes late
+        u = TS.use(self.conn, 1, TS.get(self.conn, 1, sid))
+        self.assertEqual((u["late_start_minutes"], u["late_start"]), (70, True))
+        early = self.session("10:00", "10:30", theatre=self.t2)
+        self.done_case(2, 60, 3, theatre=self.t2)     # in at 10:03, out at 11:03
+        u = TS.use(self.conn, 1, TS.get(self.conn, 1, early))
+        self.assertEqual((u["late_start_minutes"], u["late_start"], u["capped_minutes"], u["uncapped_minutes"]), (3, False, 27, 60))
+
+
+class Week(Svc):
+    def test_the_week(self):
+        monday = self.session("08:00", "09:00", day="2026-12-07")
+        sunday = self.session("08:00", "09:00", day="2026-12-13")
+        self.session("08:00", "09:00", day="2026-12-14")
+        gone = self.session("10:00", "11:00")
+        TS.cancel(self.conn, self.clinic, self.user("mgr"), gone, "closed")
+        self.conn.commit()
+        w = TS.week(self.conn, self.clinic, DAY)
+        self.assertEqual((w["monday"], w["sunday"], w["previous"], w["next"]), ("2026-12-07", "2026-12-13", "2026-11-30", "2026-12-14"))
+        self.assertEqual([r["id"] for r in w["sessions"]], [monday, gone, sunday])
+        self.assertIsNone([r for r in w["sessions"] if r["id"] == gone][0]["use"])
+        self.assertEqual([r for r in w["sessions"] if r["id"] == monday][0]["use"]["planned_minutes"], 60)
+        self.assertIn("date as", self.srefused(TS.week, "2026-13-01"))
+
+
+class Report(Svc):
+    def test_report(self):
+        a = self.session("10:00", "12:00")
+        self.session("13:00", "15:00")
+        c = self.session("08:00", "09:00", theatre=self.t2)
+        TS.cancel(self.conn, self.clinic, self.user("mgr"), c, "no_cases")
+        self.session("08:00", "09:00", day="2026-12-09")
+        self.conn.commit()
+        self.done_case(1, 60, 10)
+        r = TS.report(self.conn, self.clinic, DAY, DAY)
+        self.assertEqual((r["sessions"], r["cancelled"], r["planned_minutes"], r["capped_minutes"], r["capped_pct"], r["empty"]), (2, 1, 240, 60, 25.0, 1))
+        self.assertEqual((r["late_starts"], r["early_finishes"], r["overruns"], r["cancel_reasons"]["no_cases"]), (0, 1, 0, 1))
+        self.assertEqual(TS.report(self.conn, self.clinic, DAY, "2026-12-09")["sessions"], 3)
+        self.assertEqual(TS.report(self.conn, self.other, DAY, DAY)["sessions"], 0)
+        self.assertIn("comes after", self.srefused(TS.report, "2026-12-09", DAY))
+        self.assertIn("one year", self.srefused(TS.report, "2025-01-01", DAY))
+        self.assertNotEqual(a, c)
+
+
+class DatabaseRules(Svc):
+    def test_database_rules(self):
+        sid = self.session()
+        mgr = self.user("mgr")["id"]
+        bad = [("UPDATE theatre_sessions SET ends = '09:00' WHERE id = ?", (sid,)),
+               ("UPDATE theatre_sessions SET status = 'cancelled' WHERE id = ?", (sid,)),
+               ("UPDATE theatre_sessions SET cancel_reason = 'other' WHERE id = ?", (sid,)),
+               ("UPDATE theatre_sessions SET status = 'gone', cancel_reason = 'other', cancelled_at = '2026-12-08' WHERE id = ?", (sid,)),
+               ("UPDATE theatre_sessions SET status = 'cancelled', cancel_reason = 'bored', cancelled_at = '2026-12-08' WHERE id = ?", (sid,)),
+               ("UPDATE theatre_sessions SET day = '2026-1-8' WHERE id = ?", (sid,)),
+               ("UPDATE theatre_sessions SET starts = '10:0' WHERE id = ?", (sid,)),
+               ("UPDATE theatre_sessions SET ends = '12:0' WHERE id = ?", (sid,))]
+        for sql, args in bad:
+            with self.assertRaises(Exception, msg=sql):
+                self.conn.execute(sql, args)
+            self.conn.rollback()
+        self.conn.execute("UPDATE theatre_sessions SET status = 'cancelled', cancel_reason = 'other', cancelled_at = '2026-12-08', cancelled_by = ? WHERE id = ?", (mgr, sid))
+        self.conn.rollback()
 
 
 class Pages(Svc):
     def test_pages(self):
-        from dental_os.services import emergency as E
-        from dental_os.services.timeutil import now_local
-        import datetime
-        now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
-        vid = E.register(self.conn, self.clinic, self.user("dent"), 1, 3, "walk_in", "Fever", now=now - datetime.timedelta(minutes=30))
-        oid = N.record_observation(self.conn, self.clinic, self.user("asst"), 1, 25, 93, 120, 115, "alert", "38.5", now=now - datetime.timedelta(minutes=20))
-        self.conn.commit()
-        dent = self.login("dent")
-        page = self.page(dent, "/sepsis/patient/1")
-        self.assertIn(f'<option value="{oid}">', page)
-        self.assertIn("Use a set of nursing readings", page)
-        self.post(dent, "/sepsis/patient/1/screen", {"visit_id": str(vid), "news2": "", "observation_id": str(oid), "at": ""})
-        sid = self.conn.execute("SELECT id FROM sepsis_screens").fetchone()[0]
-        self.assertEqual(self.link(sid)[0], oid)
-        page = self.page(dent, "/sepsis/patient/1")
-        self.assertIn("From the readings taken at", page)
-        self.assertIn("Scored 3", page)
+        mgr, dent = self.login("mgr"), self.login("dent")
+        self.assertIn("/theatre/sessions", self.page(dent, "/theatre?date=" + DAY))
+        self.assertNotIn("Plan the sessions", self.page(dent, "/theatre/sessions?date=" + DAY))
+        self.assertEqual(self.post(dent, "/theatre/sessions", {"theatre_id": str(self.t1), "day": DAY, "starts": "08:30", "ends": "13:00"}).status_code, 403)
+        self.post(mgr, "/theatre/sessions", {"theatre_id": str(self.t1), "day": DAY, "starts": "08:30", "ends": "13:00", "surgeon_id": str(self.surgeon), "weeks": "2"})
+        self.assertEqual(self.count("theatre_sessions"), 2)
+        out = self.post(mgr, "/theatre/sessions", {"theatre_id": str(self.t1), "day": DAY, "starts": "09:00", "ends": "10:00", "weeks": "x"},
+                        follow_redirects=True).get_data(as_text=True)
+        self.assertIn("1 to 12 weeks", out)
+        page = self.page(mgr, "/theatre/sessions?date=" + DAY)
+        self.assertIn("08:30 - 13:00", page)
+        self.assertIn("Plan the sessions", page)
+        self.assertIn("Session 08:30 - 13:00", self.page(dent, "/theatre?date=" + DAY))
+        self.assertNotIn("Cancel the session", self.page(dent, "/theatre/sessions?date=" + DAY))
+        self.assertIn("Cancel the session", page)
+        sid = self.conn.execute("SELECT MIN(id) FROM theatre_sessions").fetchone()[0]
+        self.assertEqual(self.post(dent, f"/theatre/sessions/{sid}/cancel", {"reason": "no_cases"}).status_code, 403)
+        self.post(mgr, f"/theatre/sessions/{sid}/cancel", {"reason": "no_cases"})
+        self.assertIn("No cases to book", self.page(mgr, "/theatre/sessions?date=" + DAY))
+        self.assertEqual(self.post(mgr, "/theatre/sessions/9999/cancel", {"reason": "no_cases"}).status_code, 404)
+        report = self.page(dent, f"/theatre/report?start={DAY}&end={DAY}")
+        self.assertIn("Sessions cancelled", report)
+        self.assertIn("Sessions planned", self.page(dent, f"/theatre/report?start={DAY}&end=2026-12-16"))
+        self.assertIn("Give the date", self.page(dent, "/theatre/sessions?date=bad"))

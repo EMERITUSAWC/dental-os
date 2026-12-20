@@ -1,4 +1,4 @@
-"""Suspected sepsis in people aged 16 or over, on a visit that is going on (version 0.161).
+"""Suspected sepsis in people aged 16 or over, on a visit that is going on (version 0.166).
 
 NICE guidance on suspected sepsis in people aged 16 or over in acute hospital settings (recommendations dated 2024 and 2025, guideline NG253) sorts
 a person with a suspected infection by their National Early Warning Score 2 (NEWS2) and other criteria:
@@ -16,7 +16,7 @@ within 1 hour and the median minutes, and the share of moderate and low-risk scr
 The criteria are the clinician's judgement; this code does not decide that someone has sepsis. Audit entries say what happened and the band,
 never a note.
 
-0.184: the NEWS2 can come from a set of nursing readings (0.90). The clinician picks a set taken on the same visit, not struck out, at or before
+0.189: the NEWS2 can come from a set of nursing readings (0.90). The clinician picks a set taken on the same visit, not struck out, at or before
 the time of the screen. The score is the set's own; when a score is typed as well it must be the same. The set is kept with the screen
 (sepsis_screen_readings), and the screen shows when the set was taken and which single readings scored 3, which NICE lists among the high-risk
 criteria when the infection causes it. Whether it does is still the clinician's call: the box is not ticked for them. A set struck out later
@@ -30,7 +30,7 @@ BANDS = {"high": "High risk", "moderate": "Moderate risk", "low": "Low risk", "v
 OUTCOMES = {"treated": "Treated for sepsis", "not_sepsis": "Not sepsis"}
 STEPS = {"review": "Clinical review", "lactate": "Lactate taken", "antibiotics": "Antibiotics given"}
 PARTS = {"resp": "Breathing rate", "spo2": "Oxygen level", "oxygen": "Oxygen given", "systolic": "Top blood pressure", "pulse": "Pulse",
-         "consciousness": "Consciousness", "temperature": "Temperature"}                  # the NEWS2 parts, as nursing.news2 names them (0.184)
+         "consciousness": "Consciousness", "temperature": "Temperature"}                  # the NEWS2 parts, as nursing.news2 names them (0.189)
 HOUR, DEFER_HOURS, MIN_AGE = 60, 6, 16
 TIME_HELP = "Give the time as 2026-12-31 14:30."
 
@@ -83,7 +83,7 @@ def _age(dob, on):
 
 
 def _observation(db, cid, observation_id, visit, when):
-    """The set of nursing readings a screen takes its score from (0.184)."""
+    """The set of nursing readings a screen takes its score from (0.189)."""
     row = db.execute("SELECT * FROM nursing_observations WHERE id = ? AND clinic_id = ?", (observation_id, cid)).fetchone() \
         if _id(observation_id) else None
     if not row:

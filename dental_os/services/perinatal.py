@@ -1,4 +1,4 @@
-"""Perinatal death review (version 0.146). A stillbirth recorded with a delivery (0.116), or a baby's death in the first 28 days of life recorded in
+"""Perinatal death review (version 0.151). A stillbirth recorded with a delivery (0.116), or a baby's death in the first 28 days of life recorded in
 the death register (0.142), is reviewed once at a review meeting, as maternal deaths are (0.144). The review records:
 
 - the date of the meeting and a short summary;

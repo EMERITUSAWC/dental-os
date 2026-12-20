@@ -1,6 +1,6 @@
-"""Ward safety board: one line per person in a bed, with where each safety check stands (version 0.170).
+"""Ward safety board: one line per person in a bed, with where each safety check stands (version 0.175).
 
-The checks built from 0.161 to 0.169 each have their own board. A ward team needs the whole picture for the people in its beds at a glance, as
+The checks built from 0.166 to 0.174 each have their own board. A ward team needs the whole picture for the people in its beds at a glance, as
 in a ward safety huddle. Here, for one ward or every ward, each person in a bed has a cell for each check: the latest NEWS2 score and level, an
 open sepsis screen, the VTE assessment, the pressure ulcer risk, the falls assessment and falls this stay, the 'MUST' nutrition risk and the 4AT
 delirium screen. A check is marked missing only where it is due for the person's age: VTE and sepsis from 16 (NICE NG89, NG253), pressure

@@ -1,4 +1,4 @@
-"""HIV register screens (version 0.155): the register board (open cases, most due first, the three measures and a report for a period) and one
+"""HIV register screens (version 0.160): the register board (open cases, most due first, the three measures and a report for a period) and one
 person's page (diagnosis, start of ART, regimen, viral loads, counselling, outcome). Clinical staff only (not front desk)."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 

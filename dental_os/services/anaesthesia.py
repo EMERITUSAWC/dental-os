@@ -1,4 +1,4 @@
-"""The anaesthetic record for a theatre case (version 0.157), after the WHO-WFSA International Standards for a Safe Practice of Anaesthesia
+"""The anaesthetic record for a theatre case (version 0.162), after the WHO-WFSA International Standards for a Safe Practice of Anaesthesia
 (Gelb and others, Canadian Journal of Anesthesia 2018).
 
 The standards ask that each anaesthetic is recorded with the pre-anaesthesia assessment, the plan and any complications; that consent is taken

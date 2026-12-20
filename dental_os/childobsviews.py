@@ -1,4 +1,4 @@
-"""Children's readings pages (version 0.186): the board of children here with their latest set, one child's readings, and the clinic's age bands
+"""Children's readings pages (version 0.191): the board of children here with their latest set, one child's readings, and the clinic's age bands
 and limits (set by a manager). Clinical staff only."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 

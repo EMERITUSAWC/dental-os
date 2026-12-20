@@ -1,4 +1,4 @@
-"""French for version 0.175: surgical counts."""
+"""French for version 0.180: surgical counts."""
 
 STAFF124 = {
     'At skin closure': 'À la fermeture cutanée',

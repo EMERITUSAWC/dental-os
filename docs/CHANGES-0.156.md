@@ -1,42 +1,26 @@
-# Changes in 0.156: cervical cancer screening register
+# Changes in 0.156: blood charges
 
-Cervical cancer is one of the most common cancers among women in Ghana, and WHO's plan to eliminate it rests on screening and treating
-pre-cancer early. This version adds a cervical screening register: each screen, any triage result, the treatment of a positive screen, and what
-is due next for each woman, from WHO's guideline for screening and treatment of cervical pre-cancer lesions (second edition, 2021).
+Blood is one of the dearer things a hospital gives, and a unit that never reaches the bill is money lost twice: once for the blood and once for
+the work around it. This version closes the gap left by 0.154.
 
 ## What changes
 
-- **Cervical screening tab** on each woman's record (clinical staff only; not shown for a man): record a screen (HPV DNA test, VIA or cytology)
-  with its result (negative, positive, or suspected cancer for VIA or cytology) and, for a positive HPV DNA test, a triage result; record the
-  treatment of a positive screen (thermal ablation, cryotherapy, large loop excision, or referral elsewhere).
-- **What is due**, from the date of birth and the screens: the first screen from 30, or from 25 for a woman on the HIV register (0.155); the next
-  routine screen after a negative one (HPV DNA in 5 years, or 3 for a woman living with HIV; VIA or cytology in 3); treatment after a positive
-  screen, or referral when cancer is suspected; a retest 12 months after treatment; a retest 24 months after a positive HPV DNA test with a
-  negative triage (12 months for a woman living with HIV); and nothing more after 50 once the last two screens in a row were negative.
-- **Cervical screening board** (`/cervical`, linked from Disease registers): women with something due now, treatment and referral first, then the
-  longest overdue, with how many women of 30 to 49 were screened in the last five years; and screens over any dates by test and result, how many
-  needed treatment, how many were treated and how many on the day of the screen.
+- **Prices** on the blood fridge page: a manager sets the price of one unit of each product (red cells, whole blood, fresh frozen plasma,
+  platelets, cryoprecipitate). Everyone can see the prices; only a manager can change them.
+- **A unit given is charged**: when a transfusion ends, given in full or stopped after the start (for a reaction or another reason), the price of
+  the product goes on the person's account as finished work called "Blood unit", dated the day the transfusion ended. Balances, invoices,
+  statements and claims see it like any other work. The person's Blood tab shows what was charged.
 
 ## Rules the code keeps
 
-- One screen a day per woman; no date in the future or before the date of birth. A triage result goes only with a positive HPV DNA test, and an
-  HPV DNA test cannot show suspected cancer.
-- Treatment only for a positive screen without a negative triage, once, not before the screen. Struck-out screens count for nothing.
-- Striking out a screen needs a dentist or a manager. Merging two records with a screen on the same day is refused.
-- The activity log says what happened and the test or treatment picked, never a result.
-
-## Sources
-
-- WHO, WHO guideline for screening and treatment of cervical pre-cancer lesions for cervical cancer prevention, second edition, 2021 (and WHO's
-  news release of 6 July 2021): HPV DNA testing from 30, every 5 to 10 years; for women living with HIV from 25, every 3 to 5 years; every 3 years
-  where VIA or cytology is the primary test; after 50, stop after two consecutive negative screens; retest at 12 months after treatment; retest
-  at 24 months after a positive HPV test with a negative triage.
+- One charge per unit, made when the transfusion ends; a unit marked as not used is not charged.
+- A product with no price, or a price of zero, makes no charge.
+- A closed accounting period refuses the charge, and then the transfusion cannot be ended with that date either; the books must be opened first.
+- The audit trail records that a price was set and for which product.
 
 ## Not in this version
 
-- WHO gives a shorter retest after a negative triage for women living with HIV without a figure in the parts read; the register uses 12 months.
-- No HPV vaccination record (the immunisation register can hold it), no self-sampling kit tracking, no colposcopy or histology results, and no
-  invitation messages to women who are due.
-- The intervals use the shorter end of WHO's ranges; a national programme may set its own.
+- No charge for the grouping, the crossmatch or the bedside work; a clinic that charges for those can add them as treatment as before.
+- No payer price lists for blood beyond the usual treatment price lists.
 
-Tests: `tests/test_v156.py` (13). Of 53 deliberate breaks of the new code, 51 are caught; the two that got through removed checks that could never fail (a negative screen has no triage or treatment), and those checks are now gone.
+Tests: `tests/test_v156.py` (5). All 14 deliberate breaks of the new code are caught (four only after tests were added: who last set a price, the audit detail, the date of a charge recorded the next day, and who made it).

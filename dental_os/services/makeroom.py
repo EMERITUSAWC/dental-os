@@ -1,6 +1,6 @@
-"""Making room for an urgent operation (version 0.183).
+"""Making room for an urgent operation (version 0.188).
 
-0.182 records how urgent an operation is (the NCEPOD Classification of Intervention). When a case in category 1 (Immediate) or 2 (Urgent)
+0.187 records how urgent an operation is (the NCEPOD Classification of Intervention). When a case in category 1 (Immediate) or 2 (Urgent)
 needs a theatre that a less urgent case holds, a dentist or a manager can now move that case to a later time and give its theatre and start
 to the urgent case, in one step: either both moves happen or neither does. The urgent case keeps its own length and team. If the slot's start
 has already gone, the urgent case starts now.

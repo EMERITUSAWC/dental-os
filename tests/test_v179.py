@@ -1,226 +1,278 @@
-"""v0.179: theatre sessions and how much of them was used. A manager plans sessions (a theatre, a day, a start, an end and the surgeon whose
-list it is), one day or weekly for up to 12 weeks, and can cancel one with a reason from a list. Two planned sessions in one theatre cannot
-overlap. Each session shows capped utilisation (touch time inside the session, as a share of its planned time), the uncapped figure, late
-starts, early finishes and overruns (Anaesthesiology and Perioperative Science, 2024). All data here is made up."""
-from tests.test_v178 import Svc as Base
-from tests.test_v87 import DAY, mins
-from dental_os.services import theatre as T, theatresessions as TS
+"""v0.179: part supply and owings. A clinician dispenses part of a prescription item and owes the rest; the rest is handed over later as the
+same dispense, with its own charge at the first part's unit price, the checks run again, and a manager for a controlled medicine. An owing can
+be closed as not needed, closes when the dispense is taken back, and runs out after 28 days for a controlled medicine or six months for others
+(UK rules as the default). All data here is made up."""
+from datetime import datetime, time, timedelta
+
+from tests.test_v83 import Svc as V83
+from tests.test_v145 import record_death
+from dental_os.services import owings as OW, pharmacy as PH, prescriptions as RX, privacy, stock as ST
+from dental_os.services.timeutil import parse_date
 
 
-class Svc(Base):
-    def srefused(self, fn, *a, **kw):
+class Svc(V83):
+    def owe(self, drug="Amoxicillin", qty=10, owed=5, price="2", have=100, who="dent", **kw):
+        item = self.linked(drug, price=price, have=have)
+        rx_id, items = self.rx(drug)
+        self.t0 = parse_date(RX.get(self.conn, 1, rx_id)["issued_on"])
+        did, oid = OW.part_dispense(self.conn, self.clinic, self.user(who), items[0], qty, owed, **kw)
         self.conn.commit()
-        snap = [tuple(r) for r in self.conn.execute("SELECT * FROM theatre_sessions ORDER BY id")]
-        with self.assertRaises(T.TheatreError) as cm:
+        return item, did, oid
+
+    def on(self, days):
+        return datetime.combine(self.t0 + timedelta(days=days), time(10, 0))
+
+    def orefused(self, fn, *a, **kw):
+        self.conn.commit()
+        tables = ("dispense_owings", "dispenses", "dispense_batches", "owing_batches", "stock_moves", "procedures")
+        snap = {t: [tuple(r) for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")] for t in tables}
+        with self.assertRaises(OW.OwingError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
-        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT * FROM theatre_sessions ORDER BY id")], snap)
+        self.assertEqual({t: [tuple(r) for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")] for t in tables}, snap)
         return str(cm.exception)
 
-    def session(self, starts="10:00", ends="12:00", day=DAY, theatre=None, weeks=1, surgeon=None):
-        ids = TS.add(self.conn, self.clinic, self.user("mgr"), theatre or self.t1, day, starts, ends, surgeon, weeks)
+
+class PartSupply(Svc):
+    def test_part_dispense_records_what_is_owed(self):
+        self.linked("Amoxicillin", price="2")
+        _rx, items = self.rx("Amoxicillin")
+        d = self.user("dent")
+        for bad in (0, -1, "5", None, True, 2.5):
+            self.assertIn("how many are owed", self.orefused(OW.part_dispense, d, items[0], 10, bad))
+        self.assertIn("how many were handed over", self.orefused(OW.part_dispense, d, items[0], 0, 5))
+        self.assertIn("not found", self.orefused(OW.part_dispense, d, 9999, 10, 5))
+        did, oid = OW.part_dispense(self.conn, self.clinic, d, items[0], 10, 5)
         self.conn.commit()
-        return ids[0] if weeks == 1 else ids
+        o = OW.get(self.conn, 1, oid)
+        self.assertEqual((o["dispense_id"], o["owed_qty"], o["unit_price_p"], o["status"], o["patient_id"], o["made_by"]),
+                         (did, 5, self.price("2"), "open", 1, d["id"]))
+        self.assertEqual(PH.get_dispense(self.conn, 1, did)["qty"], 10)
+        self.assertEqual(self.balance(), self.price("20"))
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'pharmacy.owe'").fetchone()[0], "5 units owed")
+        self.assertIn("already been dispensed", self.orefused(OW.part_dispense, d, items[0], 1, 1))
+        self.assertIsNone(OW.get(self.conn, 2, oid))
+        for v in (True, "1", 0):
+            self.assertIsNone(OW.get(self.conn, 1, v))
 
-    def done_case(self, pid, start, base, theatre=None):
-        cid = self.book(pid=pid, theatre=theatre, start=start)
-        self.here(pid, at=base - 5)
-        self.run_to(cid, "patient_out", base=base)
+
+class Supply(Svc):
+    def test_the_rest_is_handed_over_as_the_same_dispense(self):
+        item, did, oid = self.owe(qty=10, owed=5, price="2")
+        PH.link(self.conn, self.clinic, 1, self.drug["Amoxicillin"], item, "3")      # a later price change does not alter the owing
         self.conn.commit()
-        return cid
-
-
-class Planning(Svc):
-    def test_a_session_is_planned(self):
-        m = self.user("mgr")
-        self.assertIn("Only a manager", self.srefused(TS.add, self.user("dent"), self.t1, DAY, "08:30", "13:00"))
-        self.assertIn("theatre in use", self.srefused(TS.add, m, 9999, DAY, "08:30", "13:00"))
-        self.assertIn("theatre in use", self.srefused(TS.add, m, True, DAY, "08:30", "13:00"))
-        theirs = T.add_theatre(self.conn, self.other, self.user("mgr2"), "Their theatre")
-        old = T.add_theatre(self.conn, self.clinic, m, "Old theatre")
-        self.conn.execute("UPDATE theatres SET active = 0 WHERE id = ?", (old,))
+        self.assertIn("clinical staff", self.orefused(OW.supply, self.user("desk"), oid, now=self.on(1)))
+        self.assertIn("not found", self.orefused(OW.supply, self.user("asst"), 9999, now=self.on(1)))
+        OW.supply(self.conn, self.clinic, self.user("asst"), oid, now=self.on(1))
         self.conn.commit()
-        self.assertIn("theatre in use", self.srefused(TS.add, m, theirs, DAY, "08:30", "13:00"))
-        self.assertIn("theatre in use", self.srefused(TS.add, m, old, DAY, "08:30", "13:00"))
-        for bad in ("2026-12-32", "08/12/2026", None):
-            self.assertIn("day as", self.srefused(TS.add, m, self.t1, bad, "08:30", "13:00"))
-        for bad in ("8:30", "25:00", "0830", None, " 08:30x"):
-            self.assertIn("08:30", self.srefused(TS.add, m, self.t1, DAY, bad, "13:00"))
-        self.assertIn("end after", self.srefused(TS.add, m, self.t1, DAY, "13:00", "13:00"))
-        self.assertIn("end after", self.srefused(TS.add, m, self.t1, DAY, "13:00", "08:30"))
-        self.assertIn("surgeon", self.srefused(TS.add, m, self.t1, DAY, "08:30", "13:00", self.foreign_doc))
-        self.assertIn("surgeon", self.srefused(TS.add, m, self.t1, DAY, "08:30", "13:00", "1"))
-        for bad in (0, 13, "2", True):
-            self.assertIn("1 to 12 weeks", self.srefused(TS.add, m, self.t1, DAY, "08:30", "13:00", None, bad))
-        sid = self.session(" 08:30 ".strip(), "13:00", surgeon=self.surgeon)
-        row = TS.get(self.conn, 1, sid)
-        self.assertEqual((row["theatre_id"], row["day"], row["starts"], row["ends"], row["surgeon_provider_id"], row["status"]),
-                         (self.t1, DAY, "08:30", "13:00", self.surgeon, "planned"))
-        self.assertIsNone(TS.get(self.conn, 2, sid))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'theatre.session_add'").fetchone()[0], "1 sessions")
+        dsp = PH.get_dispense(self.conn, 1, did)
+        self.assertEqual((dsp["qty"], dsp["amount_p"], dsp["status"]), (15, self.price("30"), "dispensed"))
+        self.assertEqual(ST.level(self.conn, 1, item), 85)
+        self.assertEqual(self.balance(), self.price("30"))
+        self.assertEqual(self.conn.execute("SELECT SUM(qty) FROM dispense_batches WHERE dispense_id = ?", (did,)).fetchone()[0], 10)
+        self.assertEqual(self.conn.execute("SELECT SUM(qty) FROM owing_batches WHERE owing_id = ?", (oid,)).fetchone()[0], 5)
+        o = OW.get(self.conn, 1, oid)
+        self.assertEqual((o["status"], o["closed_by"], o["safety_stops"]), ("supplied", self.user("asst")["id"], 0))
+        self.assertIsNotNone(o["procedure_id"])
+        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'pharmacy.owing_supplied'").fetchone()[0], "5 units")
+        self.assertIn("already closed", self.orefused(OW.supply, self.user("asst"), oid, now=self.on(2)))
+        self.assertIn("already closed", self.orefused(OW.cancel, self.user("asst"), oid, "Not needed"))
 
-    def test_no_overlap_in_one_theatre(self):
-        m = self.user("mgr")
-        self.session("08:30", "13:00")
-        self.assertIn("already has a session at that time", self.srefused(TS.add, m, self.t1, DAY, "12:00", "17:00"))
-        self.assertIn("already has a session at that time", self.srefused(TS.add, m, self.t1, DAY, "08:00", "09:00"))
-        self.assertIn("already has a session at that time", self.srefused(TS.add, m, self.t1, DAY, "09:00", "10:00"))
-        self.session("13:00", "17:00")
-        self.session("13:00", "17:00", theatre=self.t2)
-        self.session("08:30", "13:00", theatre=self.t2)
-        self.session("08:30", "13:00", day="2026-12-09")
-
-    def test_weekly(self):
-        m = self.user("mgr")
-        self.session("08:30", "13:00", day="2026-12-22")
-        self.assertIn("one of those days", self.srefused(TS.add, m, self.t1, DAY, "09:00", "10:00", None, 4))
-        ids = self.session("08:30", "13:00", weeks=2)
-        days = [TS.get(self.conn, 1, i)["day"] for i in ids]
-        self.assertEqual(days, ["2026-12-08", "2026-12-15"])
-
-    def test_cancel(self):
-        m = self.user("mgr")
-        sid = self.session()
-        self.assertIn("Only a manager", self.srefused(TS.cancel, self.user("dent"), sid, "no_surgeon"))
-        self.assertIn("from the list", self.srefused(TS.cancel, m, sid, "bored"))
-        self.assertIn("not found", self.srefused(TS.cancel, m, sid + 50, "no_surgeon"))
-        TS.cancel(self.conn, self.clinic, m, sid, "no_surgeon")
+    def test_a_free_medicine_puts_no_charge(self):
+        item, did, oid = self.owe(price="0")
+        OW.supply(self.conn, self.clinic, self.user("asst"), oid, now=self.on(1))
         self.conn.commit()
-        row = TS.get(self.conn, 1, sid)
-        self.assertEqual((row["status"], row["cancel_reason"]), ("cancelled", "no_surgeon"))
-        self.assertIsNotNone(row["cancelled_at"])
-        self.assertIn("already cancelled", self.srefused(TS.cancel, m, sid, "other"))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'theatre.session_cancel'").fetchone()[0], "no_surgeon")
-        self.session()                       # a cancelled session leaves the time free
-        self.assertEqual(TS.for_day(self.conn, 1, DAY)[0]["status"], "planned")
-        self.assertEqual(len(TS.for_day(self.conn, 1, DAY)), 1)
+        self.assertIsNone(OW.get(self.conn, 1, oid)["procedure_id"])
+        self.assertEqual(PH.get_dispense(self.conn, 1, did)["amount_p"], 0)
 
-
-class Use(Svc):
-    def test_capped_and_uncapped(self):
-        sid = self.session("10:00", "12:00")
-        empty = TS.use(self.conn, 1, TS.get(self.conn, 1, sid))
-        self.assertEqual((empty["cases"], empty["capped_minutes"], empty["capped_pct"], empty["late_start"], empty["late_start_minutes"]),
-                         (0, 0, 0.0, False, None))
-        self.done_case(1, 60, 10)            # in at 10:10, out at 11:10
-        u = TS.use(self.conn, 1, TS.get(self.conn, 1, sid))
-        self.assertEqual((u["planned_minutes"], u["cases"], u["capped_minutes"], u["uncapped_minutes"], u["capped_pct"]), (120, 1, 60, 60, 50.0))
-        self.assertEqual((u["late_start_minutes"], u["late_start"], u["early_finish_minutes"], u["early_finish"], u["overrun"]), (10, False, 50, True, False))
-        self.done_case(2, 130, 100)          # in at 11:40, out at 12:40
-        u = TS.use(self.conn, 1, TS.get(self.conn, 1, sid))
-        self.assertEqual((u["cases"], u["capped_minutes"], u["uncapped_minutes"], u["capped_pct"], u["uncapped_pct"]), (2, 80, 120, 66.7, 100.0))
-        self.assertEqual((u["early_finish_minutes"], u["early_finish"], u["overrun_minutes"], u["overrun"]), (0, False, 40, True))
-        self.assertEqual(u["late_start_minutes"], 10)
-
-    def test_the_15_minute_limits(self):
-        sid = self.session("10:00", "11:20")
-        self.done_case(1, 60, 15)            # in at 10:15, out at 11:15
-        u = TS.use(self.conn, 1, TS.get(self.conn, 1, sid))
-        self.assertEqual((u["late_start_minutes"], u["late_start"], u["early_finish_minutes"], u["early_finish"]), (15, False, 5, False))
-
-    def test_only_done_cases_in_that_theatre(self):
-        sid = self.session("10:00", "12:00")
-        self.done_case(1, 60, 10, theatre=self.t2)
-        live = self.book(pid=2, start=30)
-        self.here(2, at=20)
-        self.step("bring_in", live, 25)
+    def test_a_closed_period_refuses_the_charge(self):
+        from dental_os.services import periodlock
+        import datetime as _dt
+        _item, _did, oid = self.owe()
+        periodlock.set_lock(self.conn, self.clinic, 1, (self.t0 - _dt.timedelta(days=1)).isoformat(), "Closed")
         self.conn.commit()
-        self.assertEqual(TS.use(self.conn, 1, TS.get(self.conn, 1, sid))["cases"], 0)
-        before = self.session("07:00", "09:00")
-        self.assertEqual(TS.use(self.conn, 1, TS.get(self.conn, 1, before))["cases"], 0)
-        for starts, ends in (("09:00", "10:10"), ("11:10", "12:00")):          # touching the case's ends, not overlapping
-            touch = self.session(starts, ends, theatre=self.t2)
-            self.assertEqual(TS.use(self.conn, 1, TS.get(self.conn, 1, touch))["cases"], 0)
-
-    def test_a_late_start(self):
-        sid = self.session("09:00", "12:00")
-        self.done_case(1, 60, 10)            # in at 10:10: 70 minutes late
-        u = TS.use(self.conn, 1, TS.get(self.conn, 1, sid))
-        self.assertEqual((u["late_start_minutes"], u["late_start"]), (70, True))
-        early = self.session("10:00", "10:30", theatre=self.t2)
-        self.done_case(2, 60, 3, theatre=self.t2)     # in at 10:03, out at 11:03
-        u = TS.use(self.conn, 1, TS.get(self.conn, 1, early))
-        self.assertEqual((u["late_start_minutes"], u["late_start"], u["capped_minutes"], u["uncapped_minutes"]), (3, False, 27, 60))
-
-
-class Week(Svc):
-    def test_the_week(self):
-        monday = self.session("08:00", "09:00", day="2026-12-07")
-        sunday = self.session("08:00", "09:00", day="2026-12-13")
-        self.session("08:00", "09:00", day="2026-12-14")
-        gone = self.session("10:00", "11:00")
-        TS.cancel(self.conn, self.clinic, self.user("mgr"), gone, "closed")
+        self.assertNotEqual(self.orefused(OW.supply, self.user("asst"), oid, now=self.on(-2)), "")
+        OW.supply(self.conn, self.clinic, self.user("asst"), oid, now=self.on(0))
         self.conn.commit()
-        w = TS.week(self.conn, self.clinic, DAY)
-        self.assertEqual((w["monday"], w["sunday"], w["previous"], w["next"]), ("2026-12-07", "2026-12-13", "2026-11-30", "2026-12-14"))
-        self.assertEqual([r["id"] for r in w["sessions"]], [monday, gone, sunday])
-        self.assertIsNone([r for r in w["sessions"] if r["id"] == gone][0]["use"])
-        self.assertEqual([r for r in w["sessions"] if r["id"] == monday][0]["use"]["planned_minutes"], 60)
-        self.assertIn("date as", self.srefused(TS.week, "2026-13-01"))
 
-
-class Report(Svc):
-    def test_report(self):
-        a = self.session("10:00", "12:00")
-        self.session("13:00", "15:00")
-        c = self.session("08:00", "09:00", theatre=self.t2)
-        TS.cancel(self.conn, self.clinic, self.user("mgr"), c, "no_cases")
-        self.session("08:00", "09:00", day="2026-12-09")
+    def test_not_enough_stock(self):
+        item, did, oid = self.owe(qty=10, owed=5, have=12)
+        self.assertNotEqual(self.orefused(OW.supply, self.user("asst"), oid, now=self.on(1)), "")
+        ST.move(self.conn, self.clinic, 1, item, "receive", 10, unit_cost_p=10)
         self.conn.commit()
-        self.done_case(1, 60, 10)
-        r = TS.report(self.conn, self.clinic, DAY, DAY)
-        self.assertEqual((r["sessions"], r["cancelled"], r["planned_minutes"], r["capped_minutes"], r["capped_pct"], r["empty"]), (2, 1, 240, 60, 25.0, 1))
-        self.assertEqual((r["late_starts"], r["early_finishes"], r["overruns"], r["cancel_reasons"]["no_cases"]), (0, 1, 0, 1))
-        self.assertEqual(TS.report(self.conn, self.clinic, DAY, "2026-12-09")["sessions"], 3)
-        self.assertEqual(TS.report(self.conn, self.other, DAY, DAY)["sessions"], 0)
-        self.assertIn("comes after", self.srefused(TS.report, "2026-12-09", DAY))
-        self.assertIn("one year", self.srefused(TS.report, "2025-01-01", DAY))
-        self.assertNotEqual(a, c)
+        OW.supply(self.conn, self.clinic, self.user("asst"), oid, now=self.on(1))
+        self.conn.commit()
+        self.assertEqual(OW.get(self.conn, 1, oid)["status"], "supplied")
+
+    def test_time_limits(self):
+        self.assertEqual(OW.last_day("2026-01-01", 1), parse_date("2026-01-28"))
+        self.assertEqual(OW.last_day("2026-01-01", 0), parse_date("2026-06-30"))
+        self.assertEqual(OW.last_day(parse_date("2026-08-31"), 0), parse_date("2027-02-27"))
+        _item, _did, oid = self.owe()
+        last = OW.last_day(self.t0, 0)
+        late = datetime.combine(last + timedelta(days=1), time(9, 0))
+        self.assertIn("time to hand over the rest", self.orefused(OW.supply, self.user("asst"), oid, now=late))
+        OW.supply(self.conn, self.clinic, self.user("asst"), oid, now=datetime.combine(last, time(9, 0)))
+        self.conn.commit()
+
+    def test_controlled_needs_a_manager_and_28_days(self):
+        self.conn.execute("UPDATE drugs SET controlled = 1 WHERE name = 'Amoxicillin'")
+        self.conn.commit()
+        _item, _did, oid = self.owe(who="mgr")
+        self.assertIn("Only a manager", self.orefused(OW.supply, self.user("dent"), oid, now=self.on(1)))
+        self.assertIn("time to hand over the rest", self.orefused(OW.supply, self.user("mgr"), oid, now=self.on(28)))
+        OW.supply(self.conn, self.clinic, self.user("mgr"), oid, now=self.on(27))
+        self.conn.commit()
+
+    def test_checks_run_again(self):
+        _item, did, oid = self.owe()
+        self.conn.execute("INSERT INTO patient_alerts(clinic_id, patient_id, kind, severity, text) VALUES (1, 1, 'allergy', 'critical', 'Penicillin')")
+        self.conn.commit()
+        self.assertIn("Ask a dentist or a manager", self.orefused(OW.supply, self.user("asst"), oid, now=self.on(1)))
+        for bad in (None, "", "ok", 12):
+            self.assertIn("Write why", self.orefused(OW.supply, self.user("dent"), oid, reason=bad, now=self.on(1)))
+        OW.supply(self.conn, self.clinic, self.user("dent"), oid, reason="  Checked with the person " + "x" * 400, now=self.on(1))
+        self.conn.commit()
+        o = OW.get(self.conn, 1, oid)
+        self.assertEqual((o["safety_stops"], len(o["safety_reason"])), (1, 300))
+        self.assertTrue(o["safety_reason"].startswith("Checked"))
+        self.assertIn("overridden", self.conn.execute("SELECT detail FROM audit_log WHERE action = 'pharmacy.owing_supplied'").fetchone()[0])
+
+    def test_nothing_after_a_death_or_when_the_dispense_is_not_live(self):
+        _item, did, oid = self.owe()
+        record_death(self.conn)
+        self.assertIn("has died", self.orefused(OW.supply, self.user("asst"), oid, now=self.on(1)))
+        self.conn.execute("DELETE FROM deaths")
+        self.conn.execute("UPDATE prescriptions SET status = 'cancelled'")
+        self.conn.commit()
+        self.assertIn("no longer live", self.orefused(OW.supply, self.user("asst"), oid, now=self.on(1)))
 
 
-class DatabaseRules(Svc):
+class Closing(Svc):
+    def test_close_when_not_needed(self):
+        _item, _did, oid = self.owe()
+        self.assertIn("clinical staff", self.orefused(OW.cancel, self.user("desk"), oid, "Got it elsewhere"))
+        self.assertIn("Say why", self.orefused(OW.cancel, self.user("asst"), oid, "   "))
+        self.assertIn("not found", self.orefused(OW.cancel, self.user("asst"), 9999, "Got it elsewhere"))
+        OW.cancel(self.conn, self.clinic, self.user("asst"), oid, "Got it   elsewhere")
+        self.conn.commit()
+        o = OW.get(self.conn, 1, oid)
+        self.assertEqual((o["status"], o["close_reason"]), ("cancelled", "Got it elsewhere"))
+        self.assertIn("already closed", self.orefused(OW.supply, self.user("asst"), oid, now=self.on(1)))
+        self.assertNotIn("elsewhere", " ".join(r[0] or "" for r in self.conn.execute("SELECT detail FROM audit_log")))
+
+    def test_taking_back_returns_all_and_voids_both_charges(self):
+        item, did, oid = self.owe(qty=10, owed=5, price="2")
+        OW.supply(self.conn, self.clinic, self.user("asst"), oid, now=self.on(1))
+        self.conn.commit()
+        PH.return_dispense(self.conn, self.clinic, self.user("mgr"), did, "Wrong person")
+        self.conn.commit()
+        self.assertEqual(ST.level(self.conn, 1, item), 100)
+        self.assertEqual(self.balance(), 0)
+        self.assertEqual(OW.get(self.conn, 1, oid)["status"], "supplied")
+
+    def test_taking_back_closes_an_open_owing(self):
+        item, did, oid = self.owe()
+        PH.return_dispense(self.conn, self.clinic, self.user("mgr"), did, "Wrong person")
+        self.conn.commit()
+        o = OW.get(self.conn, 1, oid)
+        self.assertEqual((o["status"], o["close_reason"]), ("cancelled", "The dispense was taken back."))
+        self.assertEqual(ST.level(self.conn, 1, item), 100)
+
+    def test_a_plain_dispense_can_still_be_taken_back(self):
+        item = self.linked("Amoxicillin")
+        _rx, items = self.rx("Amoxicillin")
+        did = PH.dispense(self.conn, self.clinic, self.user("dent"), items[0], 10)
+        PH.return_dispense(self.conn, self.clinic, self.user("mgr"), did, "Wrong person")
+        self.conn.commit()
+        self.assertEqual(ST.level(self.conn, 1, item), 100)
+
+
+class Listing(Svc):
+    def test_open_list(self):
+        item, _did, oid = self.owe(qty=10, owed=95, have=100)
+        rows = OW.open_list(self.conn, self.clinic, now=self.on(0))
+        self.assertEqual(len(rows), 1)
+        x = rows[0]
+        self.assertEqual((x["o"]["id"], x["in_date"], x["enough"], x["expired"], x["stop"], x["last_day"]),
+                         (oid, 90, False, False, False, OW.last_day(self.t0, 0)))
+        self.assertEqual(x["days_left"], (OW.last_day(self.t0, 0) - self.t0).days)
+        late = datetime.combine(OW.last_day(self.t0, 0) + timedelta(days=1), time(9, 0))
+        self.assertTrue(OW.open_list(self.conn, self.clinic, now=late)[0]["expired"])
+        on_last = datetime.combine(OW.last_day(self.t0, 0), time(9, 0))
+        self.assertFalse(OW.open_list(self.conn, self.clinic, now=on_last)[0]["expired"])
+        self.conn.execute("INSERT INTO patient_alerts(clinic_id, patient_id, kind, severity, text) VALUES (1, 1, 'allergy', 'critical', 'Penicillin')")
+        self.assertTrue(OW.open_list(self.conn, self.clinic, now=self.on(0))[0]["stop"])
+        self.assertEqual(OW.open_list(self.conn, self.other, now=self.on(0)), [])
+        OW.cancel(self.conn, self.clinic, self.user("asst"), oid, "Not needed")
+        self.assertEqual(OW.open_list(self.conn, self.clinic, now=self.on(0)), [])
+
+    def test_the_soonest_last_day_comes_first(self):
+        _item, _did, first = self.owe(qty=5, owed=2)
+        self.conn.execute("UPDATE drugs SET controlled = 1 WHERE name = 'Metronidazole'")
+        self.conn.commit()
+        item2 = self.stock_item(name="Metronidazole 400 mg")
+        PH.link(self.conn, self.clinic, 1, self.drug["Metronidazole"], item2, "1")
+        _rx, items = self.rx("Metronidazole")
+        _d, second = OW.part_dispense(self.conn, self.clinic, self.user("mgr"), items[0], 5, 2)
+        self.conn.commit()
+        self.assertEqual([x["o"]["id"] for x in OW.open_list(self.conn, self.clinic, now=self.on(0))], [second, first])
+
+    def test_records(self):
+        self.assertIn("dispense_owings", privacy.DIRECT)
+        _item, did, oid = self.owe(price="0")
+        OW.cancel(self.conn, self.clinic, self.user("asst"), oid, "Bought it at Kofi's chemist")
+        self.conn.execute("UPDATE dispense_owings SET safety_reason = 'Asked Dr Mensah' WHERE id = ?", (oid,))
+        self.conn.execute("UPDATE prescriptions SET status = 'cancelled'")
+        self.conn.commit()
+        privacy.anonymise(self.conn, self.clinic, 1, 1, "Asked to be forgotten", "ANONYMISE")
+        self.conn.commit()
+        o = OW.get(self.conn, 1, oid)
+        self.assertEqual((o["close_reason"], o["safety_reason"]), ("[removed]", ""))
+
     def test_database_rules(self):
-        sid = self.session()
-        mgr = self.user("mgr")["id"]
-        bad = [("UPDATE theatre_sessions SET ends = '09:00' WHERE id = ?", (sid,)),
-               ("UPDATE theatre_sessions SET status = 'cancelled' WHERE id = ?", (sid,)),
-               ("UPDATE theatre_sessions SET cancel_reason = 'other' WHERE id = ?", (sid,)),
-               ("UPDATE theatre_sessions SET status = 'gone', cancel_reason = 'other', cancelled_at = '2026-12-08' WHERE id = ?", (sid,)),
-               ("UPDATE theatre_sessions SET status = 'cancelled', cancel_reason = 'bored', cancelled_at = '2026-12-08' WHERE id = ?", (sid,)),
-               ("UPDATE theatre_sessions SET day = '2026-1-8' WHERE id = ?", (sid,)),
-               ("UPDATE theatre_sessions SET starts = '10:0' WHERE id = ?", (sid,)),
-               ("UPDATE theatre_sessions SET ends = '12:0' WHERE id = ?", (sid,))]
+        _item, did, oid = self.owe()
+        bad = [("UPDATE dispense_owings SET owed_qty = 0 WHERE id = ?", (oid,)),
+               ("UPDATE dispense_owings SET unit_price_p = -1 WHERE id = ?", (oid,)),
+               ("UPDATE dispense_owings SET status = 'gone' WHERE id = ?", (oid,)),
+               ("UPDATE dispense_owings SET status = 'supplied' WHERE id = ?", (oid,)),
+               ("UPDATE dispense_owings SET closed_at = '2026-01-01' WHERE id = ?", (oid,)),
+               ("UPDATE dispense_owings SET status = 'cancelled', closed_at = '2026-01-01' WHERE id = ?", (oid,)),
+               ("UPDATE dispense_owings SET procedure_id = 1 WHERE id = ?", (oid,)),
+               ("UPDATE dispense_owings SET safety_stops = -1 WHERE id = ?", (oid,)),
+               ("INSERT INTO dispense_owings(clinic_id, dispense_id, patient_id, owed_qty, unit_price_p, made_by) VALUES (1, ?, 1, 1, 0, 1)", (did,))]
         for sql, args in bad:
             with self.assertRaises(Exception, msg=sql):
                 self.conn.execute(sql, args)
             self.conn.rollback()
-        self.conn.execute("UPDATE theatre_sessions SET status = 'cancelled', cancel_reason = 'other', cancelled_at = '2026-12-08', cancelled_by = ? WHERE id = ?", (mgr, sid))
-        self.conn.rollback()
 
 
 class Pages(Svc):
     def test_pages(self):
-        mgr, dent = self.login("mgr"), self.login("dent")
-        self.assertIn("/theatre/sessions", self.page(dent, "/theatre?date=" + DAY))
-        self.assertNotIn("Plan the sessions", self.page(dent, "/theatre/sessions?date=" + DAY))
-        self.assertEqual(self.post(dent, "/theatre/sessions", {"theatre_id": str(self.t1), "day": DAY, "starts": "08:30", "ends": "13:00"}).status_code, 403)
-        self.post(mgr, "/theatre/sessions", {"theatre_id": str(self.t1), "day": DAY, "starts": "08:30", "ends": "13:00", "surgeon_id": str(self.surgeon), "weeks": "2"})
-        self.assertEqual(self.count("theatre_sessions"), 2)
-        out = self.post(mgr, "/theatre/sessions", {"theatre_id": str(self.t1), "day": DAY, "starts": "09:00", "ends": "10:00", "weeks": "x"},
-                        follow_redirects=True).get_data(as_text=True)
-        self.assertIn("1 to 12 weeks", out)
-        page = self.page(mgr, "/theatre/sessions?date=" + DAY)
-        self.assertIn("08:30 - 13:00", page)
-        self.assertIn("Plan the sessions", page)
-        self.assertIn("Session 08:30 - 13:00", self.page(dent, "/theatre?date=" + DAY))
-        self.assertNotIn("Cancel the session", self.page(dent, "/theatre/sessions?date=" + DAY))
-        self.assertIn("Cancel the session", page)
-        sid = self.conn.execute("SELECT MIN(id) FROM theatre_sessions").fetchone()[0]
-        self.assertEqual(self.post(dent, f"/theatre/sessions/{sid}/cancel", {"reason": "no_cases"}).status_code, 403)
-        self.post(mgr, f"/theatre/sessions/{sid}/cancel", {"reason": "no_cases"})
-        self.assertIn("No cases to book", self.page(mgr, "/theatre/sessions?date=" + DAY))
-        self.assertEqual(self.post(mgr, "/theatre/sessions/9999/cancel", {"reason": "no_cases"}).status_code, 404)
-        report = self.page(dent, f"/theatre/report?start={DAY}&end={DAY}")
-        self.assertIn("Sessions cancelled", report)
-        self.assertIn("Sessions planned", self.page(dent, f"/theatre/report?start={DAY}&end=2026-12-16"))
-        self.assertIn("Give the date", self.page(dent, "/theatre/sessions?date=bad"))
+        item = self.linked("Amoxicillin", price="2")
+        _rx, items = self.rx("Amoxicillin")
+        self.conn.commit()
+        asst, mgr = self.login("asst"), self.login("mgr")
+        page = self.page(asst, "/pharmacy")
+        self.assertIn('name="owed"', page)
+        self.assertIn("Nothing is owed.", page)
+        self.assertIn("how many are owed", self.post(asst, f"/pharmacy/dispense/{items[0]}", {"qty": "10", "owed": "five"},
+                                                     follow_redirects=True).get_data(as_text=True))
+        r = self.post(asst, f"/pharmacy/dispense/{items[0]}", {"qty": "10", "owed": "5"})
+        self.assertEqual(r.status_code, 302)
+        oid = self.conn.execute("SELECT id FROM dispense_owings").fetchone()[0]
+        page = self.page(asst, "/pharmacy")
+        self.assertIn(f"/pharmacy/owing/{oid}/supply", page)
+        self.assertIn("Hand over the rest", page)
+        self.assertIn("Say why", self.post(asst, f"/pharmacy/owing/{oid}/close", {"reason": ""}, follow_redirects=True).get_data(as_text=True))
+        self.post(asst, f"/pharmacy/owing/{oid}/supply", {})
+        self.assertEqual(self.conn.execute("SELECT status FROM dispense_owings").fetchone()[0], "supplied")
+        self.assertIn("Nothing is owed.", self.page(mgr, "/pharmacy"))
+        _rx2, items2 = self.rx("Amoxicillin")
+        self.conn.commit()
+        self.post(asst, f"/pharmacy/dispense/{items2[0]}", {"qty": "10"})
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM dispense_owings").fetchone()[0], 1)
+        for url in ("/pharmacy/owing/9999/supply", "/pharmacy/owing/9999/close"):
+            self.assertEqual(self.post(asst, url, {}).status_code, 404)
+        other = self.login("mgr2")
+        self.assertEqual(self.post(other, f"/pharmacy/owing/{oid}/close", {"reason": "x"}).status_code, 404)

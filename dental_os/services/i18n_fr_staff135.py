@@ -1,4 +1,4 @@
-"""French for version 0.180: the theatre team for a case."""
+"""French for version 0.185: the theatre team for a case."""
 
 STAFF135 = {
     'Add a team member': 'Ajouter un membre de l’équipe',

@@ -1,194 +1,94 @@
-"""v0.177: the WHO Surgical Safety Checklist questions at sign in, time out and sign out. Answering a phase does its step; a question that
-must be yes refuses a no; the antibiotic time must be within the 60 minutes before the time out; at the sign out the counts answer follows the
-surgical counts (0.175); the report counts steps done with and without the questions. All data here is made up."""
-from tests.test_v175 import Svc as Base, N, mins, stamp
-from dental_os.services import privacy, surgicalcounts as SC, theatre as T, whochecklist as WC
-
-SIGN_IN = {"identity": "yes", "site_marked": "na", "anaesthesia_check": "yes", "oximeter": "yes", "allergy": "no", "airway": "no", "blood_loss": "yes"}
-TIME_OUT = {"team": "yes", "confirmed": "yes", "antibiotic": "na", "surgeon": "yes", "anaesthetist": "yes", "nursing": "yes", "imaging": "na"}
-SIGN_OUT = {"procedure": "yes", "counts": "na", "specimen": "na", "equipment": "no", "recovery": "yes"}
-
-
-def ans(base, **kw):
-    out = dict(base)
-    out.update(kw)
-    return out
+"""v0.177: emergency department flow: people with a decision to admit still in the department, with a mark past 12 hours, and the report of
+the waits from the decision to the bed request and to admission (NHS England A&E definitions). At the merge into main, this step's own senior
+review and bed request were folded into 0.130's, which records both in ed_milestones; that recording is tested in tests.test_v130.
+All data here is made up."""
+from tests.test_v86 import Svc as Base, mins, stamp, TODAY
+from dental_os.services import edflow as EF, emergency as E, visits as V
 
 
 class Svc(Base):
-    def go(self, cid, phase, answers, at, antibiotic_at=None, who="asst"):
-        n = WC.answer(self.conn, self.clinic, self.user(who), cid, phase, answers, antibiotic_at, stamp(mins(at)), now=mins(at))
+    def person(self):
+        pid = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, dob, phone) VALUES (1, 'Kofi', 'Test', '1970-01-01', '0200000000')").lastrowid
         self.conn.commit()
-        return n
+        return pid
 
-    def wrefused(self, fn, *a, **kw):
-        tabs = ("theatre_checklists", "theatre_checklist_answers", "theatre_cases")
-        snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
-        kw.setdefault("now", mins(300))
-        with self.assertRaises(T.TheatreError) as cm:
-            fn(self.conn, self.clinic, *a, **kw)
-        self.conn.rollback()
-        self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
-        return str(cm.exception)
+    def bed(self, vid, at):
+        E.request_bed(self.conn, self.clinic, self.user("asst"), vid, now=mins(at))
+
+    def senior(self, vid, at):
+        E.senior_review(self.conn, self.clinic, self.user("dent"), vid, 1, now=mins(at))
 
 
-class Phases(Svc):
-    def test_sign_in(self):
-        cid = self.in_theatre()
+class Waiting(Svc):
+    def test_waiting_and_report(self):
         a = self.user("asst")
-        self.assertIn("clinical staff", self.wrefused(WC.answer, self.user("desk"), cid, "sign_in", SIGN_IN))
-        self.assertIn("phase", self.wrefused(WC.answer, a, cid, "start", SIGN_IN))
-        self.assertIn("not found", self.wrefused(WC.answer, a, 9999, "sign_in", SIGN_IN))
-        self.assertIn("not found", self.wrefused(WC.answer, a, True, "sign_in", SIGN_IN))
-        missing = dict(SIGN_IN)
-        del missing["oximeter"]
-        for bad in (missing, ans(SIGN_IN, allergy="maybe"), None, "yes"):
-            self.assertIn("Answer every question", self.wrefused(WC.answer, a, cid, "sign_in", bad))
-        for key in ("identity", "anaesthesia_check", "oximeter"):
-            for value in ("no", "na"):
-                self.assertIn("Stop", self.wrefused(WC.answer, a, cid, "sign_in", ans(SIGN_IN, **{key: value})))
-        self.assertIn("does not fit", self.wrefused(WC.answer, a, cid, "sign_in", ans(SIGN_IN, site_marked="no")))
-        self.assertIn("does not fit", self.wrefused(WC.answer, a, cid, "sign_in", ans(SIGN_IN, allergy="na")))
-        self.assertIn("Do the sign in check first", self.wrefused(WC.answer, a, cid, "time_out", TIME_OUT))
-        chk = self.go(cid, "sign_in", SIGN_IN, 55)
-        case = self.case(cid)
-        self.assertEqual((case["signed_in_at"], case["signed_in_by"]), (stamp(mins(55)), a["id"]))
-        got = WC.for_case(self.conn, 1, cid)
-        self.assertEqual((got["sign_in"]["row"]["id"], got["sign_in"]["answers"]), (chk, SIGN_IN))
-        self.assertEqual(got["sign_in"]["row"]["patient_id"], 1)
-        self.assertIn("already answered", self.wrefused(WC.answer, a, cid, "sign_in", SIGN_IN))
-        self.assertEqual(self.conn.execute("SELECT detail FROM audit_log WHERE action = 'theatre.checklist_sign_in'").fetchone()[0], "")
-        self.assertEqual(WC.for_case(self.conn, 2, cid), {})
-
-    def test_time_out_and_the_antibiotic(self):
-        cid = self.in_theatre()
-        self.go(cid, "sign_in", SIGN_IN, 55)
-        a = self.user("asst")
-        for key in ("team", "confirmed", "surgeon", "anaesthetist", "nursing"):
-            self.assertIn("Stop", self.wrefused(WC.answer, a, cid, "time_out", ans(TIME_OUT, **{key: "no"}), at=stamp(mins(60)), now=mins(60)))
-        given = ans(TIME_OUT, antibiotic="yes")
-        self.assertIn("Give the time", self.wrefused(WC.answer, a, cid, "time_out", given, at=stamp(mins(60)), now=mins(60)))
-        self.assertEqual(self.wrefused(WC.answer, a, cid, "time_out", given, "", stamp(mins(60)), now=mins(60)), "Give the time the antibiotic was given.")
-        self.assertIn("more than 60 minutes", self.wrefused(WC.answer, a, cid, "time_out", given, stamp(mins(-1)), stamp(mins(60)), now=mins(60)))
-        self.assertIn("after the time out", self.wrefused(WC.answer, a, cid, "time_out", given, stamp(mins(61)), stamp(mins(60)), now=mins(70)))
-        self.assertNotEqual(self.wrefused(WC.answer, a, cid, "time_out", given, "soon", stamp(mins(60)), now=mins(60)), "")
-        self.go(cid, "time_out", given, 60, antibiotic_at=stamp(mins(0)))
-        row = WC.for_case(self.conn, 1, cid)["time_out"]["row"]
-        self.assertEqual(row["antibiotic_at"], stamp(mins(0)))
-        self.assertEqual(self.case(cid)["time_out_at"], stamp(mins(60)))
-
-    def test_no_antibiotic_time_is_kept_when_not_given(self):
-        cid = self.in_theatre()
-        self.go(cid, "sign_in", SIGN_IN, 55)
-        self.go(cid, "time_out", TIME_OUT, 60, antibiotic_at=stamp(mins(30)))
-        self.assertIsNone(WC.for_case(self.conn, 1, cid)["time_out"]["row"]["antibiotic_at"])
-
-    def test_sign_out_follows_the_counts(self):
-        cid = self.in_theatre()
-        self.go(cid, "sign_in", SIGN_IN, 52)
-        self.rec(cid, "baseline", at=53)
-        self.go(cid, "time_out", TIME_OUT, 54)
-        self.step("start", cid, 60)
-        self.step("end", cid, 70)
+        v1 = self.reg(1, at=0)
+        v2 = self.reg(2, at=0)
+        v3 = self.reg(self.person(), at=0)
+        for v in (v1, v2, v3):
+            self.see(v, at=10)
+        self.decide(v1, "admit", at=20)
+        self.decide(v2, "admit", at=30)
+        self.decide(v3, "home", at=30)
         self.conn.commit()
-        a = self.user("asst")
-        self.assertIn("Do the closing count", self.wrefused(WC.answer, a, cid, "sign_out", ans(SIGN_OUT, counts="yes"), at=stamp(mins(80)), now=mins(80)))
-        self.rec(cid, "closing", dict(N, swabs=9), stage="skin", at=71)
-        self.assertIn("does not match", self.wrefused(WC.answer, a, cid, "sign_out", ans(SIGN_OUT, counts="yes"), at=stamp(mins(80)), now=mins(80)))
-        self.rec(cid, "closing", N, stage="skin", at=72)
-        self.assertIn("Answer yes", self.wrefused(WC.answer, a, cid, "sign_out", SIGN_OUT, at=stamp(mins(80)), now=mins(80)))
-        for key in ("procedure", "recovery"):
-            self.assertIn("Stop", self.wrefused(WC.answer, a, cid, "sign_out", ans(SIGN_OUT, counts="yes", **{key: "no"}), at=stamp(mins(80)), now=mins(80)))
-        self.go(cid, "sign_out", ans(SIGN_OUT, counts="yes", equipment="yes"), 80)
-        self.assertEqual(WC.for_case(self.conn, 1, cid)["sign_out"]["answers"]["equipment"], "yes")
-        self.assertIsNotNone(self.case(cid)["signed_out_at"])
-
-    def test_sign_out_after_resolved_counts(self):
-        cid = self.in_theatre()
-        self.go(cid, "sign_in", SIGN_IN, 52)
-        self.rec(cid, "baseline", at=53)
-        self.go(cid, "time_out", TIME_OUT, 54)
-        self.step("start", cid, 60)
-        self.step("end", cid, 70)
+        self.bed(v2, 40)
         self.conn.commit()
-        wrong = self.rec(cid, "closing", dict(N, swabs=9), stage="skin", at=71)
-        SC.resolve(self.conn, self.clinic, self.user("dent"), wrong, "found", "Found under the drape")
+        w = EF.waiting(self.conn, self.clinic, now=mins(20 + 12 * 60))
+        self.assertEqual([(r["id"], r["minutes"], r["over_12"], r["bed_request"]) for r in w], [(v1, 720, False, None), (v2, 710, False, stamp(mins(40)))])
+        w = EF.waiting(self.conn, self.clinic, now=mins(21 + 12 * 60))
+        self.assertEqual([r["over_12"] for r in w], [True, False])
+        self.assertEqual(EF.waiting(self.conn, self.other, now=mins(100)), [])
+        V.admit_from_emergency(self.conn, self.clinic, 1, v1, now=mins(20 + 13 * 60))
+        V.admit_from_emergency(self.conn, self.clinic, 1, v2, now=mins(30 + 60))
+        self.senior(v3, 15)
         self.conn.commit()
-        self.assertEqual(SC.state(self.conn, 1, cid), "resolved")
-        self.assertIn("Answer yes", self.wrefused(WC.answer, self.user("asst"), cid, "sign_out", SIGN_OUT, at=stamp(mins(80)), now=mins(80)))
-        self.go(cid, "sign_out", ans(SIGN_OUT, counts="yes"), 80)
-
-    def test_sign_out_without_counts(self):
-        cid = self.in_theatre()
-        self.run_to(cid, "end", skip=1)
-        self.conn.commit()
-        self.go(cid, "sign_out", ans(SIGN_OUT, counts="yes"), 120)
-        self.assertEqual(SC.state(self.conn, 1, cid), "none")
-
-
-class Report(Svc):
-    def test_report_and_records(self):
-        c1 = self.in_theatre()
-        self.go(c1, "sign_in", SIGN_IN, 55)
-        day = mins(0).date().isoformat()
-        self.assertEqual(WC.report(self.conn, 1, day, day)["time_out"], {"done": 0, "answered": 0})
-        self.step("time_out", c1, 60)
-        self.conn.commit()
-        day = mins(0).date().isoformat()
-        r = WC.report(self.conn, 1, day, day)
-        self.assertEqual(r, {"sign_in": {"done": 1, "answered": 1}, "time_out": {"done": 1, "answered": 0}, "sign_out": {"done": 0, "answered": 0}})
-        self.assertEqual(WC.report(self.conn, 2, day, day)["sign_in"]["done"], 0)
-        import datetime
-        other = (mins(0).date() + datetime.timedelta(days=1)).isoformat()
-        before = (mins(0).date() - datetime.timedelta(days=1)).isoformat()
-        self.assertEqual(WC.report(self.conn, 1, other, other)["sign_in"]["done"], 0)
-        self.assertEqual(WC.report(self.conn, 1, before, before)["sign_in"]["done"], 0)
-        self.assertIn("theatre_checklists", privacy.DIRECT)
-        self.assertEqual(privacy.CHILD["theatre_checklist_answers"], ("checklist_id", "theatre_checklists"))
-
-    def test_database_rules(self):
-        cid = self.in_theatre()
-        chk = self.go(cid, "sign_in", SIGN_IN, 55)
-        bad = [("UPDATE theatre_checklists SET phase = 'start' WHERE id = ?", (chk,)),
-               ("UPDATE theatre_checklists SET antibiotic_at = '2026-12-08 09:00' WHERE id = ?", (chk,)),
-               ("INSERT INTO theatre_checklists(clinic_id, case_id, patient_id, phase, answered_by) VALUES (1, ?, 1, 'sign_in', 1)", (cid,)),
-               ("UPDATE theatre_checklist_answers SET answer = 'maybe' WHERE checklist_id = ?", (chk,)),
-               ("UPDATE theatre_checklist_answers SET question = '' WHERE id = (SELECT MIN(id) FROM theatre_checklist_answers WHERE checklist_id = ?)", (chk,)),
-               ("INSERT INTO theatre_checklist_answers(clinic_id, checklist_id, question, answer) VALUES (1, ?, 'identity', 'yes')", (chk,))]
-        for sql, args in bad:
-            with self.assertRaises(Exception, msg=sql):
-                self.conn.execute(sql, args)
-            self.conn.rollback()
+        self.assertEqual(EF.waiting(self.conn, self.clinic, now=mins(2000)), [])
+        r = EF.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual(r, {"admits": 2, "bed_requested": 1, "median_to_bed": 10, "admitted": 2, "median_to_admission": (780 + 60) / 2, "over_12": 1,
+                             "arrivals": 3, "senior_reviewed": 33, "median_to_review": 15})
+        self.assertEqual(EF.report(self.conn, self.clinic, "2026-12-09", "2026-12-09")["admits"], 0)
+        self.assertEqual(EF.report(self.conn, self.other, TODAY, TODAY)["arrivals"], 0)
+        empty = EF.report(self.conn, self.clinic, "2026-11-01", "2026-11-01")
+        self.assertEqual((empty["median_to_bed"], empty["median_to_admission"], empty["senior_reviewed"], empty["median_to_review"]), (None, None, None, None))
+        for s_, e_, words in (("x", TODAY, "2026-12-31"), (TODAY, "2026-12-07", "before the start"), ("2025-12-06", TODAY, "one year")):
+            with self.assertRaises(EF.FlowError) as cm:
+                EF.report(self.conn, self.clinic, s_, e_)
+            self.assertIn(words, str(cm.exception))
+        self.assertEqual(EF.report(self.conn, self.clinic, "2025-12-07", TODAY)["admits"], 2)
 
 
 class Pages(Svc):
     def test_pages(self):
-        import datetime
-        from dental_os.services import visits as V
         from dental_os.services.timeutil import now_local
         now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
-        start = (now - datetime.timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M")
-        cid = T.book(self.conn, self.clinic, self.user(), 1, self.t1, "Hernia repair", "elective", self.surgeon, start, 60, now=now - datetime.timedelta(minutes=60))
-        V.arrive(self.conn, self.clinic, 1, 1, "day_case", now=now - datetime.timedelta(minutes=50))
-        T.bring_in(self.conn, self.clinic, self.user(), cid, now=now - datetime.timedelta(minutes=10))
+        vid = E.register(self.conn, self.clinic, self.user("dent"), 1, 3, "walk_in", "Fall", now=now)
+        E.see(self.conn, self.clinic, self.user("dent"), vid, 1, now=now)
+        E.decide(self.conn, self.clinic, self.user("dent"), vid, "admit", now=now)
         self.conn.commit()
-        asst = self.login("asst")
-        day = self.page(asst, "/theatre?date=" + start[:10])
-        self.assertIn(f"/theatre/case/{cid}/checklist", day)
-        self.assertIn("Answer the checklist questions", day)
-        page = self.page(asst, f"/theatre/case/{cid}/checklist")
-        self.assertIn(f"/theatre/case/{cid}/checklist/sign_in", page)
-        self.assertNotIn(f"/theatre/case/{cid}/checklist/time_out", page)
-        self.assertIn("Pulse oximeter on the person and working", page)
-        self.assertIn("Stop", self.post(asst, f"/theatre/case/{cid}/checklist/sign_in", ans(SIGN_IN, oximeter="no"), follow_redirects=True).get_data(as_text=True))
-        self.post(asst, f"/theatre/case/{cid}/checklist/sign_in", SIGN_IN)
-        self.assertIsNotNone(self.case(cid)["signed_in_at"])
-        page = self.page(asst, f"/theatre/case/{cid}/checklist")
-        self.assertIn(f"/theatre/case/{cid}/checklist/time_out", page)
-        self.assertIn("Not applicable", page)
-        self.assertIn("Time the antibiotic was given", page)
-        self.assertEqual(self.post(asst, f"/theatre/case/{cid}/checklist/start", {}).status_code, 404)
-        self.assertEqual(self.post(asst, f"/theatre/case/9999/checklist/sign_in", {}).status_code, 404)
-        self.assertEqual(asst.get("/theatre/case/9999/checklist").status_code, 404)
-        self.assertIn("Checklist questions", self.page(asst, "/theatre/report"))
-        self.assertEqual(self.login("mgr2").get(f"/theatre/case/{cid}/checklist").status_code, 404)
+        dent, asst = self.login("dent"), self.login("asst")
+        self.assertIn("/ed/admissions", self.page(dent, "/ed"))
+        adm = self.page(asst, "/ed/admissions")
+        self.assertIn("/ed/patient/1", adm)
+        self.assertIn("Decisions to admit", adm)
+        self.assertIn("one year or less", self.page(dent, "/ed/admissions?start=2020-01-01&end=2026-12-31"))
+        self.assertNotEqual(self.login("desk").get("/ed/admissions").status_code, 200)
+        self.assertEqual(dent.get(f"/ed/{vid}/flow").status_code, 404)
+
+
+class Gaps(Svc):
+    def test_report_edges(self):
+        a = self.user("asst")
+        v1, v2, v3 = self.reg(1, at=0), self.reg(2, at=0), self.reg(self.person(), at=0)
+        for v in (v1, v2, v3):
+            self.see(v, at=10)
+            self.decide(v, "admit", at=20)
+        self.conn.commit()
+        self.bed(v1, 30)
+        self.bed(v2, 50)
+        self.senior(v1, 15)
+        self.senior(v2, 15)
+        V.admit_from_emergency(self.conn, self.clinic, 1, v1, now=mins(20 + 720))
+        self.leave(v2, "home", at=30 + 900)
+        self.conn.commit()
+        r = EF.report(self.conn, self.clinic, TODAY, TODAY)
+        self.assertEqual((r["median_to_bed"], r["admitted"], r["median_to_admission"], r["over_12"], r["senior_reviewed"]), (20, 1, 720, 0, 67))

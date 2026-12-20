@@ -1,4 +1,4 @@
-"""French for version 0.183: making room for an urgent operation."""
+"""French for version 0.188: making room for an urgent operation."""
 
 STAFF138 = {
     "Move a less urgent booked case to a later time. This case then takes that case's theatre and start, in one step.":

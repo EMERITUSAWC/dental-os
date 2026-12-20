@@ -1,4 +1,4 @@
-"""The WHO Surgical Safety Checklist questions for a theatre case (version 0.177).
+"""The WHO Surgical Safety Checklist questions for a theatre case (version 0.182).
 
 The theatre steps (0.87) record when the sign in, time out and sign out checks were done. The WHO checklist (2009) asks set questions at each:
 
@@ -17,7 +17,7 @@ recovery.
 
 Here a clinician answers a phase's questions and does the step in one go. The questions that must be yes refuse a no: the step waits until it
 is put right. The yes or no questions (allergy, airway, blood loss, equipment problems) are kept as answered. An antibiotic given needs its
-time, within the 60 minutes before the time out. At the sign out, when surgical counts (0.175) were started on the system they must be
+time, within the 60 minutes before the time out. At the sign out, when surgical counts (0.180) were started on the system they must be
 correct or resolved and the answer is yes; when none were started (counts kept on paper, or none needed) yes or not applicable are taken. The steps can still be done without the questions, as before; the theatre report
 counts the steps done without them. The audit trail carries no answers."""
 from . import audit, permissions, surgicalcounts, theatre as T

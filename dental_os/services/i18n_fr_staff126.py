@@ -1,4 +1,4 @@
-"""French for version 0.177: the WHO Surgical Safety Checklist questions."""
+"""French for version 0.182: the WHO Surgical Safety Checklist questions."""
 
 STAFF126 = {
     'All team members introduced by name and role': 'Tous les membres de l’équipe se sont présentés par leur nom et leur fonction',

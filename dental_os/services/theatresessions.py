@@ -1,4 +1,4 @@
-"""Theatre sessions and how much of them was used (version 0.179).
+"""Theatre sessions and how much of them was used (version 0.184).
 
 A session is a block of time a theatre is staffed and open for cases: a theatre, a day, a start and an end, and the surgeon whose list it is (or
 none, for a shared list). A manager plans sessions, one day or the same day of the week for up to 12 weeks, and can cancel one with a reason

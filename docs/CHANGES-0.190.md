@@ -1,33 +1,34 @@
-# Dental OS 0.190: hand hygiene observations
+# Dental OS 0.190: planning when an inpatient goes home
 
-Clean hands are the first measure against infections caught in hospital, and the WHO asks hospitals to watch and count hand hygiene on the wards. Until now there was nowhere to record those observations. This step adds them, on the WHO Hand Hygiene Observation Form.
+Beds free up when people go home. Until now nothing said when a person was expected to go, and nothing showed a person who was well enough to leave but still in a bed. This step adds an expected day of discharge and a "ready to leave" mark for inpatient stays.
 
 ## What it does
 
-- Clinical staff start a session of observation on a ward (`/hand-hygiene`), now or at a time typed (not in the future).
-- For each opportunity they record, as on the WHO form: the professional category of the health worker (nurse or midwife, auxiliary, medical doctor, other health worker), the WHO moments that apply (1 before touching a patient, 2 before a clean or aseptic procedure, 3 after body fluid exposure risk, 4 after touching a patient, 5 after touching patient surroundings, one or more), and the action: hand rub, hand wash or missed. Gloves are noted only when hand hygiene was missed while gloves were worn, as on the form.
-- While the session is open, a mistaken opportunity can be struck out. The observer or a manager closes the session.
-- The same page reports, for a range of up to a year: opportunities, actions and sessions, compliance overall, by ward and by category (actions times 100 divided by opportunities, as the WHO form counts it, to one decimal place), and for each moment the times it applied and the actions taken, and how often hand hygiene was missed with gloves on.
-- No patient and no health worker is named, so this is staff practice data, not patient data, and it is not in the privacy lists.
-- The audit trail says `hh.session`, `hh.opportunity` with the category and action, `hh.strike` and `hh.close`. Never anything typed.
+- From the bed board (a new column) or the person's going-home page, clinical staff set the expected day of discharge for an inpatient stay that is going on. The day cannot have passed and must be within a year.
+- The day can be changed as the stay goes on. A change needs a reason from a list: still needs treatment here, waiting for a test or result, waiting for a review, waiting for care or a place outside, family or home not ready, waiting for transport, or other. Every change is kept with who and when, and the first day set is kept apart.
+- A dentist or a manager marks the person ready to leave (clinically fit to go home), from a time given or now. Once only.
+- An Expected discharges board (`/discharges`, linked from the bed board) lists inpatients who are here with their bed: those whose day has passed first, then today, tomorrow, later days and no day yet, and how many days each person has been ready to leave.
+- The same page reports, for inpatient stays that ended in a range: how many ended, how many had an expected day, how many left on or before the first day set, how many were marked ready, the days in a bed after being ready, and the changes of day by reason.
+- The audit trail says `discharge.expected_day` (with the reason code for a change) and `discharge.ready`, and nothing typed.
 
 ## Database
 
-- `hh_sessions`: one row per session of observation on a ward.
-- `hh_opportunities`: the database refuses a category or action not on the list, an empty list of moments, and gloves noted with an action that was not missed.
+- `discharge_plans`: one per visit, with the first day, the current day, and when the person was ready and who said so. Patient data (privacy.DIRECT); a merge moves it to the kept record.
+- `discharge_plan_changes`: every setting and change of the day with its reason. The database refuses a change without a reason and a first setting with one.
 
 ## Not built
 
-- No feedback form or poster for the ward, no targets, no observation of a named member of staff, and no link to infection rates.
+- Day cases and emergency stays have no expected day (a day case goes home the same day).
+- No message to the family or transport when the day is set.
+- The ready mark cannot be taken back here.
+- The delay after being ready is counted in whole days, not split by reason.
 
 ## Tests
 
-`tests.test_v190` (9 tests).
+`tests.test_v190` (7 tests).
 
 What was run:
 
-- SQLite: `tests.test_v09 tests.test_v10 tests.test_v57 tests.test_v190`, 148 tests, OK (2 skipped), before the last test was added; `tests.test_v190` was run again alone after it: OK.
-- Deliberate breaks: 40 changes to the new code, one at a time. 39 are caught (4 of them only after a test was added). The other one changes nothing a user can see: the clinic filter on an opportunity being struck out, whose session is checked against the clinic straight after.
-- PostgreSQL 16: `tests.test_v190` (9 tests) and `tests.test_v57`, each in its own run, OK, on the branch with 0.188 to 0.190. The whole suite has not been run for this step yet. It has not been tried in a real browser.
-
-Source: WHO Hand Hygiene Observation Form (revised August 2009).
+- SQLite: `tests.test_v09 tests.test_v57 tests.test_v81 tests.test_v190`, 197 tests, OK (2 skipped). `tests.test_v190` was run again alone after the last test changes: OK.
+- Deliberate breaks: 49 changes to the new code, one at a time. All 49 are caught (10 of them only after tests were added for them).
+- PostgreSQL 16: not yet run for this step. The whole suite has not been run for this step yet. It has not been tried in a real browser.

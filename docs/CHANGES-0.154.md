@@ -1,44 +1,43 @@
-# Changes in 0.154: sickle cell register
+# Changes in 0.154: transfusions
 
-Sickle cell disease is common in Ghana and across West Africa, and newborn screening is growing. Until now a haemoglobin result had nowhere to
-live, and nothing said what a child with sickle cell anaemia was due. This version adds a sickle cell register: test results, follow-up reviews
-and what is due, built on the 2014 NHLBI Expert Panel Report as summarised by the American Academy of Family Physicians.
+The second part of the blood bank (0.153). A wrong unit given to the wrong person is one of the oldest and most avoidable deaths in hospital
+care; most of them start at the bedside, when the bag and the person are not checked against each other. This version puts the checks in the
+system's way.
 
 ## What changes
 
-- **Sickle cell tab** on each person's record (clinical staff only): record a haemoglobin test (newborn screen, electrophoresis, HPLC or a
-  point-of-care test) with its result picked from a fixed list (HbAA, HbAS, HbAC, HbSS, HbSC, HbS beta-zero, HbS beta-plus, another variant) and an
-  optional sample reference. The page shows whether the result is confirmed, rests on one test, or the tests disagree.
-- **Reviews** for people whose tests show sickle cell disease: penicillin (taking, not taking, stopped), hydroxyurea (taking, offered, declined, not
-  offered yet), any transcranial Doppler (TCD) speed in cm a second, and a short note.
-- **What is due**, worked out on the day: a second test to confirm a disease result seen once; for HbSS, penicillin until the fifth birthday (with
-  the dose, 125 mg twice a day under three and 250 mg from three), a TCD screen in the last year from the second birthday to the sixteenth, and
-  hydroxyurea offered from nine months; and a referral to a specialist after a conditional (170 to 199) or elevated (200 or more) TCD result.
-- **Sickle cell register** (`/sickle`, linked from Disease registers): everyone with sickle cell disease or tests that disagree, the most due first,
-  how many people carry a trait, how many HbSS patients are up to date on each of the three measures, and tests and reviews over any dates.
+- **Issue a unit** from the person's Blood tab: only units in stock, in date and suited to their confirmed group are offered, and issuing takes
+  the unit out of stock.
+- **Bedside check** by two staff together: the unit number is typed from the bag's own label and must match the unit issued, the second checker
+  is another clinical member of staff, and the person's group and the unit are checked again.
+- **Observations**: temperature, pulse, blood pressure and breathing rate. The transfusion can start only after a set taken within the hour
+  before. The record marks a missing set at about 15 minutes (10 to 30 minutes in), a missing set within the hour after the end, and a unit
+  running more than four hours after it left the fridge.
+- **The end**: given in full, stopped for a suspected reaction (with at least one sign from the list), or stopped for another reason (with a
+  note). A unit issued and not started is marked as not used and discarded.
+- **Transfusions list** (`/blood/transfusions`, linked from the blood fridge): units issued and not finished, and transfusions ended in the last
+  day that are missing observations.
 
 ## Rules the code keeps
 
-- A result is confirmed only when two standing tests on different days agree. Any standing tests that disagree show a conflict and nothing is
-  worked out until the wrong one is struck out.
-- One test by the same method a day; one review a day; no date in the future or before the date of birth.
-- Reviews only for a person whose agreed result is HbSS, HbSC, HbS beta-zero or HbS beta-plus.
-- The three HbSS measures apply to HbSS only, as the AAFP summary words them. HbS beta-zero thalassaemia is not treated as sickle cell anaemia here;
-  that is for the clinic's specialist to decide.
-- Striking out a test or a review needs a dentist or a manager. Merging two records with different standing results is refused.
-- Anonymising a person clears sample references and review notes. The activity log says what happened, never a result or a note.
+- The database refuses a start without a bedside check, an end without a start, the same unit in two transfusions, one person as both checkers,
+  and signs of a reaction on a transfusion that was not stopped for one.
+- A unit that has left the fridge never goes back into stock. Local rules on reuse vary, and this is the safe default.
+- Front desk staff cannot issue, check, observe, start or end.
+- The system marks missing observations and the four-hour limit. It does not judge whether readings mean a reaction: that stays with the
+  clinician.
+- The audit trail records the steps and the product, never the note. Anonymising clears the note.
 
-## Sources
+## Source
 
-- Yawn BP, John-Sowah J. Management of sickle cell disease: recommendations from the 2014 Expert Panel Report. Am Fam Physician.
-  2015;92(12):1069-1076: penicillin 125 mg twice daily under three years and 250 mg from three, through at least five years, for HbSS; yearly TCD
-  from 2 to at least 16 for sickle cell anaemia, not for HbSC or HbS beta-plus, with conditional 170 to 199 and elevated 200 or more cm a second
-  and referral; hydroxyurea for children 9 months and older with sickle cell anaemia.
+- NHS Lothian, Monitoring of patient during and following transfusion (2023): observations no more than 60 minutes before the start of each unit,
+  at 15 minutes, and within 60 minutes of the end; every unit completed within four hours of removal from temperature-controlled storage; the
+  signs of a reaction listed.
 
 ## Not in this version
 
-- No newborn screening programme workflow (sample cards, lab dispatch, tracing families who were not told).
-- No fever or pain-crisis record, no transfusion plan, no vaccines specific to sickle cell (the immunisation register holds those).
-- The penicillin and hydroxyurea status comes from the review, not from prescriptions.
+- No reaction investigation, haemovigilance report or link to the lab's antibody work.
+- No emergency release before the group is confirmed, and no massive transfusion pack.
+- No charges: a transfusion does not reach an invoice yet.
 
-Tests: `tests/test_v154.py` (14). Of 59 deliberate breaks of the new code, all 59 are caught.
+Tests: `tests/test_v154.py` (11). All 58 deliberate breaks of the new code are caught (eight only after tests were added: the top temperature, front desk at start, end and not used, a set taken after the start, the 10-minute and 60-minute edges, a transfusion ended before 15 minutes, and the four-hour mark on a unit not used).
