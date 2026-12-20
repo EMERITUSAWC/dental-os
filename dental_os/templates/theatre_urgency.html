@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ _("How urgent the operation is") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('theatre.patient', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("how urgent the operation is") }}</h1>
+<p class="small">{{ c.procedure_name }} | {{ c.planned_start }} | <a href="{{ url_for('theatre.urgent_board') }}">{{ _("Waiting for urgent surgery") }}</a> | <a href="{{ url_for('theatre.day') }}">{{ _("Theatre list") }}</a></p>
+<p class="muted small">{{ _("The NCEPOD Classification of Intervention, in the words of the National Confidential Enquiry into Patient Outcome and Death.") }}</p>
+<section class="card">
+{% if u %}<p>{{ _("Recorded") }}: <strong>{{ categories[u.category][0] }} {{ _(categories[u.category][3]) }}</strong>, {{ _("decision to operate at") }} <span class="nw">{{ u.decided_at }}</span></p>
+{% else %}<p class="muted">{{ _("No urgency is recorded yet.") }}</p>{% endif %}
+<div class="tbl-wrap"><table><tr><th>{{ _("Code") }}</th><th>{{ _("Category") }}</th><th>{{ _("Description") }}</th><th>{{ _("Timing") }}</th></tr>
+  {% for k, x in categories.items() %}<tr><td>{{ x[0] }}</td><td>{{ _(x[3]) }}</td><td class="small">{{ _(x[1]) }}</td><td class="small">{{ _(x[2]) }}</td></tr>{% endfor %}
+</table></div>
+</section>
+{% if can_set %}<section class="card"><h2>{% if u %}{{ _("Change the urgency") }}{% else %}{{ _("Record the urgency") }}{% endif %}</h2>
+  <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">
+      <div><label for="category">{{ _("Urgency") }}</label><select id="category" name="category">{% for k, x in categories.items() %}<option value="{{ k }}"{% if u and u.category == k %} selected{% endif %}>{{ x[0] }} {{ _(x[3]) }}</option>{% endfor %}</select></div>
+      <div><label for="decided_at">{% if u %}{{ _("Decision to operate at, blank to keep it") }}{% else %}{{ _("Decision to operate at, blank for now") }}{% endif %}</label><input id="decided_at" name="decided_at" type="datetime-local"></div>
+    </div>
+    <p class="row"><button class="primary" type="submit">{{ _("Save the urgency") }}</button></p>
+  </form>
+</section>{% elif c.status == 'booked' %}<p class="muted">{{ _("A dentist or a manager records how urgent an operation is.") }}</p>
+{% else %}<p class="muted">{{ _("The urgency is recorded before the person is brought in.") }}</p>{% endif %}
+{% endblock %}

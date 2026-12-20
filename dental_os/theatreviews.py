@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
-from .services import patients as P, permissions, surgerylist as SL, prefcards as PC, theatre as T, theatreitems as TI, theatresessions as TS, theatreteam as TT, recovery as RC, whochecklist as WC
+from .services import patients as P, permissions, surgerylist as SL, prefcards as PC, theatre as T, theatreitems as TI, theatresessions as TS, theatreteam as TT, recovery as RC, whochecklist as WC, surgeryurgency as SU
 from .services.timeutil import now_local
 
 bp = Blueprint("theatre", __name__)
@@ -90,7 +90,7 @@ def day():
 def report():
     today = now_local(g.clinic["timezone"]).strftime("%Y-%m-%d")
     start, end = request.args.get("start") or today, request.args.get("end") or today
-    data = counted = checked = used = team = recov = None
+    data = counted = checked = used = team = recov = urgency = None
     try:
         data = T.report(get_db(), g.clinic, start, end)
         from .services import surgicalcounts as SC
@@ -99,10 +99,12 @@ def report():
         used = TS.report(get_db(), g.clinic, start, end)                          # 0.178
         team = TT.report(get_db(), g.clinic, start, end)                          # 0.179
         recov = RC.report(get_db(), g.clinic, start, end)                         # 0.180
+        urgency = SU.report(get_db(), g.clinic, start, end)                       # 0.181
     except T.TheatreError as exc:
         flash(str(exc), "error")
     return render_template("theatre_report.html", r=data, start=start, end=end, priorities=T.PRIORITIES, cancel_reasons=T.CANCEL_REASONS, counted=counted,
-                           checked=checked, phases=WC.PHASES, used=used, session_reasons=TS.CANCEL_REASONS, team=team, roles=TT.ROLES, recov=recov, destinations=RC.DESTINATIONS)
+                           checked=checked, phases=WC.PHASES, used=used, session_reasons=TS.CANCEL_REASONS, team=team, roles=TT.ROLES, recov=recov, destinations=RC.DESTINATIONS,
+                           urgency=urgency, categories=SU.CATEGORIES)
 
 
 @bp.get("/theatre/patient/<int:pid>")
@@ -622,3 +624,35 @@ def recovery_discharge(sid):
     f = request.form
     return _do(lambda: RC.discharge(get_db(), g.clinic, g.user, sid, f.get("destination"), (f.get("at") or "").strip() or None),
                "The person has left recovery.", url_for("theatre.recovery_stay", sid=sid))
+
+
+# -------------------------------------------------------------------------------------------------------------------------- urgency (0.181)
+@bp.route("/theatre/case/<int:cid>/urgency", methods=["GET", "POST"])
+@clinical_required
+def urgency(cid):
+    case = _case(cid)
+    if request.method == "POST":
+        f = request.form
+        return _do(lambda: SU.set_urgency(get_db(), g.clinic, g.user, cid, f.get("category"), (f.get("decided_at") or "").strip() or None),
+                   "The urgency is recorded.", url_for("theatre.urgency", cid=cid))
+    return render_template("theatre_urgency.html", c=case, p=_patient(case["patient_id"]), u=SU.for_case(get_db(), g.clinic["id"], cid),
+                           categories=SU.CATEGORIES, can_set=permissions.can_sign(g.user) and case["status"] == "booked")
+
+
+@bp.get("/theatre/urgent")
+@clinical_required
+def urgent_board():
+    return render_template("theatre_urgent.html", rows=SU.waiting(get_db(), g.clinic), categories=SU.CATEGORIES, targets=SU.targets(get_db(), g.clinic["id"]),
+                           targeted=SU.TARGETED, max_target=SU.MAX_TARGET)
+
+
+@bp.post("/theatre/urgent/targets")
+@clinical_required
+def urgent_targets():
+    f = request.form
+
+    def work():
+        for cat in SU.TARGETED:
+            if "minutes_" + cat in f:
+                SU.set_target(get_db(), g.clinic, g.user, cat, f.get("minutes_" + cat))
+    return _do(work, "The targets are saved.", url_for("theatre.urgent_board"))

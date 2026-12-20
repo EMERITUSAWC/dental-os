@@ -5352,3 +5352,25 @@ CREATE TABLE IF NOT EXISTS recovery_scores (
   CHECK (total = activity + respiration + circulation + consciousness + oxygenation)
 );
 CREATE INDEX IF NOT EXISTS idx_recovery_scores_stay ON recovery_scores(clinic_id, stay_id);
+
+-- 0.181: how urgent an operation is, as the NCEPOD Classification of Intervention, and when the decision to operate was made. One row per
+-- case; it follows the case (privacy.CHILD). The clinic's own target in minutes for categories 1 to 3, since NCEPOD gives none.
+CREATE TABLE IF NOT EXISTS theatre_urgency (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL UNIQUE REFERENCES theatre_cases(id),
+  category TEXT NOT NULL CHECK (category IN ('immediate','urgent','expedited','elective')),
+  decided_at TEXT NOT NULL,
+  decided_by INTEGER NOT NULL REFERENCES users(id),
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_theatre_urgency_clinic ON theatre_urgency(clinic_id, decided_at);
+
+CREATE TABLE IF NOT EXISTS theatre_urgency_targets (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  category TEXT NOT NULL CHECK (category IN ('immediate','urgent','expedited')),
+  minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 20160),
+  UNIQUE (clinic_id, category)
+);
