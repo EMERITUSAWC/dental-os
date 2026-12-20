@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Isolation rooms") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Isolation rooms") }}</h1>
+<p class="small"><a href="{{ url_for('infection.board') }}">{{ _("Isolation board") }}</a></p>
+<p class="muted small">{{ _("Mark the beds that are single rooms or airborne infection isolation rooms, so the isolation board can show whether a person's room suits their precautions.") }}</p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Ward") }}</th><th>{{ _("Bed") }}</th><th>{{ _("Room") }}</th></tr>
+  {% for r in rows %}<tr><td>{{ r.ward }}</td><td>{{ r.label }}</td>
+    <td>{% if user.role == 'manager' %}<form method="post" action="{{ url_for('infection.set_room', bid=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <select name="kind" aria-label="{{ _('Room') }}"><option value="">{{ _("Ordinary bed") }}</option>{% for k, l in room_words.items() %}<option value="{{ k }}"{% if r.room == k %} selected{% endif %}>{{ _(l) }}</option>{% endfor %}</select>
+      <button type="submit">{{ _("Save") }}</button></form>{% else %}{{ _(room_words[r.room]) if r.room else _("Ordinary bed") }}{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No beds are set up yet.") }}</p>{% endif %}
+</section>
+{% endblock %}

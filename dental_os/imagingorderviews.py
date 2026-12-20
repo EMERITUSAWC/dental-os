@@ -4,7 +4,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import imagingorders as IO
+from .services import imagingalerts as IA, imagingorders as IO
 
 bp = Blueprint("imagingorders", __name__)
 
@@ -53,7 +53,7 @@ def worklist():
     kind = request.args.get("modality")
     kind = kind if kind in IO.MODALITIES else None
     return render_template("imagingorders.html", rows=IO.worklist(get_db(), g.clinic, kind), kind=kind, words=IO.STATUS_WORDS, priorities=IO.PRIORITIES,
-                           modalities=IO.MODALITIES)
+                           modalities=IO.MODALITIES, open_alerts=len(IA.alerts(get_db(), g.clinic)))
 
 
 @bp.get("/imagingorders/patient/<int:pid>")
@@ -64,7 +64,8 @@ def patient(pid):
     orders = IO.for_patient(db, g.clinic["id"], pid)
     changes = {o["id"]: IO.changes(db, g.clinic["id"], o["id"]) for o in orders if o["corrections"]}
     return render_template("imagingorders_patient.html", p=p, orders=orders, changes=changes, exams=IO.exams(db, g.clinic["id"], active_only=True),
-                           files=IO.files_for(db, g.clinic["id"], pid), words=IO.STATUS_WORDS, priorities=IO.PRIORITIES, modalities=IO.MODALITIES)
+                           files=IO.files_for(db, g.clinic["id"], pid), words=IO.STATUS_WORDS, priorities=IO.PRIORITIES, modalities=IO.MODALITIES,
+                           alerts=IA.for_orders(db, g.clinic["id"], [o["id"] for o in orders]), levels=IA.LEVELS)
 
 
 @bp.post("/imagingorders/patient/<int:pid>/order")
@@ -164,3 +165,39 @@ def write(oid):
     p = _patient(row["patient_id"])
     return render_template("imagingorders_write.html", o=row, p=p, start=start, back=back,
                            templates=IO.templates(db, g.clinic["id"], row["exam_id"], active_only=True))
+
+
+# ------------------------------------------------------------------------------------------------------------------------------ 0.164: alerts
+@bp.get("/imagingorders/alerts")
+@clinical_required
+def alerts():
+    from .services.timeutil import now_local
+    db = get_db()
+    today = now_local(g.clinic["timezone"]).date()
+    start, end = request.args.get("start") or today.replace(day=1).isoformat(), request.args.get("end") or today.isoformat()
+    data = None
+    try:
+        data = IA.report(db, g.clinic, start, end)
+    except IA.ImagingAlertError as exc:
+        flash(str(exc), "error")
+    done = [a for a in IA.alerts(db, g.clinic, open_only=False) if a["acknowledged_at"]][-20:]
+    return render_template("imaging_alerts.html", rows=IA.alerts(db, g.clinic), done=done, r=data, start=start, end=end, levels=IA.LEVELS,
+                           limit=IA.CRITICAL_HOURS)
+
+
+@bp.post("/imagingorders/<int:oid>/alert")
+@clinical_required
+def raise_alert(oid):
+    row = _order(oid)
+    return _do(lambda: IA.raise_alert(get_db(), g.clinic, g.user, oid, request.form.get("level") or ""), "The alert is raised.",
+               url_for("imagingorders.patient", pid=row["patient_id"]))
+
+
+@bp.post("/imagingorders/alerts/<int:aid>/ack")
+@clinical_required
+def acknowledge(aid):
+    if not get_db().execute("SELECT 1 FROM imaging_alerts WHERE id = ? AND clinic_id = ?", (aid, g.clinic["id"])).fetchone():
+        abort(404)
+    f = request.form
+    return _do(lambda: IA.acknowledge(get_db(), g.clinic, g.user, aid, f.get("told"), f.get("action")), "You have taken responsibility for the alert.",
+               url_for("imagingorders.alerts"))

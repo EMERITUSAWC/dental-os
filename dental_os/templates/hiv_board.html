@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ _("HIV care register") }}{% endblock %}
+{% block body %}
+<h1>{{ _("HIV care register") }}</h1>
+<p class="muted small">{{ _("People living with HIV whose care goes on here, the most due first, with the share on treatment, tested in the last year and suppressed at that test (WHO, 2017).") }}
+  <a href="{{ url_for('problems.registers') }}">{{ _("Disease registers") }}</a></p>
+{% set m = b.measures %}
+<section class="card"><h2>{{ _("People in care") }}</h2>
+<div class="tbl-wrap"><table>
+  <tr><td>{{ _("In care") }}</td><td>{{ m.open }}</td></tr>
+  <tr><td>{{ _("On ART") }}</td><td>{{ m.on_art }}</td></tr>
+  <tr><td>{{ _("A viral load in the last year") }}</td><td>{{ m.tested }}</td></tr>
+  <tr><td>{{ _("Suppressed at that test") }}</td><td>{{ m.suppressed }}</td></tr></table></div>
+{% if b.rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Name") }}</th><th>{{ _("ART started") }}</th><th>{{ _("Last viral load") }}</th><th>{{ _("Due") }}</th></tr>
+  {% for c in b.rows %}<tr><td><a href="{{ url_for('hiv.patient', pid=c.patient_id) }}">{{ c.name }}</a></td><td class="nw">{{ c.art_started_on or "" }}</td>
+    <td class="nw">{% if c.last %}{{ c.last.sampled_on }} <span class="pill {{ 'ok' if c.last.state == 'suppressed' else 'bad' }}">{{ _(hiv_states[c.last.state]) }}</span>{% endif %}</td>
+    <td>{% for d in c.due %}<span class="pill {{ 'bad' if d == 'review_switch' or c.overdue else 'warn' }}">{{ _(hiv_dues[d]) }}</span> {% endfor %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No one is on the register.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Over a period") }}</h2>
+<form method="get" class="row inline-form"><label for="hb-s">{{ _("From") }}</label><input id="hb-s" type="date" name="start" value="{{ start }}">
+  <label for="hb-e">{{ _("To") }}</label><input id="hb-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<div class="tbl-wrap"><table>
+  <tr><td>{{ _("Diagnosed") }}</td><td>{{ r.diagnosed }}</td></tr>
+  <tr><td>{{ _("ART started") }}</td><td>{{ r.started }}</td></tr>
+  <tr><td>{{ _("Viral loads") }}</td><td>{{ r.loads }}</td></tr>
+  <tr><td>&nbsp; {{ _("Suppressed") }}</td><td>{{ r.suppressed }}</td></tr>
+  <tr><td>{{ _("Cases closed") }}</td><td>{{ r.closed }}</td></tr>
+  {% for k, l in hiv_outcomes.items() %}<tr><td>&nbsp; {{ _(l) }}</td><td>{{ r.outcomes[k] }}</td></tr>{% endfor %}</table></div>{% endif %}</section>
+{% endblock %}

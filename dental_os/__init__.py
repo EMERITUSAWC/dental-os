@@ -387,7 +387,7 @@ def create_app(test_config=None):
             abort(404)
         return app.response_class(text, mimetype="text/plain")
 
-    from . import auth, views, clinical, record, commercial, finance, comms, public, api, ops, privacy, wahook, diaryviews, care, practice, payonline, voiceviews, sterilviews, ediviews, nhsviews, orthoviews, statementviews, reportviews, teamviews, mailviews, smsviews, formviews, implantviews, payviews, govviews, cpdviews, feeviews, mergeviews, reactviews, moneyviews, aftercareviews, kitviews, autocodeviews, closedviews, migrateviews, backupviews, ghclaimviews, platformviews, pilotviews, xrayaiviews, chairviews, rxviews, fhirapi, hl7api, assistantviews, complianceviews, hqviews, huddleviews, visitviews, wardviews, pharmacyviews, labtestviews, imagingorderviews, emergencyviews, theatreviews, nursingviews, hospitalbillviews, specialtyviews, problemviews, wardmedviews, dischargeviews, maternityviews, immuniseviews, tbviews, malariaviews, deathviews
+    from . import auth, views, clinical, record, commercial, finance, comms, public, api, ops, privacy, wahook, diaryviews, care, practice, payonline, voiceviews, sterilviews, ediviews, nhsviews, orthoviews, statementviews, reportviews, teamviews, mailviews, smsviews, formviews, implantviews, payviews, govviews, cpdviews, feeviews, mergeviews, reactviews, moneyviews, aftercareviews, kitviews, autocodeviews, closedviews, migrateviews, backupviews, ghclaimviews, platformviews, pilotviews, xrayaiviews, chairviews, rxviews, fhirapi, hl7api, assistantviews, complianceviews, hqviews, huddleviews, visitviews, wardviews, pharmacyviews, labtestviews, imagingorderviews, emergencyviews, theatreviews, nursingviews, hospitalbillviews, specialtyviews, problemviews, wardmedviews, dischargeviews, maternityviews, immuniseviews, tbviews, malariaviews, deathviews, bloodviews, sickleviews, hivviews, cervicalviews, stewardviews, sepsisviews, vteviews, pressureviews, handoverviews, fallsviews, nutritionviews, deliriumviews, foodviews, safetyviews, edflowviews, repeatviews, childobsviews, infectionviews, deviceviews, handhygieneviews
     app.register_blueprint(auth.bp)
     app.register_blueprint(views.bp)
     app.register_blueprint(clinical.bp)
@@ -463,6 +463,26 @@ def create_app(test_config=None):
     app.register_blueprint(tbviews.bp)
     app.register_blueprint(malariaviews.bp)
     app.register_blueprint(deathviews.bp)
+    app.register_blueprint(bloodviews.bp)
+    app.register_blueprint(sickleviews.bp)
+    app.register_blueprint(hivviews.bp)
+    app.register_blueprint(cervicalviews.bp)
+    app.register_blueprint(stewardviews.bp)
+    app.register_blueprint(sepsisviews.bp)
+    app.register_blueprint(childobsviews.bp)                                   # 0.191
+    app.register_blueprint(infectionviews.bp)                                  # 0.193
+    app.register_blueprint(deviceviews.bp)                                     # 0.194
+    app.register_blueprint(handhygieneviews.bp)                                # 0.195
+    app.register_blueprint(vteviews.bp)
+    app.register_blueprint(pressureviews.bp)
+    app.register_blueprint(handoverviews.bp)
+    app.register_blueprint(fallsviews.bp)
+    app.register_blueprint(nutritionviews.bp)
+    app.register_blueprint(deliriumviews.bp)
+    app.register_blueprint(foodviews.bp)
+    app.register_blueprint(safetyviews.bp)
+    app.register_blueprint(edflowviews.bp)
+    app.register_blueprint(repeatviews.bp)
     app.register_blueprint(immuniseviews.bp)
     app.register_blueprint(hospitalbillviews.bp)
     app.register_blueprint(specialtyviews.bp)

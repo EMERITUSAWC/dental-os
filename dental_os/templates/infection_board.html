@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Isolation board") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Isolation board") }}</h1>
+<p class="small"><a href="{{ url_for('wards.board') }}">{{ _("Beds") }}</a> | <a href="{{ url_for('infection.conditions') }}">{{ _("Alert conditions") }}</a> | <a href="{{ url_for('infection.rooms') }}">{{ _("Isolation rooms") }}</a> | <a href="{{ url_for('handhygiene.board') }}">{{ _("Hand hygiene") }}</a></p>
+<p class="muted small">{{ _("Everyone in a bed now with an open infection alert, the precautions needed and the room. A person on contact or droplet precautions needs a single room where one is available, and a person on airborne precautions an airborne infection isolation room.") }}</p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Patient") }}</th><th>{{ _("Ward and bed") }}</th><th>{{ _("Alerts") }}</th><th>{{ _("Precautions") }}</th><th>{{ _("Room") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('infection.patient', pid=r.patient_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td>
+    <td>{{ r.ward }}, {{ r.bed }}</td>
+    <td>{% for a in r.alerts %}{{ a.name }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+    <td>{% for p in r.precautions %}{{ _(precautions[p]) }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+    <td>{{ _(room_words[r.room]) if r.room else _("Ordinary bed") }}{% if not r.suitable %} <span class="pill bad">{{ _("Room does not suit") }}</span>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No one in a bed has an open infection alert.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("New alerts") }}</h2>
+  <form method="get" class="row inline-form"><label for="start">{{ _("From") }}</label><input id="start" name="start" value="{{ start }}" style="width:120px">
+    <label for="end">{{ _("To") }}</label><input id="end" name="end" value="{{ end }}" style="width:120px"><button type="submit">{{ _("Show") }}</button></form>
+  {% if rep %}<p class="small">{{ _("%(n)s new alerts, %(h)s of them hospital onset, %(o)s still open.", n=rep.new, h=rep.hospital_onset, o=rep.open) }}</p>
+  {% if rep.rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Condition") }}</th><th>{{ _("New") }}</th><th>{{ _("Present on admission") }}</th><th>{{ _("Hospital onset") }}</th><th>{{ _("Not during a stay") }}</th><th>{{ _("Cleared") }}</th></tr>
+  {% for r in rep.rows %}<tr><td>{{ r.name }}</td><td>{{ r.new }}</td><td>{{ r.on_admission }}</td><td>{{ r.hospital_onset }}</td><td>{{ r.outside }}</td><td>{{ r.cleared }}</td></tr>{% endfor %}</table></div>{% endif %}
+  <p class="muted small">{{ _("As the US National Healthcare Safety Network counts it: identified before day 3 of the stay is present on admission, and on day 3 or later is hospital onset, the day of admission being day 1.") }}</p>{% endif %}
+</section>
+{% endblock %}

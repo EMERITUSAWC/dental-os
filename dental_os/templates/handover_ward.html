@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Shift handover") }}{% endblock %}
+{% block body %}
+<h1>{{ w.name }}: {{ _("shift handover") }}</h1>
+<p class="small"><a href="{{ url_for('handover.index') }}">{{ _("Shift handover") }}</a></p>
+{% set h = data.current %}
+{% macro show(entries) %}{% for e in entries %}<div class="card"><p><strong>{{ e.bed }}</strong></p>
+  <ul class="small">{% for k, l in parts.items() %}{% if e[k] %}<li><strong>{{ _(l) }}</strong>: {{ e[k] }}</li>{% endif %}{% endfor %}</ul></div>{% endfor %}{% endmacro %}
+{% if not h %}<section class="card"><p class="muted">{{ _("No handover is being written for this ward.") }}</p>
+  <form method="post" action="{{ url_for('handover.start', wid=w.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button class="primary" type="submit">{{ _("Start the handover") }}</button></form></section>
+{% elif h.status == 'draft' %}<section class="card"><h2>{{ _("Being written") }}</h2>
+  {% set done = data.current_entries|map(attribute='visit_id')|list %}
+  {% for p in people %}<div class="card"><h3>{{ p.bed }}: {{ p.first_name }} {{ p.last_name }}{% if p.visit_id in done %} <span class="pill ok">{{ _("Written") }}</span>{% endif %}</h3>
+    {% if h.started_by == user.id %}<form method="post" action="{{ url_for('handover.entry', hid=h.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="hidden" name="visit_id" value="{{ p.visit_id }}">
+      {% for k, l in parts.items() %}<textarea name="{{ k }}" maxlength="300" placeholder="{{ _(l) }}" aria-label="{{ _(l) }}"></textarea>{% endfor %}
+      <button type="submit">{{ _("Save the entry") }}</button></form>{% endif %}</div>
+  {% else %}<p class="muted">{{ _("Nobody is in a bed on this ward.") }}</p>{% endfor %}
+  {{ show(data.current_entries) }}
+  {% if h.started_by == user.id %}<form method="post" action="{{ url_for('handover.give', hid=h.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button class="primary" type="submit">{{ _("Give the handover") }}</button></form>{% endif %}
+</section>
+{% else %}<section class="card"><h2>{{ _("Given, waiting to be accepted") }}</h2>{{ show(data.current_entries) }}
+  {% if h.started_by != user.id %}<form method="post" action="{{ url_for('handover.accept', hid=h.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button class="primary" type="submit">{{ _("Accept the handover") }}</button></form>
+  {% else %}<p class="muted small">{{ _("A different member of staff must accept it.") }}</p>{% endif %}</section>{% endif %}
+{% if data.last %}<section class="card"><h2>{{ _("Last accepted handover") }}</h2><p class="small">{{ data.last.received_at }}</p>{{ show(data.last_entries) }}</section>{% endif %}
+{% endblock %}

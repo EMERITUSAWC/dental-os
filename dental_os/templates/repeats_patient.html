@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Repeat prescriptions") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("repeat prescriptions") }}</h1>
+<p class="small"><a href="{{ url_for('care.prescriptions', pid=p.id) }}">{{ _("Prescriptions") }}</a> | <a href="{{ url_for('repeats.due') }}">{{ _("Repeats due") }}</a></p>
+<section class="card"><div class="tbl-wrap"><table>
+  <tr><th>{{ _("Started") }}</th><th>{{ _("Issues made") }}</th><th>{{ _("Next issue") }}</th><th>{{ _("Status") }}</th></tr>
+  {% for v in rows %}<tr><td><a href="{{ url_for('repeats.series', sid=v.s.id) }}">{{ v.s.started_on|date }}</a></td><td>{{ v.done }} / {{ v.s.issues }}</td>
+    <td>{% if v.next %}{{ v.next[1]|date }}{% if v.overdue %} <span class="pill bad">{{ _("Overdue") }}</span>{% endif %}{% elif v.last %}{{ _("Needs a new prescription") }}{% else %}-{% endif %}</td><td>{{ _(status[v.s.status]) }}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">{{ _("No repeats yet. Authorise one from a written prescription.") }}</td></tr>{% endfor %}
+</table></div></section>
+{% endblock %}

@@ -1,0 +1,51 @@
+"""French for version 0.182: the WHO Surgical Safety Checklist questions."""
+
+STAFF126 = {
+    'All team members introduced by name and role': 'Tous les membres de l’équipe se sont présentés par leur nom et leur fonction',
+    'Anaesthesia machine and medication check complete': 'Vérification du matériel et des médicaments d’anesthésie faite',
+    'Anaesthetist has said any concerns about the person': 'L’anesthésiste a signalé ses points de vigilance pour la personne',
+    'Answer and do this step': 'Répondre et faire cette étape',
+    'Answer the checklist questions': 'Répondre aux questions de la check-list',
+    'Antibiotic given at': 'Antibiotique donné à',
+    'Antibiotic prophylaxis given within the last 60 minutes': 'Antibioprophylaxie donnée dans les 60 dernières minutes',
+    'Checklist questions': 'Questions de la check-list',
+    'Difficult airway or aspiration risk': 'Intubation difficile ou risque d’inhalation',
+    'Equipment problems to be addressed': 'Problèmes de matériel à signaler',
+    'Essential imaging displayed': 'Imagerie essentielle affichée',
+    'Identity, site, procedure and consent confirmed with the person': 'Identité, site, intervention et consentement confirmés avec la personne',
+    'Instrument, sponge and needle counts complete': 'Comptes des instruments, compresses et aiguilles terminés',
+    'Key concerns for recovery said by the team': 'Points clés pour le réveil énoncés par l’équipe',
+    'Known allergy': 'Allergie connue',
+    'Name of the procedure confirmed': 'Nom de l’intervention confirmé',
+    'Name, procedure and incision site confirmed': 'Nom, intervention et site d’incision confirmés',
+    'Not answered.': 'Sans réponse.',
+    'Nursing team has confirmed sterility and raised any equipment concerns': 'L’équipe infirmière a confirmé la stérilité et signalé tout problème de matériel',
+    'Pulse oximeter on the person and working': 'Oxymètre de pouls posé et fonctionnel',
+    'Risk of more than 500 ml blood loss (7 ml/kg in children)': 'Risque de perte sanguine de plus de 500 ml (7 ml/kg chez l’enfant)',
+    'Sign out': 'Contrôle de sortie',
+    'Site marked': 'Site marqué',
+    "Specimen labelled, with the person's name read aloud": 'Prélèvement étiqueté, nom de la personne lu à voix haute',
+    'Surgeon has said the critical steps, length and expected blood loss': 'Le chirurgien a énoncé les étapes critiques, la durée et la perte sanguine prévue',
+    'Surgical safety checklist': 'Check-list de sécurité chirurgicale',
+    'The questions of the WHO Surgical Safety Checklist. Answering a part does its step. A check that must be confirmed cannot be answered no: put it right first.':
+        'Les questions de la check-list de sécurité chirurgicale de l’OMS. Répondre à une partie fait son étape. Un contrôle qui doit être confirmé ne peut pas recevoir la réponse non : corrigez d’abord.',
+    'Time out': 'Pause avant incision',
+    'Time the antibiotic was given': 'Heure de l’antibiotique',
+    'With the questions answered': 'Avec les questions répondues',
+    'surgical safety checklist': 'check-list de sécurité chirurgicale',
+}
+
+MESSAGES126 = {
+    'Answer every question.': 'Répondez à chaque question.',
+    'Give the time the antibiotic was given.': 'Indiquez l’heure à laquelle l’antibiotique a été donné.',
+    'Only clinical staff can answer the checklist.': 'Seul le personnel clinique peut répondre à la check-list.',
+    'Pick the checklist phase.': 'Choisissez la partie de la check-list.',
+    'Stop: one of the checks is not confirmed. Put it right before going on.': 'Stop : un des contrôles n’est pas confirmé. Corrigez-le avant de continuer.',
+    'That answer does not fit the question.': 'Cette réponse ne convient pas à la question.',
+    'The antibiotic time cannot be after the time out.': 'L’heure de l’antibiotique ne peut pas être après la pause avant incision.',
+    'The antibiotic was given more than 60 minutes before. Give it again or say why with the surgeon before going on.':
+        'L’antibiotique a été donné il y a plus de 60 minutes. Redonnez-le ou voyez avec le chirurgien avant de continuer.',
+    'The checklist is answered and the step is done.': 'La check-list est remplie et l’étape est faite.',
+    'The surgical counts are complete. Answer yes.': 'Les comptes chirurgicaux sont terminés. Répondez oui.',
+    'This part of the checklist is already answered.': 'Cette partie de la check-list est déjà remplie.',
+}

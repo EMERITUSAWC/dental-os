@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Theatre team") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('theatre.patient', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("theatre team") }}</h1>
+<p class="small">{{ c.procedure_name }} | <a href="{{ url_for('theatre.checklist', cid=c.id) }}">{{ _("Checklist") }}</a> | <a href="{{ url_for('theatre.day') }}">{{ _("Theatre list") }}</a></p>
+<p class="muted small">{{ _("Who else was in the team besides the surgeon and the anaesthetist on the booking, in which role, and when each joined and left.") }}</p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Member of staff") }}</th><th>{{ _("Role") }}</th><th>{{ _("Joined") }}</th><th>{{ _("Left") }}</th></tr>
+  {% for r in rows %}<tr><td>{{ r.display_name }}</td><td>{{ _(roles[r.role]) }}</td><td class="nw">{{ r.joined_at }}</td>
+    <td>{% if r.left_at %}<span class="nw">{{ r.left_at }}</span>{% else %}<form method="post" action="{{ url_for('theatre.team_leave', cid=c.id, mid=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input type="datetime-local" name="at" aria-label="{{ _('Time %(n)s left, blank for now', n=r.display_name) }}"><button type="submit">{{ _("Record that they left") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No team member is recorded yet.") }}</p>{% endif %}
+</section>
+{% if in_room %}<section class="card"><h2>{{ _("Add a team member") }}</h2>
+  <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">
+      <div><label for="user_id">{{ _("Member of staff") }}</label><select id="user_id" name="user_id" required>{% for u in staff %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></div>
+      <div><label for="role">{{ _("Role") }}</label><select id="role" name="role">{% for k, l in roles.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select></div>
+      <div><label for="at">{{ _("Joined at, blank for now") }}</label><input id="at" name="at" type="datetime-local"></div>
+    </div>
+    <p class="row"><button class="primary" type="submit">{{ _("Add to the team") }}</button></p>
+  </form>
+</section>{% else %}<p class="muted">{{ _("The team is recorded while the person is in theatre.") }}</p>{% endif %}
+{% endblock %}

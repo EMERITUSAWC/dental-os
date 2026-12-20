@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Children's limits") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Children's limits") }}</h1>
+<p class="small"><a href="{{ url_for('childobs.board') }}">{{ _("Children's readings") }}</a></p>
+<p class="muted small">{{ _("No limits are built in, because children's charts differ by country, hospital and age. Copy them from the chart your clinic uses: an age band, and for each reading the low and high limit. Either may be left blank.") }}</p>
+{% for b in bands %}<section class="card"><h2>{{ b.label }} <span class="muted small">{{ _("%(a)s to %(b)s months", a=b.from_months, b=b.to_months) }}{% if not b.active %}, {{ _("out of use") }}{% endif %}</span></h2>
+  {% if user.role == 'manager' %}<form method="post" action="{{ url_for('childobs.set_limits', bid=b.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="tbl-wrap"><table><tr><th>{{ _("Reading") }}</th><th>{{ _("Low limit") }}</th><th>{{ _("High limit") }}</th></tr>
+    {% for k, l in measures.items() %}{% set lim = b.limits.get(k) %}<tr><td>{{ _(l) }}</td>
+      <td><input name="low_{{ k }}" value="{{ (lim[0] / 10 if k == 'temp' else lim[0]) if lim and lim[0] is not none else '' }}" aria-label="{{ _('Low limit') }}" style="width:90px"></td>
+      <td><input name="high_{{ k }}" value="{{ (lim[1] / 10 if k == 'temp' else lim[1]) if lim and lim[1] is not none else '' }}" aria-label="{{ _('High limit') }}" style="width:90px"></td></tr>{% endfor %}</table></div>
+    <p class="row"><button class="primary" type="submit">{{ _("Save the limits") }}</button></p></form>
+  <form method="post" action="{{ url_for('childobs.band_active', bid=b.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="active" value="{{ '0' if b.active else '1' }}">
+    <button type="submit">{{ _("Take out of use") if b.active else _("Put back in use") }}</button></form>
+  {% else %}<ul>{% for k, l in measures.items() %}{% set lim = b.limits.get(k) %}{% if lim %}<li>{{ _(l) }}: {{ (lim[0] / 10 if k == 'temp' else lim[0]) if lim[0] is not none else '' }} &ndash; {{ (lim[1] / 10 if k == 'temp' else lim[1]) if lim[1] is not none else '' }}</li>{% endif %}{% endfor %}</ul>{% endif %}
+</section>{% else %}<p class="muted">{{ _("No age bands are set up yet.") }}</p>{% endfor %}
+{% if user.role == 'manager' %}<section class="card"><h2>{{ _("Add an age band") }}</h2>
+  <form method="post" action="{{ url_for('childobs.add_band') }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">
+      <div><label for="label">{{ _("Name") }}</label><input id="label" name="label" maxlength="40" required></div>
+      <div><label for="from_months">{{ _("From, in months") }}</label><input id="from_months" name="from_months" inputmode="numeric" required></div>
+      <div><label for="to_months">{{ _("Up to, in months (not included)") }}</label><input id="to_months" name="to_months" inputmode="numeric" required></div>
+    </div>
+    <p class="row"><button class="primary" type="submit">{{ _("Add the band") }}</button></p></form>
+</section>{% endif %}
+{% endblock %}

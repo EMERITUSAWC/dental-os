@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Falls in hospital") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Falls in hospital") }}</h1>
+<p class="muted small">{{ _("Offer a falls assessment to inpatients aged 65 or over, and aged 50 to 64 with a condition that raises their risk, and repeat it weekly or after a fall (NICE NG249). After a fall, check for a fracture or spinal injury before moving the person, and arrange a medical examination within 12 hours, or 30 minutes when fast-tracked (NICE QS86).") }}
+  <a href="{{ url_for('wards.board') }}">{{ _("Wards and beds") }}</a></p>
+<section class="card"><h2>{{ _("Waiting for the medical examination") }}</h2>
+{% if b.exam_due %}<div class="tbl-wrap"><table>
+  {% for f in b.exam_due %}<tr><td><a href="{{ url_for('falls.visit', vid=f.visit_id) }}">{{ f.first_name }} {{ f.last_name }}</a></td>
+    <td class="nw">{{ _("Fell at %(t)s", t=f.fell_at) }}</td>
+    <td class="nw">{% if f.fast_track %}<span class="pill warn">{{ _("Fast-tracked") }}</span> {% endif %}{% if f.overdue %}<span class="pill bad">{{ _("Overdue") }}</span> {% endif %}{{ _("Due by %(t)s", t=f.due) }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No fall is waiting for a medical examination.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Not assessed yet, 65 or over") }}</h2>
+{% if b.unassessed %}<ul>{% for v in b.unassessed %}<li><a href="{{ url_for('falls.visit', vid=v.id) }}">{{ v.first_name }} {{ v.last_name }}</a></li>{% endfor %}</ul>
+{% else %}<p class="muted">{{ _("Everyone aged 65 or over has a falls assessment.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Assessment due again") }}</h2>
+{% if b.review_due %}<ul>{% for v in b.review_due %}<li><a href="{{ url_for('falls.visit', vid=v.id) }}">{{ v.first_name }} {{ v.last_name }}</a>
+  <span class="muted small">{{ _("after a fall") if v.after_fall else _("last on %(t)s", t=v.last) }}</span></li>{% endfor %}</ul>
+{% else %}<p class="muted">{{ _("No assessment is due again.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Falls report") }}</h2>
+<form method="get" class="row inline-form"><label for="fa-s">{{ _("From") }}</label><input id="fa-s" type="date" name="start" value="{{ start }}">
+  <label for="fa-e">{{ _("To") }}</label><input id="fa-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<div class="tbl-wrap"><table>
+  <tr><td>{{ _("Stays started, 65 or over") }}</td><td>{{ r.stays }}</td></tr>
+  <tr><td>{{ _("Assessed") }}</td><td>{{ (r.assessed ~ "%") if r.assessed is not none else "-" }}</td></tr>
+  <tr><td>{{ _("With a good assessment (%(n)s or more of the 6 parts)", n=good) }}</td><td>{{ (r.good ~ "%") if r.good is not none else "-" }}</td></tr>
+  <tr><td>{{ _("Falls") }}</td><td>{{ r.falls }}</td></tr>
+  <tr><td>{{ _("With signs of a fracture or spinal injury") }}</td><td>{{ r.injury_signs }}</td></tr>
+  <tr><td>{{ _("With a head injury") }}</td><td>{{ r.head_injury }}</td></tr>
+  <tr><td>{{ _("Checked for injury before being moved") }}</td><td>{{ (r.checked_first ~ "%") if r.checked_first is not none else "-" }}</td></tr>
+  <tr><td>{{ _("Medical examination in time") }}</td><td>{{ (r.examined_in_time ~ "%") if r.examined_in_time is not none else "-" }}</td></tr>
+  <tr><td>{{ _("Not examined yet") }}</td><td>{{ r.not_examined }}</td></tr>
+  {% for k, l in harms.items() %}<tr><td>{{ _(l) }}</td><td>{{ r.harm[k] }}</td></tr>{% endfor %}
+</table></div>{% endif %}
+</section>
+{% endblock %}

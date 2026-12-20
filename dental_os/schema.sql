@@ -1069,7 +1069,8 @@ CREATE TABLE IF NOT EXISTS drugs (                       -- the clinic's own lis
   controlled INTEGER NOT NULL DEFAULT 0,                 -- 1: a controlled drug with extra legal rules
   warnings TEXT NOT NULL DEFAULT '',
   source TEXT,                                           -- where a starter regimen came from
-  active INTEGER NOT NULL DEFAULT 1
+  active INTEGER NOT NULL DEFAULT 1,
+  aware TEXT NOT NULL DEFAULT '' CHECK (aware IN ('','none','access','watch','reserve'))   -- 0.163: WHO AWaRe group, 'none' if not an antibiotic
 );
 
 CREATE TABLE IF NOT EXISTS prescriptions (
@@ -4263,3 +4264,1353 @@ CREATE TABLE IF NOT EXISTS death_review_actions (
   CHECK ((status = 'open') = (closed_on IS NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_death_review_actions_review ON death_review_actions(clinic_id, review_id);
+
+-- 0.151: perinatal death review. A review of a stillbirth recorded with a delivery (0.116) or of a baby's death in the first 28 days (0.142): the
+-- timing (antepartum, intrapartum, neonatal), the cause group and the mother's condition from WHO's ICD-PM, the three delays, whether the death was
+-- avoidable, and the actions agreed.
+CREATE TABLE IF NOT EXISTS perinatal_reviews (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  birth_id INTEGER REFERENCES births(id),
+  death_id INTEGER REFERENCES deaths(id),
+  reviewed_on TEXT NOT NULL,
+  summary TEXT NOT NULL CHECK (summary != ''),
+  timing TEXT NOT NULL CHECK (timing IN ('antepartum','intrapartum','neonatal')),
+  icd_pm TEXT NOT NULL CHECK (icd_pm IN ('A1','A2','A3','A4','A5','A6','I1','I2','I3','I4','I5','I6','I7',
+                                          'N1','N2','N3','N4','N5','N6','N7','N8','N9','N10','N11')),
+  maternal_condition TEXT NOT NULL CHECK (maternal_condition IN ('M1','M2','M3','M4','M5')),
+  delay_seeking TEXT NOT NULL CHECK (delay_seeking IN ('no','yes','unknown')),
+  delay_reaching TEXT NOT NULL CHECK (delay_reaching IN ('no','yes','unknown')),
+  delay_receiving TEXT NOT NULL CHECK (delay_receiving IN ('no','yes','unknown')),
+  avoidable TEXT NOT NULL CHECK (avoidable IN ('no','yes','unknown')),
+  factors TEXT NOT NULL DEFAULT '',
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((birth_id IS NULL) != (death_id IS NULL)),
+  CHECK ((death_id IS NOT NULL) = (timing = 'neonatal')),
+  CHECK (substr(icd_pm, 1, 1) = CASE timing WHEN 'antepartum' THEN 'A' WHEN 'intrapartum' THEN 'I' ELSE 'N' END),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_perinatal_reviews_birth ON perinatal_reviews(clinic_id, birth_id) WHERE void_reason = '' AND birth_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_perinatal_reviews_death ON perinatal_reviews(clinic_id, death_id) WHERE void_reason = '' AND death_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS perinatal_review_actions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  review_id INTEGER NOT NULL REFERENCES perinatal_reviews(id),
+  action TEXT NOT NULL CHECK (action != ''),
+  owner TEXT NOT NULL CHECK (owner != ''),
+  due_on TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done','dropped')),
+  closed_on TEXT,
+  closed_by INTEGER REFERENCES users(id),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((status = 'open') = (closed_on IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_perinatal_review_actions_review ON perinatal_review_actions(clinic_id, review_id);
+
+-- 0.152: notices to the civil registry. Ghana's Registration of Births and Deaths Act, 2020 (Act 1027) asks the person in charge of a health facility
+-- to notify the District Registrar of each birth (s.16) and each death (s.23) in the facility within seven days, and a foetal death is registered
+-- on a certificate signed by a medical practitioner or midwife (s.24, s.25). One standing notice per birth or death; a wrong one is struck out and kept.
+CREATE TABLE IF NOT EXISTS civil_notices (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  kind TEXT NOT NULL CHECK (kind IN ('birth','foetal_death','death')),
+  birth_id INTEGER REFERENCES births(id),
+  death_id INTEGER REFERENCES deaths(id),
+  notified_on TEXT NOT NULL,
+  office TEXT NOT NULL CHECK (office != ''),
+  reference TEXT NOT NULL DEFAULT '',
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((kind = 'death') = (death_id IS NOT NULL)),
+  CHECK ((kind = 'death') = (birth_id IS NULL)),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_civil_notices_birth ON civil_notices(clinic_id, birth_id) WHERE void_reason = '' AND birth_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_civil_notices_death ON civil_notices(clinic_id, death_id) WHERE void_reason = '' AND death_id IS NOT NULL;
+
+-- 0.153: blood groups and blood stock. A person's ABO and RhD group is recorded from each grouping sample; the group counts as confirmed only when two
+-- standing groupings from different samples agree. A unit of blood received into the fridge is kept with its unit number, product, group and expiry,
+-- and leaves stock when it is issued (0.154) or discarded with a reason.
+CREATE TABLE IF NOT EXISTS blood_groupings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  abo TEXT NOT NULL CHECK (abo IN ('O','A','B','AB')),
+  rhd TEXT NOT NULL CHECK (rhd IN ('pos','neg')),
+  sampled_on TEXT NOT NULL,
+  sample_ref TEXT NOT NULL DEFAULT '',
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '' AND voided_at IS NULL) OR (void_reason != '' AND voided_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_blood_groupings_patient ON blood_groupings(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS blood_units (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  unit_number TEXT NOT NULL CHECK (unit_number != ''),
+  product TEXT NOT NULL CHECK (product IN ('red_cells','whole_blood','plasma','platelets','cryo')),
+  abo TEXT NOT NULL CHECK (abo IN ('O','A','B','AB')),
+  rhd TEXT NOT NULL CHECK (rhd IN ('pos','neg')),
+  received_on TEXT NOT NULL,
+  expires_on TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'stock' CHECK (status IN ('stock','issued','transfused','discarded')),
+  discard_reason TEXT NOT NULL DEFAULT '' CHECK (discard_reason IN ('','expired','damaged','out_of_cold_chain','returned_late','other')),
+  discarded_on TEXT,
+  discarded_by INTEGER REFERENCES users(id),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, unit_number),
+  CHECK (expires_on >= received_on),
+  CHECK ((status = 'discarded') = (discard_reason != '')),
+  CHECK ((status = 'discarded') = (discarded_on IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_blood_units_stock ON blood_units(clinic_id, status, expires_on);
+
+-- 0.154: transfusions. A unit is issued from stock for one person, checked at the bedside by two staff (the unit number typed from the bag must match),
+-- started after a baseline set of observations, observed again at about fifteen minutes and after the end, and finished or stopped (with any signs
+-- of a reaction). A unit that is issued and not used is discarded, never put back into stock.
+CREATE TABLE IF NOT EXISTS transfusions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  unit_id INTEGER NOT NULL REFERENCES blood_units(id),
+  issued_at TEXT NOT NULL,
+  issued_by INTEGER NOT NULL REFERENCES users(id),
+  checked_at TEXT,
+  checked_by INTEGER REFERENCES users(id),
+  second_checker INTEGER REFERENCES users(id),
+  started_at TEXT,
+  ended_at TEXT,
+  outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','given','stopped_reaction','stopped_other','not_used')),
+  reaction_signs TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  procedure_id INTEGER REFERENCES procedures(id),
+  amount_p INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, unit_id),
+  CHECK ((checked_at IS NULL) = (checked_by IS NULL) AND (checked_at IS NULL) = (second_checker IS NULL)),
+  CHECK (second_checker IS NULL OR second_checker != checked_by),
+  CHECK (started_at IS NULL OR checked_at IS NOT NULL),
+  CHECK (ended_at IS NULL OR started_at IS NOT NULL),
+  CHECK ((outcome IN ('given','stopped_reaction','stopped_other')) = (ended_at IS NOT NULL)),
+  CHECK (outcome != 'not_used' OR started_at IS NULL),
+  CHECK ((reaction_signs != '') <= (outcome = 'stopped_reaction'))
+);
+CREATE INDEX IF NOT EXISTS idx_transfusions_patient ON transfusions(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS transfusion_observations (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  transfusion_id INTEGER NOT NULL REFERENCES transfusions(id),
+  taken_at TEXT NOT NULL,
+  temperature REAL NOT NULL CHECK (temperature BETWEEN 30 AND 45),
+  pulse INTEGER NOT NULL CHECK (pulse BETWEEN 20 AND 250),
+  systolic INTEGER NOT NULL CHECK (systolic BETWEEN 40 AND 300),
+  diastolic INTEGER NOT NULL CHECK (diastolic BETWEEN 20 AND 200),
+  resp_rate INTEGER NOT NULL CHECK (resp_rate BETWEEN 4 AND 80),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (diastolic < systolic)
+);
+CREATE INDEX IF NOT EXISTS idx_transfusion_observations ON transfusion_observations(clinic_id, transfusion_id);
+
+-- 0.155: postpartum haemorrhage, early detection and first response (WHO, FIGO and ICM, 2025; the E-MOTIVE trial, 2023). Blood loss after a birth
+-- is measured, ideally with a calibrated drape; 500 mL, or 300 mL with an abnormal observation, or the clinician's judgement, starts an episode,
+-- and the time each part of the MOTIVE bundle is given is kept.
+CREATE TABLE IF NOT EXISTS pph_losses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  delivery_id INTEGER NOT NULL REFERENCES deliveries(id),
+  taken_at TEXT NOT NULL,
+  loss_ml INTEGER NOT NULL CHECK (loss_ml BETWEEN 0 AND 10000),
+  method TEXT NOT NULL CHECK (method IN ('drape','weighed','visual')),
+  abnormal INTEGER NOT NULL DEFAULT 0 CHECK (abnormal IN (0,1)),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_pph_losses_delivery ON pph_losses(clinic_id, delivery_id);
+
+CREATE TABLE IF NOT EXISTS pph_episodes (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  delivery_id INTEGER NOT NULL REFERENCES deliveries(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  recognised_at TEXT NOT NULL,
+  trigger_kind TEXT NOT NULL CHECK (trigger_kind IN ('500','300_abnormal','judgement')),
+  massage_at TEXT,
+  oxytocic_at TEXT,
+  tranexamic_at TEXT,
+  fluids_at TEXT,
+  examination_at TEXT,
+  escalation_at TEXT,
+  closed_at TEXT,
+  outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','controlled','referred','surgery','died')),
+  final_loss_ml INTEGER CHECK (final_loss_ml IS NULL OR final_loss_ml BETWEEN 0 AND 10000),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((closed_at IS NULL) = (outcome = '')),
+  CHECK ((closed_at IS NULL) = (final_loss_ml IS NULL)),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_pph_episodes_delivery ON pph_episodes(clinic_id, delivery_id) WHERE void_reason = '';
+CREATE INDEX IF NOT EXISTS idx_pph_episodes_patient ON pph_episodes(clinic_id, patient_id);
+
+-- 0.156: blood charges. A manager keeps a price for each blood product; a unit given (in full or stopped after the start) puts its price on the
+-- person's account as finished work, once.
+CREATE TABLE IF NOT EXISTS blood_prices (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  product TEXT NOT NULL CHECK (product IN ('red_cells','whole_blood','plasma','platelets','cryo')),
+  price_p INTEGER NOT NULL CHECK (price_p >= 0),
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, product)
+);
+
+-- 0.157: kangaroo mother care. WHO (15 November 2022) advises skin-to-skin care straight after birth, with no first period in an incubator, for
+-- every baby born before 37 weeks or under 2.5 kg, for as many hours a day as possible. Each spell of skin-to-skin care is kept with who gave it.
+CREATE TABLE IF NOT EXISTS kmc_sessions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  birth_id INTEGER NOT NULL REFERENCES births(id),
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  carer TEXT NOT NULL CHECK (carer IN ('mother','father','other')),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (ended_at IS NULL OR ended_at > started_at),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_kmc_sessions_birth ON kmc_sessions(clinic_id, birth_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_kmc_sessions_open ON kmc_sessions(clinic_id, birth_id) WHERE ended_at IS NULL AND void_reason = '';
+
+-- 0.158: children with wasting or nutritional oedema (6 to 59 months). A case is opened from a measurement that shows wasting, followed at visits,
+-- and closed with an outcome; recovery needs two visits in a row with the arm circumference at 125 mm or more, no oedema, and any weight-for-height
+-- z-score at -2 or more (WHO guideline on the prevention and management of wasting and nutritional oedema, 2023).
+CREATE TABLE IF NOT EXISTS wasting_cases (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  opened_on TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('severe','moderate')),
+  care TEXT NOT NULL CHECK (care IN ('outpatient','inpatient')),
+  outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','recovered','defaulted','referred','died','not_responding')),
+  closed_on TEXT,
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((outcome = '') = (closed_on IS NULL)),
+  CHECK (closed_on IS NULL OR closed_on >= opened_on),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_wasting_cases_patient ON wasting_cases(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_wasting_cases_open ON wasting_cases(clinic_id, patient_id) WHERE outcome = '' AND void_reason = '';
+
+CREATE TABLE IF NOT EXISTS wasting_visits (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES wasting_cases(id),
+  seen_on TEXT NOT NULL,
+  muac_mm INTEGER NOT NULL CHECK (muac_mm BETWEEN 50 AND 250),
+  whz REAL CHECK (whz IS NULL OR whz BETWEEN -6 AND 6),
+  oedema TEXT NOT NULL CHECK (oedema IN ('none','+','++','+++')),
+  weight_g INTEGER NOT NULL CHECK (weight_g BETWEEN 1000 AND 40000),
+  rutf_sachets INTEGER NOT NULL DEFAULT 0 CHECK (rutf_sachets BETWEEN 0 AND 400),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_wasting_visits_case ON wasting_visits(clinic_id, case_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_wasting_visits_day ON wasting_visits(clinic_id, case_id, seen_on) WHERE void_reason = '';
+
+-- 0.159: sickle cell register. Haemoglobin test results (confirmed when two tests on different days agree) and follow-up reviews for sickle cell
+-- disease: penicillin, hydroxyurea and transcranial Doppler speed (NHLBI Expert Panel Report 2014).
+CREATE TABLE IF NOT EXISTS sickle_tests (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  tested_on TEXT NOT NULL,
+  method TEXT NOT NULL CHECK (method IN ('newborn_screen','electrophoresis','hplc','point_of_care')),
+  result TEXT NOT NULL CHECK (result IN ('AA','AS','AC','SS','SC','Sb0','Sb+','other')),
+  sample_ref TEXT NOT NULL DEFAULT '' CHECK (length(sample_ref) <= 40),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_sickle_tests_patient ON sickle_tests(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sickle_tests_day ON sickle_tests(clinic_id, patient_id, tested_on, method) WHERE void_reason = '';
+
+CREATE TABLE IF NOT EXISTS sickle_reviews (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  seen_on TEXT NOT NULL,
+  penicillin TEXT NOT NULL CHECK (penicillin IN ('taking','not_taking','stopped')),
+  hydroxyurea TEXT NOT NULL CHECK (hydroxyurea IN ('taking','offered','declined','not_offered')),
+  tcd_cm_s INTEGER CHECK (tcd_cm_s IS NULL OR tcd_cm_s BETWEEN 1 AND 400),
+  note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_sickle_reviews_patient ON sickle_reviews(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sickle_reviews_day ON sickle_reviews(clinic_id, patient_id, seen_on) WHERE void_reason = '';
+
+-- 0.160: HIV care and treatment register. One case going on per person: diagnosis, start of ART, regimen, viral loads (copies a millilitre,
+-- 0 = not detected), adherence counselling and how care ended. Viral load schedule and the 1,000 copies line from WHO/HIV/2017.22.
+CREATE TABLE IF NOT EXISTS hiv_cases (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  diagnosed_on TEXT NOT NULL,
+  art_started_on TEXT,
+  regimen TEXT NOT NULL DEFAULT '' CHECK (length(regimen) <= 60),
+  outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','transferred_out','lost','died','stopped')),
+  closed_on TEXT,
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (art_started_on IS NULL OR art_started_on >= diagnosed_on),
+  CHECK ((outcome = '') = (closed_on IS NULL)),
+  CHECK (closed_on IS NULL OR closed_on >= diagnosed_on),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_hiv_cases_patient ON hiv_cases(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_hiv_cases_open ON hiv_cases(clinic_id, patient_id) WHERE outcome = '' AND void_reason = '';
+
+CREATE TABLE IF NOT EXISTS hiv_viral_loads (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES hiv_cases(id),
+  sampled_on TEXT NOT NULL,
+  copies INTEGER NOT NULL CHECK (copies BETWEEN 0 AND 10000000),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_hiv_viral_loads_case ON hiv_viral_loads(clinic_id, case_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_hiv_viral_loads_day ON hiv_viral_loads(clinic_id, case_id, sampled_on) WHERE void_reason = '';
+
+CREATE TABLE IF NOT EXISTS hiv_counselling (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES hiv_cases(id),
+  held_on TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 300),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_hiv_counselling_case ON hiv_counselling(clinic_id, case_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_hiv_counselling_day ON hiv_counselling(clinic_id, case_id, held_on) WHERE void_reason = '';
+
+-- 0.161: cervical cancer screening register. One row per screen: HPV DNA, VIA or cytology, the result, a triage result for a positive HPV
+-- DNA test, and the treatment of a positive screen (WHO guideline for screening and treatment of cervical pre-cancer lesions, 2021).
+CREATE TABLE IF NOT EXISTS cervical_screens (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  screened_on TEXT NOT NULL,
+  method TEXT NOT NULL CHECK (method IN ('hpv_dna','via','cytology')),
+  result TEXT NOT NULL CHECK (result IN ('negative','positive','suspected_cancer')),
+  triage TEXT NOT NULL DEFAULT '' CHECK (triage IN ('','negative','positive')),
+  treatment TEXT NOT NULL DEFAULT '' CHECK (treatment IN ('','thermal_ablation','cryotherapy','leep','referred')),
+  treated_on TEXT,
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (triage = '' OR (method = 'hpv_dna' AND result = 'positive')),
+  CHECK ((treatment = '') = (treated_on IS NULL)),
+  CHECK (treated_on IS NULL OR (treated_on >= screened_on AND result != 'negative' AND triage != 'negative')),
+  CHECK ((void_reason = '') = (voided_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_cervical_screens_patient ON cervical_screens(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cervical_screens_day ON cervical_screens(clinic_id, patient_id, screened_on) WHERE void_reason = '';
+
+-- 0.162: the anaesthetic record for a theatre case (WHO-WFSA International Standards for a Safe Practice of Anaesthesia, 2018): assessment
+-- with consent, equipment check, start, readings, drugs, end with complications, and handover to recovery with a pain score.
+CREATE TABLE IF NOT EXISTS anaesthetic_records (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  asa INTEGER NOT NULL CHECK (asa BETWEEN 1 AND 6),
+  emergency INTEGER NOT NULL DEFAULT 0 CHECK (emergency IN (0,1)),
+  airway_difficult INTEGER NOT NULL DEFAULT 0 CHECK (airway_difficult IN (0,1)),
+  consent INTEGER NOT NULL CHECK (consent = 1),
+  plan TEXT NOT NULL CHECK (plan IN ('general','spinal','epidural','block','sedation','local')),
+  plan_note TEXT NOT NULL DEFAULT '' CHECK (length(plan_note) <= 300),
+  assessed_by INTEGER NOT NULL REFERENCES users(id),
+  assessed_at TEXT NOT NULL,
+  checked_by INTEGER REFERENCES users(id),
+  checked_at TEXT,
+  induced_at TEXT,
+  induced_by INTEGER REFERENCES users(id),
+  emerged_at TEXT,
+  complications TEXT NOT NULL DEFAULT '' CHECK (length(complications) <= 500),
+  handed_over_at TEXT,
+  handed_to INTEGER REFERENCES users(id),
+  handed_by INTEGER REFERENCES users(id),
+  pain_score INTEGER CHECK (pain_score IS NULL OR pain_score BETWEEN 0 AND 10),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, case_id),
+  CHECK ((checked_at IS NULL) = (checked_by IS NULL)),
+  CHECK (induced_at IS NULL OR (checked_at IS NOT NULL AND induced_at >= assessed_at AND induced_at >= checked_at)),
+  CHECK (emerged_at IS NULL OR (induced_at IS NOT NULL AND emerged_at >= induced_at)),
+  CHECK ((handed_over_at IS NULL) = (handed_to IS NULL) AND (handed_over_at IS NULL) = (pain_score IS NULL)),
+  CHECK (handed_over_at IS NULL OR (emerged_at IS NOT NULL AND handed_over_at >= emerged_at))
+);
+
+CREATE TABLE IF NOT EXISTS anaesthetic_readings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  record_id INTEGER NOT NULL REFERENCES anaesthetic_records(id),
+  at TEXT NOT NULL,
+  spo2 INTEGER NOT NULL CHECK (spo2 BETWEEN 50 AND 100),
+  heart_rate INTEGER NOT NULL CHECK (heart_rate BETWEEN 20 AND 250),
+  systolic INTEGER CHECK (systolic IS NULL OR systolic BETWEEN 40 AND 300),
+  diastolic INTEGER CHECK (diastolic IS NULL OR diastolic BETWEEN 20 AND 200),
+  etco2 INTEGER CHECK (etco2 IS NULL OR etco2 BETWEEN 0 AND 150),
+  temp REAL CHECK (temp IS NULL OR temp BETWEEN 30 AND 45),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK ((systolic IS NULL) = (diastolic IS NULL)),
+  CHECK (systolic IS NULL OR diastolic < systolic),
+  UNIQUE (clinic_id, record_id, at)
+);
+CREATE INDEX IF NOT EXISTS idx_anaesthetic_readings_record ON anaesthetic_readings(clinic_id, record_id);
+
+CREATE TABLE IF NOT EXISTS anaesthetic_drugs (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  record_id INTEGER NOT NULL REFERENCES anaesthetic_records(id),
+  at TEXT NOT NULL,
+  drug TEXT NOT NULL CHECK (length(drug) BETWEEN 1 AND 60),
+  dose TEXT NOT NULL CHECK (length(dose) BETWEEN 1 AND 30),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_anaesthetic_drugs_record ON anaesthetic_drugs(clinic_id, record_id);
+
+-- 0.164: alerts for critical, urgent and significant unexpected imaging findings (services/imagingalerts.py)
+CREATE TABLE IF NOT EXISTS imaging_alerts (              -- open until a different clinician takes responsibility for acting on the report
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  order_id INTEGER NOT NULL REFERENCES imaging_orders(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  level TEXT NOT NULL CHECK (level IN ('critical','unexpected')),
+  raised_by INTEGER NOT NULL REFERENCES users(id),
+  raised_at TEXT NOT NULL,
+  told TEXT NOT NULL DEFAULT '',                         -- who told them and how, as typed; never in the activity log
+  action TEXT NOT NULL DEFAULT '',                       -- what happens next, as typed; never in the activity log
+  acknowledged_by INTEGER REFERENCES users(id),
+  acknowledged_at TEXT,
+  UNIQUE (clinic_id, order_id),
+  CHECK (acknowledged_by IS NULL OR acknowledged_by != raised_by),
+  CHECK ((acknowledged_at IS NULL AND acknowledged_by IS NULL AND told = '' AND action = '')
+         OR (acknowledged_at IS NOT NULL AND acknowledged_by IS NOT NULL AND told != '' AND action != '' AND acknowledged_at >= raised_at))
+);
+CREATE INDEX IF NOT EXISTS idx_imaging_alerts_open ON imaging_alerts(clinic_id, acknowledged_at);
+CREATE INDEX IF NOT EXISTS idx_imaging_alerts_patient ON imaging_alerts(clinic_id, patient_id);
+
+-- 0.165: ambulance pre-alerts and handovers (services/ambulance.py)
+CREATE TABLE IF NOT EXISTS ambulance_arrivals (          -- one ambulance, from the pre-alert (if any) to the handover of the person to a clinician
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  service TEXT NOT NULL,
+  call_sign TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL CHECK (status IN ('expected','arrived','handed_over','cancelled')),
+  prealert_at TEXT,
+  prealert_by INTEGER REFERENCES users(id),
+  expected_at TEXT,
+  summary TEXT NOT NULL DEFAULT '',                       -- what the crew said when ringing ahead; never in the activity log
+  arrived_at TEXT,                                        -- the ambulance is outside the department: the handover clock starts
+  arrived_by INTEGER REFERENCES users(id),
+  patient_id INTEGER REFERENCES patients(id),
+  visit_id INTEGER UNIQUE REFERENCES visits(id),
+  crew_name TEXT NOT NULL DEFAULT '',                     -- who handed over; never in the activity log
+  handed_over_at TEXT,
+  accepted_by INTEGER REFERENCES users(id),
+  cancel_reason TEXT NOT NULL DEFAULT '' CHECK (cancel_reason IN ('','diverted','not_conveyed','duplicate','other')),
+  cancelled_at TEXT,
+  cancelled_by INTEGER REFERENCES users(id),
+  CHECK ((prealert_at IS NULL) = (expected_at IS NULL)),
+  CHECK (status != 'expected' OR (prealert_at IS NOT NULL AND arrived_at IS NULL)),
+  CHECK (status NOT IN ('arrived','handed_over') OR arrived_at IS NOT NULL),
+  CHECK ((status = 'handed_over') = (handed_over_at IS NOT NULL)),
+  CHECK (status != 'handed_over' OR (patient_id IS NOT NULL AND visit_id IS NOT NULL AND accepted_by IS NOT NULL AND crew_name != ''
+                                     AND handed_over_at >= arrived_at)),
+  CHECK ((status = 'cancelled') = (cancel_reason != '')),
+  CHECK (status != 'cancelled' OR (prealert_at IS NOT NULL AND arrived_at IS NULL AND cancelled_at IS NOT NULL)),
+  CHECK (arrived_at IS NULL OR prealert_at IS NULL OR arrived_at >= prealert_at)
+);
+CREATE INDEX IF NOT EXISTS idx_ambulance_arrivals_open ON ambulance_arrivals(clinic_id, status);
+CREATE INDEX IF NOT EXISTS idx_ambulance_arrivals_patient ON ambulance_arrivals(clinic_id, patient_id);
+
+-- 0.166: screens for suspected sepsis in people aged 16 or over (services/sepsis.py)
+CREATE TABLE IF NOT EXISTS sepsis_screens (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  news2 INTEGER NOT NULL CHECK (news2 BETWEEN 0 AND 20),
+  other_high INTEGER NOT NULL DEFAULT 0 CHECK (other_high IN (0,1)),
+  other_moderate INTEGER NOT NULL DEFAULT 0 CHECK (other_moderate IN (0,1)),
+  concern INTEGER NOT NULL DEFAULT 0 CHECK (concern IN (0,1)),
+  band TEXT NOT NULL CHECK (band IN ('high','moderate','low','very_low')),
+  screened_at TEXT NOT NULL,
+  screened_by INTEGER NOT NULL REFERENCES users(id),
+  review_at TEXT,
+  review_by INTEGER REFERENCES users(id),
+  lactate_at TEXT,
+  lactate_by INTEGER REFERENCES users(id),
+  antibiotics_at TEXT,
+  antibiotics_by INTEGER REFERENCES users(id),
+  outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('','treated','not_sepsis')),
+  closed_at TEXT,
+  closed_by INTEGER REFERENCES users(id),
+  CHECK (band = CASE WHEN news2 >= 7 OR other_high = 1 THEN 'high' WHEN news2 >= 5 OR other_moderate = 1 THEN 'moderate'
+                     WHEN news2 >= 1 OR concern = 1 THEN 'low' ELSE 'very_low' END),
+  CHECK (review_at IS NULL OR review_at >= screened_at),
+  CHECK (lactate_at IS NULL OR lactate_at >= screened_at),
+  CHECK (antibiotics_at IS NULL OR antibiotics_at >= screened_at),
+  CHECK ((outcome = '') = (closed_at IS NULL)),
+  CHECK (closed_at IS NULL OR review_at IS NOT NULL),
+  CHECK (outcome != 'treated' OR antibiotics_at IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_sepsis_screen ON sepsis_screens(visit_id) WHERE closed_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_sepsis_screens_patient ON sepsis_screens(clinic_id, patient_id);
+
+-- 0.167: venous thromboembolism risk assessment for people admitted aged 16 or over (services/vte.py)
+CREATE TABLE IF NOT EXISTS vte_assessments (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  kind TEXT NOT NULL CHECK (kind IN ('admission','review')),
+  vte_risk TEXT NOT NULL CHECK (vte_risk IN ('increased','not_increased')),
+  bleeding_risk TEXT NOT NULL CHECK (bleeding_risk IN ('increased','not_increased')),
+  plan TEXT NOT NULL CHECK (plan IN ('drug','mechanical','both','none')),
+  info_given INTEGER NOT NULL DEFAULT 0 CHECK (info_given IN (0,1)),
+  assessed_at TEXT NOT NULL,
+  assessed_by INTEGER NOT NULL REFERENCES users(id),
+  CHECK (vte_risk = 'increased' OR plan = 'none'),
+  CHECK (vte_risk = 'not_increased' OR plan = 'none' OR info_given = 1)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_vte_admission_assessment ON vte_assessments(visit_id) WHERE kind = 'admission';
+CREATE INDEX IF NOT EXISTS idx_vte_assessments_patient ON vte_assessments(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_vte_assessments_visit ON vte_assessments(clinic_id, visit_id);
+CREATE TABLE IF NOT EXISTS vte_doses (                    -- the first dose of drug prophylaxis on a stay
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL UNIQUE REFERENCES visits(id),
+  given_at TEXT NOT NULL,
+  given_by INTEGER NOT NULL REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_vte_doses_patient ON vte_doses(clinic_id, patient_id);
+
+-- 0.168: pressure ulcer prevention and care for adults admitted (services/pressure.py)
+CREATE TABLE IF NOT EXISTS pressure_assessments (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  kind TEXT NOT NULL CHECK (kind IN ('admission','review')),
+  risk TEXT NOT NULL CHECK (risk IN ('none','at_risk','high')),
+  scale TEXT NOT NULL CHECK (scale IN ('judgement','braden','waterlow','norton')),
+  score INTEGER CHECK (score IS NULL OR score BETWEEN 0 AND 99),
+  skin_checked INTEGER NOT NULL DEFAULT 0 CHECK (skin_checked IN (0,1)),
+  assessed_at TEXT NOT NULL,
+  assessed_by INTEGER NOT NULL REFERENCES users(id),
+  CHECK ((scale = 'judgement') = (score IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_pressure_admission_assessment ON pressure_assessments(visit_id) WHERE kind = 'admission';
+CREATE INDEX IF NOT EXISTS idx_pressure_assessments_patient ON pressure_assessments(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_pressure_assessments_visit ON pressure_assessments(clinic_id, visit_id);
+CREATE TABLE IF NOT EXISTS pressure_turns (               -- each change of position
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  turned_at TEXT NOT NULL,
+  turned_by INTEGER NOT NULL REFERENCES users(id),
+  UNIQUE (visit_id, turned_at)
+);
+CREATE INDEX IF NOT EXISTS idx_pressure_turns_patient ON pressure_turns(clinic_id, patient_id);
+CREATE TABLE IF NOT EXISTS pressure_ulcers (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  site TEXT NOT NULL CHECK (site != ''),                  -- where on the body, a word or two; cleared when the person is anonymised
+  category TEXT NOT NULL CHECK (category IN ('1','2','3','4','unstageable','deep_tissue','mucosal')),
+  on_admission INTEGER NOT NULL CHECK (on_admission IN (0,1)),
+  device_related INTEGER NOT NULL DEFAULT 0 CHECK (device_related IN (0,1)),
+  found_at TEXT NOT NULL,
+  found_by INTEGER NOT NULL REFERENCES users(id),
+  healed_at TEXT,
+  healed_by INTEGER REFERENCES users(id),
+  CHECK (healed_at IS NULL OR healed_at >= found_at),
+  CHECK ((healed_at IS NULL) = (healed_by IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_pressure_ulcers_patient ON pressure_ulcers(clinic_id, patient_id);
+
+-- 0.169: nursing shift handover for a ward in ISBAR order, signed by the person taking over (services/handover.py)
+CREATE TABLE IF NOT EXISTS shift_handovers (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  ward_id INTEGER NOT NULL REFERENCES wards(id),
+  status TEXT NOT NULL CHECK (status IN ('draft','given','accepted')),
+  started_by INTEGER NOT NULL REFERENCES users(id),
+  started_at TEXT NOT NULL,
+  given_at TEXT,
+  received_by INTEGER REFERENCES users(id),
+  received_at TEXT,
+  CHECK ((status = 'draft') = (given_at IS NULL)),
+  CHECK ((status = 'accepted') = (received_at IS NOT NULL)),
+  CHECK ((received_at IS NULL) = (received_by IS NULL)),
+  CHECK (received_by IS NULL OR received_by != started_by),
+  CHECK (given_at IS NULL OR given_at >= started_at),
+  CHECK (received_at IS NULL OR received_at >= given_at)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_handover_per_ward ON shift_handovers(ward_id) WHERE status IN ('draft','given');
+CREATE INDEX IF NOT EXISTS idx_shift_handovers_ward ON shift_handovers(clinic_id, ward_id);
+CREATE TABLE IF NOT EXISTS handover_entries (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  handover_id INTEGER NOT NULL REFERENCES shift_handovers(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  bed TEXT NOT NULL,                                       -- the bed's label when written
+  situation TEXT NOT NULL CHECK (situation != ''),        -- the words written stay here, never in the activity log
+  background TEXT NOT NULL DEFAULT '',
+  assessment TEXT NOT NULL CHECK (assessment != ''),
+  recommendation TEXT NOT NULL CHECK (recommendation != ''),
+  UNIQUE (handover_id, visit_id)
+);
+CREATE INDEX IF NOT EXISTS idx_handover_entries_patient ON handover_entries(clinic_id, patient_id);
+CREATE TABLE IF NOT EXISTS falls_assessments (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  kind TEXT NOT NULL CHECK (kind IN ('admission','review')),
+  vision INTEGER NOT NULL CHECK (vision IN (0,1)),
+  blood_pressure INTEGER NOT NULL CHECK (blood_pressure IN (0,1)),
+  delirium INTEGER NOT NULL CHECK (delirium IN (0,1)),
+  medicines INTEGER NOT NULL CHECK (medicines IN (0,1)),
+  mobility INTEGER NOT NULL CHECK (mobility IN (0,1)),
+  continence INTEGER NOT NULL CHECK (continence IN (0,1)),
+  reason TEXT NOT NULL DEFAULT '',                         -- for a person aged 50 to 64: the condition that raises the risk; never in the activity log
+  assessed_at TEXT NOT NULL,
+  assessed_by INTEGER NOT NULL REFERENCES users(id),
+  CHECK (vision + blood_pressure + delirium + medicines + mobility + continence >= 1)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_falls_admission_per_visit ON falls_assessments(visit_id) WHERE kind = 'admission';
+CREATE INDEX IF NOT EXISTS idx_falls_assessments_patient ON falls_assessments(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_falls_assessments_visit ON falls_assessments(clinic_id, visit_id);
+CREATE TABLE IF NOT EXISTS inpatient_falls (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  fell_at TEXT NOT NULL,
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  checked_first INTEGER NOT NULL CHECK (checked_first IN (0,1)),
+  injury_signs INTEGER NOT NULL CHECK (injury_signs IN (0,1)),
+  moved_safely INTEGER CHECK (moved_safely IN (0,1)),
+  head_injury INTEGER NOT NULL CHECK (head_injury IN (0,1)),
+  fast_track INTEGER NOT NULL CHECK (fast_track IN (0,1)),
+  examined_at TEXT,
+  examined_by INTEGER REFERENCES users(id),
+  harm TEXT CHECK (harm IN ('none','low','moderate','severe','death')),
+  CHECK ((moved_safely IS NULL) = (injury_signs = 0)),
+  CHECK (fast_track >= injury_signs AND fast_track >= head_injury),
+  CHECK ((examined_at IS NULL) = (examined_by IS NULL) AND (examined_at IS NULL) = (harm IS NULL)),
+  CHECK (examined_at IS NULL OR examined_at >= fell_at),
+  UNIQUE (visit_id, fell_at)
+);
+CREATE INDEX IF NOT EXISTS idx_inpatient_falls_patient ON inpatient_falls(clinic_id, patient_id);
+CREATE TABLE IF NOT EXISTS nutrition_screens (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  kind TEXT NOT NULL CHECK (kind IN ('admission','review')),
+  weight_kg TEXT,                                          -- kept as text, one decimal place, so it reads back as written
+  height_cm INTEGER CHECK (height_cm IS NULL OR height_cm BETWEEN 50 AND 250),
+  bmi TEXT,
+  usual_weight_kg TEXT,
+  loss_percent TEXT,
+  acute INTEGER NOT NULL CHECK (acute IN (0,1)),
+  method TEXT NOT NULL CHECK (method IN ('measured','judged')),
+  total INTEGER CHECK (total IS NULL OR total BETWEEN 0 AND 6),
+  risk TEXT NOT NULL CHECK (risk IN ('low','medium','high')),
+  screened_at TEXT NOT NULL,
+  screened_by INTEGER NOT NULL REFERENCES users(id),
+  referred_at TEXT,
+  referred_by INTEGER REFERENCES users(id),
+  CHECK ((method = 'judged') = (total IS NULL)),
+  CHECK (method = 'judged' OR bmi IS NOT NULL OR loss_percent IS NOT NULL),
+  CHECK (method = 'measured' OR (bmi IS NULL AND loss_percent IS NULL)),
+  CHECK (total IS NULL OR risk = CASE WHEN total = 0 THEN 'low' WHEN total = 1 THEN 'medium' ELSE 'high' END),
+  CHECK (bmi IS NULL OR (weight_kg IS NOT NULL AND height_cm IS NOT NULL)),
+  CHECK (loss_percent IS NULL OR (weight_kg IS NOT NULL AND usual_weight_kg IS NOT NULL)),
+  CHECK ((referred_at IS NULL) = (referred_by IS NULL)),
+  CHECK (referred_at IS NULL OR (risk = 'high' AND referred_at >= screened_at))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_nutrition_admission_per_visit ON nutrition_screens(visit_id) WHERE kind = 'admission';
+CREATE INDEX IF NOT EXISTS idx_nutrition_screens_patient ON nutrition_screens(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_nutrition_screens_visit ON nutrition_screens(clinic_id, visit_id);
+CREATE TABLE IF NOT EXISTS delirium_screens (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  alertness TEXT NOT NULL CHECK (alertness IN ('normal','abnormal')),
+  amt4 TEXT NOT NULL CHECK (amt4 IN ('none','one','two_plus','untestable')),
+  months TEXT NOT NULL CHECK (months IN ('seven_plus','fewer','untestable')),
+  change TEXT NOT NULL CHECK (change IN ('no','yes')),
+  total INTEGER NOT NULL CHECK (total = (CASE alertness WHEN 'abnormal' THEN 4 ELSE 0 END)
+                                  + (CASE amt4 WHEN 'none' THEN 0 WHEN 'one' THEN 1 ELSE 2 END)
+                                  + (CASE months WHEN 'seven_plus' THEN 0 WHEN 'fewer' THEN 1 ELSE 2 END)
+                                  + (CASE change WHEN 'yes' THEN 4 ELSE 0 END)),
+  band TEXT NOT NULL CHECK (band = CASE WHEN total >= 4 THEN 'delirium' WHEN total >= 1 THEN 'impairment' ELSE 'unlikely' END),
+  reason TEXT NOT NULL DEFAULT '',                         -- why a test could not be tried; never in the activity log
+  screened_at TEXT NOT NULL,
+  screened_by INTEGER NOT NULL REFERENCES users(id),
+  outcome TEXT CHECK (outcome IN ('delirium','no_delirium')),
+  assessed_at TEXT,
+  assessed_by INTEGER REFERENCES users(id),
+  CHECK ((reason != '') = (amt4 = 'untestable' OR months = 'untestable')),
+  CHECK ((outcome IS NULL) = (assessed_at IS NULL) AND (outcome IS NULL) = (assessed_by IS NULL)),
+  CHECK (outcome IS NULL OR (band = 'delirium' AND assessed_at >= screened_at))
+);
+CREATE INDEX IF NOT EXISTS idx_delirium_screens_patient ON delirium_screens(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_delirium_screens_visit ON delirium_screens(clinic_id, visit_id);
+CREATE TABLE IF NOT EXISTS food_intake (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  eaten_at TEXT NOT NULL,
+  meal TEXT CHECK (meal IN ('breakfast','mid_morning','lunch','afternoon','supper','evening','other')),
+  portion TEXT CHECK (portion IN ('none','quarter','half','three_quarters','all')),
+  supplement INTEGER NOT NULL CHECK (supplement IN (0,1)),
+  drink_ml INTEGER CHECK (drink_ml IS NULL OR drink_ml BETWEEN 1 AND 3000),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  struck_reason TEXT NOT NULL DEFAULT '' CHECK (struck_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  struck_at TEXT,
+  struck_by INTEGER REFERENCES users(id),
+  CHECK ((meal IS NULL) = (portion IS NULL)),
+  CHECK (meal IS NOT NULL OR drink_ml IS NOT NULL),
+  CHECK (supplement = 0 OR meal IS NOT NULL),
+  CHECK ((struck_reason = '') = (struck_at IS NULL) AND (struck_at IS NULL) = (struck_by IS NULL)),
+  CHECK (struck_at IS NULL OR struck_at >= eaten_at)
+);
+CREATE INDEX IF NOT EXISTS idx_food_intake_patient ON food_intake(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_food_intake_visit ON food_intake(clinic_id, visit_id);
+CREATE TABLE IF NOT EXISTS food_reviews (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  screen_id INTEGER NOT NULL UNIQUE REFERENCES nutrition_screens(id),
+  outcome TEXT NOT NULL CHECK (outcome IN ('adequate','inadequate')),
+  reviewed_at TEXT NOT NULL,
+  reviewed_by INTEGER NOT NULL REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_food_reviews_patient ON food_reviews(clinic_id, patient_id);
+-- 0.177 (emergency department flow): the senior review and bed request times come from 0.130's ed_milestones.
+
+-- 0.178: repeat prescriptions, laid out like NHS England's electronic repeat dispensing. A written prescription is authorised as issue 1 of a
+-- repeat of 2 to 13 issues at a fixed interval, covering at most a year; each later issue is a new prescription made after the two questions
+-- are asked. One repeat per authorising prescription, one row per issue, and an issue's prescription belongs to one repeat only.
+CREATE TABLE IF NOT EXISTS repeat_series (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  prescription_id INTEGER NOT NULL REFERENCES prescriptions(id),
+  issues INTEGER NOT NULL CHECK (issues BETWEEN 2 AND 13),
+  interval_days INTEGER NOT NULL CHECK (interval_days BETWEEN 7 AND 91),
+  started_on TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','on_hold','finished','cancelled')),
+  hold_reason TEXT NOT NULL DEFAULT '',
+  authorised_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  ended_by INTEGER REFERENCES users(id),
+  ended_at TEXT,
+  end_reason TEXT NOT NULL DEFAULT '',
+  CHECK (issues * interval_days <= 366),
+  CHECK ((status = 'on_hold') = (hold_reason != '')),
+  CHECK (status != 'cancelled' OR end_reason != ''),
+  UNIQUE (clinic_id, prescription_id)
+);
+CREATE INDEX IF NOT EXISTS idx_repeat_series_patient ON repeat_series(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS repeat_issues (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  series_id INTEGER NOT NULL REFERENCES repeat_series(id),
+  issue_no INTEGER NOT NULL CHECK (issue_no >= 1),
+  due_on TEXT NOT NULL,
+  prescription_id INTEGER NOT NULL REFERENCES prescriptions(id),
+  still_taking INTEGER NOT NULL CHECK (still_taking = 1),
+  no_concerns INTEGER NOT NULL CHECK (no_concerns = 1),
+  early_reason TEXT NOT NULL DEFAULT '',
+  left_out INTEGER NOT NULL DEFAULT 0 CHECK (left_out >= 0),
+  issued_by INTEGER NOT NULL REFERENCES users(id),
+  issued_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (series_id, issue_no),
+  UNIQUE (prescription_id)
+);
+
+-- 0.179: part supply and owings. A dispense of part of an item can owe the rest: one owing per dispense, open until the rest is handed over
+-- (as the same dispense, with its own charge at the first part's unit price), closed as not needed with a reason, or closed when the dispense
+-- is taken back.
+CREATE TABLE IF NOT EXISTS dispense_owings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  dispense_id INTEGER NOT NULL UNIQUE REFERENCES dispenses(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  owed_qty INTEGER NOT NULL CHECK (owed_qty > 0),
+  unit_price_p INTEGER NOT NULL CHECK (unit_price_p >= 0),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','supplied','cancelled')),
+  procedure_id INTEGER REFERENCES procedures(id),
+  safety_stops INTEGER NOT NULL DEFAULT 0 CHECK (safety_stops >= 0),
+  safety_reason TEXT,
+  made_by INTEGER NOT NULL REFERENCES users(id),
+  made_at TEXT NOT NULL DEFAULT (datetime('now')),
+  closed_by INTEGER REFERENCES users(id),
+  closed_at TEXT,
+  close_reason TEXT NOT NULL DEFAULT '',
+  CHECK ((status = 'open') = (closed_at IS NULL)),
+  CHECK (status != 'cancelled' OR close_reason != ''),
+  CHECK (status = 'supplied' OR procedure_id IS NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_owings_patient ON dispense_owings(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_owings_open ON dispense_owings(clinic_id, status);
+CREATE TABLE IF NOT EXISTS owing_batches (                -- 0.179: the batches the rest of an owing came from, so taking it back returns each part
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  owing_id INTEGER NOT NULL REFERENCES dispense_owings(id),
+  batch_move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  use_move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  batch_no TEXT,
+  expires_on TEXT,
+  UNIQUE (owing_id, batch_move_id)
+);
+CREATE INDEX IF NOT EXISTS idx_owing_batches_batch ON owing_batches(clinic_id, batch_move_id);
+
+-- 0.180: surgical counts. Swabs, sharps and instruments for a theatre case: one baseline, items added, and closing counts at set points, each
+-- made by two people. A closing count keeps whether it matched the baseline plus what was added; a wrong one can be resolved once by a dentist
+-- or a manager, found or cleared by a radiograph, with a note.
+CREATE TABLE IF NOT EXISTS theatre_counts (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  kind TEXT NOT NULL CHECK (kind IN ('baseline','added','closing')),
+  stage TEXT NOT NULL DEFAULT '' CHECK (stage IN ('','cavity','wound','skin','handover')),
+  swabs INTEGER NOT NULL CHECK (swabs BETWEEN 0 AND 9999),
+  sharps INTEGER NOT NULL CHECK (sharps BETWEEN 0 AND 9999),
+  instruments INTEGER NOT NULL CHECK (instruments BETWEEN 0 AND 9999),
+  correct INTEGER CHECK (correct IN (0, 1)),
+  counted_by INTEGER NOT NULL REFERENCES users(id),
+  checked_by INTEGER NOT NULL REFERENCES users(id),
+  counted_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (counted_by != checked_by),
+  CHECK ((kind = 'closing') = (stage != '')),
+  CHECK ((kind = 'closing') = (correct IS NOT NULL)),
+  CHECK (kind != 'added' OR swabs + sharps + instruments > 0)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_baseline_count_per_case ON theatre_counts(case_id) WHERE kind = 'baseline';
+CREATE INDEX IF NOT EXISTS idx_theatre_counts_case ON theatre_counts(clinic_id, case_id);
+CREATE INDEX IF NOT EXISTS idx_theatre_counts_patient ON theatre_counts(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS theatre_count_resolutions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  count_id INTEGER NOT NULL UNIQUE REFERENCES theatre_counts(id),
+  how TEXT NOT NULL CHECK (how IN ('found','xray_clear')),
+  note TEXT NOT NULL CHECK (note != ''),
+  resolved_by INTEGER NOT NULL REFERENCES users(id),
+  resolved_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 0.181: implants and consumables used in theatre. A price list of stock items for theatre (one row per item), and each use in a case: the
+-- quantity, the price copied, the charge, and for an implant one unit with its lot (and a serial, device identifier and site when given).
+CREATE TABLE IF NOT EXISTS theatre_item_prices (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  kind TEXT NOT NULL CHECK (kind IN ('implant','consumable')),
+  unit_price_p INTEGER NOT NULL CHECK (unit_price_p >= 0),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, item_id)
+);
+
+CREATE TABLE IF NOT EXISTS theatre_item_uses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  kind TEXT NOT NULL CHECK (kind IN ('implant','consumable')),
+  qty INTEGER NOT NULL CHECK (qty BETWEEN 1 AND 999),
+  unit_price_p INTEGER NOT NULL CHECK (unit_price_p >= 0),
+  amount_p INTEGER NOT NULL,
+  procedure_id INTEGER REFERENCES procedures(id),
+  lot TEXT,
+  serial TEXT NOT NULL DEFAULT '',
+  udi TEXT NOT NULL DEFAULT '',
+  site TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'used' CHECK (status IN ('used','returned')),
+  used_by INTEGER NOT NULL REFERENCES users(id),
+  used_at TEXT NOT NULL DEFAULT (datetime('now')),
+  returned_by INTEGER REFERENCES users(id),
+  returned_at TEXT,
+  return_reason TEXT NOT NULL DEFAULT '',
+  CHECK (amount_p = qty * unit_price_p),
+  CHECK (kind != 'implant' OR (qty = 1 AND lot IS NOT NULL AND lot != '')),
+  CHECK (kind = 'implant' OR (lot IS NULL AND serial = '' AND udi = '')),
+  CHECK ((status = 'returned') = (returned_at IS NOT NULL AND return_reason != ''))
+);
+CREATE INDEX IF NOT EXISTS idx_theatre_item_uses_case ON theatre_item_uses(clinic_id, case_id);
+CREATE INDEX IF NOT EXISTS idx_theatre_item_uses_lot ON theatre_item_uses(clinic_id, lot);
+CREATE INDEX IF NOT EXISTS idx_theatre_item_uses_patient ON theatre_item_uses(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS theatre_use_batches (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  use_id INTEGER NOT NULL REFERENCES theatre_item_uses(id),
+  batch_move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  use_move_id INTEGER NOT NULL REFERENCES stock_moves(id),
+  qty INTEGER NOT NULL CHECK (qty > 0),
+  batch_no TEXT,
+  expires_on TEXT,
+  UNIQUE (use_id, batch_move_id)
+);
+
+-- 0.182: the WHO Surgical Safety Checklist questions. One answered phase (sign in, time out, sign out) per case, with an answer per question,
+-- and for the time out the time an antibiotic was given.
+CREATE TABLE IF NOT EXISTS theatre_checklists (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  phase TEXT NOT NULL CHECK (phase IN ('sign_in','time_out','sign_out')),
+  antibiotic_at TEXT,
+  answered_by INTEGER NOT NULL REFERENCES users(id),
+  answered_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (phase = 'time_out' OR antibiotic_at IS NULL),
+  UNIQUE (case_id, phase)
+);
+CREATE INDEX IF NOT EXISTS idx_theatre_checklists_patient ON theatre_checklists(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS theatre_checklist_answers (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  checklist_id INTEGER NOT NULL REFERENCES theatre_checklists(id),
+  question TEXT NOT NULL CHECK (question != ''),
+  answer TEXT NOT NULL CHECK (answer IN ('yes','no','na')),
+  UNIQUE (checklist_id, question)
+);
+
+-- 0.183: surgeon preference cards. The consumables usually opened for an operation, for one surgeon or (surgeon left empty) for any surgeon,
+-- each opened for every case or held. One card per operation and surgeon, and one for any surgeon. No patient data.
+CREATE TABLE IF NOT EXISTS theatre_pref_cards (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  procedure_name TEXT NOT NULL CHECK (length(procedure_name) BETWEEN 2 AND 120),
+  procedure_key TEXT NOT NULL CHECK (procedure_key != ''),
+  surgeon_provider_id INTEGER REFERENCES providers(id),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, procedure_key, surgeon_provider_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_any_surgeon_pref_card ON theatre_pref_cards(clinic_id, procedure_key) WHERE surgeon_provider_id IS NULL;
+
+CREATE TABLE IF NOT EXISTS theatre_pref_items (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  card_id INTEGER NOT NULL REFERENCES theatre_pref_cards(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  qty INTEGER NOT NULL CHECK (qty BETWEEN 1 AND 999),
+  open_how TEXT NOT NULL CHECK (open_how IN ('open','hold')),
+  UNIQUE (card_id, item_id)
+);
+
+-- 0.184: theatre sessions. A theatre open and staffed on a day from a start to an end, with the surgeon whose list it is (empty for a shared
+-- list). Planned or cancelled with a reason. No patient data.
+CREATE TABLE IF NOT EXISTS theatre_sessions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  theatre_id INTEGER NOT NULL REFERENCES theatres(id),
+  day TEXT NOT NULL CHECK (length(day) = 10),
+  starts TEXT NOT NULL CHECK (length(starts) = 5),
+  ends TEXT NOT NULL CHECK (length(ends) = 5),
+  surgeon_provider_id INTEGER REFERENCES providers(id),
+  status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','cancelled')),
+  cancel_reason TEXT CHECK (cancel_reason IS NULL OR cancel_reason IN ('no_surgeon','no_anaesthetist','no_staff','not_ready','closed','no_cases','other')),
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  cancelled_by INTEGER REFERENCES users(id),
+  cancelled_at TEXT,
+  CHECK (ends > starts),
+  CHECK ((status = 'planned' AND cancel_reason IS NULL AND cancelled_at IS NULL) OR (status = 'cancelled' AND cancel_reason IS NOT NULL AND cancelled_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_theatre_sessions_day ON theatre_sessions(clinic_id, day);
+CREATE INDEX IF NOT EXISTS idx_theatre_sessions_theatre ON theatre_sessions(theatre_id, day);
+
+-- 0.185: the theatre team for a case. A member of staff in a role, from a time, and when they left. Staff, not patient data: the rows follow
+-- the case (privacy.CHILD). One row per person per case.
+CREATE TABLE IF NOT EXISTS theatre_team (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  role TEXT NOT NULL CHECK (role IN ('scrub','circulating','anaesthetic','assistant','recovery','observer')),
+  joined_at TEXT NOT NULL,
+  left_at TEXT,
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  left_recorded_by INTEGER REFERENCES users(id),
+  CHECK (left_at IS NULL OR left_at >= joined_at),
+  UNIQUE (case_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_theatre_team_user ON theatre_team(clinic_id, user_id);
+
+-- 0.186: the recovery room. One stay per theatre case, from arrival after the person left the theatre to where they went; scores on the five
+-- Aldrete criteria (StatPearls, Table 1), 0 to 2 each, with the total kept and checked.
+CREATE TABLE IF NOT EXISTS recovery_stays (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL UNIQUE REFERENCES theatre_cases(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  arrived_at TEXT NOT NULL,
+  arrived_by INTEGER NOT NULL REFERENCES users(id),
+  discharged_at TEXT,
+  destination TEXT CHECK (destination IS NULL OR destination IN ('ward','day_unit','home','icu','theatre','other')),
+  discharged_by INTEGER REFERENCES users(id),
+  discharge_score INTEGER CHECK (discharge_score IS NULL OR discharge_score BETWEEN 0 AND 10),
+  CHECK ((discharged_at IS NULL AND destination IS NULL) OR (discharged_at IS NOT NULL AND destination IS NOT NULL AND discharged_at >= arrived_at)),
+  CHECK (destination IS NULL OR destination IN ('icu','theatre') OR discharge_score >= 8)
+);
+CREATE INDEX IF NOT EXISTS idx_recovery_stays_patient ON recovery_stays(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS recovery_scores (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  stay_id INTEGER NOT NULL REFERENCES recovery_stays(id),
+  scored_at TEXT NOT NULL,
+  activity INTEGER NOT NULL CHECK (activity BETWEEN 0 AND 2),
+  respiration INTEGER NOT NULL CHECK (respiration BETWEEN 0 AND 2),
+  circulation INTEGER NOT NULL CHECK (circulation BETWEEN 0 AND 2),
+  consciousness INTEGER NOT NULL CHECK (consciousness BETWEEN 0 AND 2),
+  oxygenation INTEGER NOT NULL CHECK (oxygenation BETWEEN 0 AND 2),
+  total INTEGER NOT NULL,
+  scored_by INTEGER NOT NULL REFERENCES users(id),
+  CHECK (total = activity + respiration + circulation + consciousness + oxygenation)
+);
+CREATE INDEX IF NOT EXISTS idx_recovery_scores_stay ON recovery_scores(clinic_id, stay_id);
+
+-- 0.187: how urgent an operation is, as the NCEPOD Classification of Intervention, and when the decision to operate was made. One row per
+-- case; it follows the case (privacy.CHILD). The clinic's own target in minutes for categories 1 to 3, since NCEPOD gives none.
+CREATE TABLE IF NOT EXISTS theatre_urgency (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL UNIQUE REFERENCES theatre_cases(id),
+  category TEXT NOT NULL CHECK (category IN ('immediate','urgent','expedited','elective')),
+  decided_at TEXT NOT NULL,
+  decided_by INTEGER NOT NULL REFERENCES users(id),
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_theatre_urgency_clinic ON theatre_urgency(clinic_id, decided_at);
+
+CREATE TABLE IF NOT EXISTS theatre_urgency_targets (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  category TEXT NOT NULL CHECK (category IN ('immediate','urgent','expedited')),
+  minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 20160),
+  UNIQUE (clinic_id, category)
+);
+
+-- 0.188: a less urgent case moved to make room for an immediate or urgent one. Every move is kept; the rows follow the moved case
+-- (privacy.CHILD).
+CREATE TABLE IF NOT EXISTS theatre_bumps (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  for_case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  old_start TEXT NOT NULL CHECK (old_start != ''),
+  new_start TEXT NOT NULL CHECK (new_start != ''),
+  category TEXT NOT NULL CHECK (category IN ('immediate','urgent')),
+  done_at TEXT NOT NULL,
+  done_by INTEGER NOT NULL REFERENCES users(id),
+  CHECK (for_case_id != case_id)
+);
+CREATE INDEX IF NOT EXISTS idx_theatre_bumps_case ON theatre_bumps(clinic_id, case_id);
+CREATE INDEX IF NOT EXISTS idx_theatre_bumps_day ON theatre_bumps(clinic_id, done_at);
+
+-- 0.189: the set of nursing readings a sepsis screen took its NEWS2 from. One per screen; it follows the screen (privacy.CHILD).
+CREATE TABLE IF NOT EXISTS sepsis_screen_readings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  screen_id INTEGER NOT NULL UNIQUE REFERENCES sepsis_screens(id),
+  observation_id INTEGER NOT NULL REFERENCES nursing_observations(id)
+);
+
+-- 0.190: the expected day of discharge for an inpatient stay, and when the person was ready to leave. One plan per visit; every change of
+-- the day is kept with its reason. Patient data (privacy.DIRECT; the changes are its child).
+CREATE TABLE IF NOT EXISTS discharge_plans (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL UNIQUE REFERENCES visits(id),
+  first_day TEXT CHECK (first_day IS NULL OR length(first_day) = 10),
+  day TEXT CHECK (day IS NULL OR length(day) = 10),
+  ready_at TEXT,
+  ready_by INTEGER REFERENCES users(id),
+  CHECK ((first_day IS NULL) = (day IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_discharge_plans_patient ON discharge_plans(clinic_id, patient_id);
+
+CREATE TABLE IF NOT EXISTS discharge_plan_changes (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  plan_id INTEGER NOT NULL REFERENCES discharge_plans(id),
+  old_day TEXT,
+  new_day TEXT NOT NULL CHECK (length(new_day) = 10),
+  reason TEXT NOT NULL CHECK (reason IN ('','clinical','tests','review','care','family','transport','other')),
+  changed_at TEXT NOT NULL,
+  changed_by INTEGER NOT NULL REFERENCES users(id),
+  CHECK ((old_day IS NULL) = (reason = ''))
+);
+CREATE INDEX IF NOT EXISTS idx_discharge_plan_changes_plan ON discharge_plan_changes(clinic_id, plan_id);
+
+-- 0.191: readings for children, checked against the clinic's own limits by age band. The bands and limits are the clinic's setting; the
+-- readings are patient data (privacy.DIRECT).
+CREATE TABLE IF NOT EXISTS child_obs_bands (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  label TEXT NOT NULL CHECK (label != '' AND length(label) <= 40),
+  from_months INTEGER NOT NULL CHECK (from_months >= 0),
+  to_months INTEGER NOT NULL CHECK (to_months <= 192),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  CHECK (to_months > from_months)
+);
+CREATE INDEX IF NOT EXISTS idx_child_obs_bands_clinic ON child_obs_bands(clinic_id, from_months);
+
+CREATE TABLE IF NOT EXISTS child_obs_limits (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  band_id INTEGER NOT NULL REFERENCES child_obs_bands(id),
+  measure TEXT NOT NULL CHECK (measure IN ('resp','pulse','spo2','systolic','temp')),
+  low INTEGER,
+  high INTEGER,
+  CHECK (low IS NOT NULL OR high IS NOT NULL),
+  CHECK (low IS NULL OR high IS NULL OR low < high),
+  UNIQUE (band_id, measure)
+);
+
+CREATE TABLE IF NOT EXISTS child_observations (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  taken_at TEXT NOT NULL,
+  resp INTEGER NOT NULL CHECK (resp BETWEEN 1 AND 150),
+  pulse INTEGER NOT NULL CHECK (pulse BETWEEN 20 AND 300),
+  spo2 INTEGER NOT NULL CHECK (spo2 BETWEEN 50 AND 100),
+  systolic INTEGER CHECK (systolic IS NULL OR systolic BETWEEN 30 AND 250),
+  temp_tenths INTEGER NOT NULL CHECK (temp_tenths BETWEEN 300 AND 450),
+  consciousness TEXT NOT NULL CHECK (consciousness IN ('alert','voice','pain','unresponsive')),
+  on_oxygen INTEGER NOT NULL DEFAULT 0 CHECK (on_oxygen IN (0,1)),
+  concern INTEGER NOT NULL DEFAULT 0 CHECK (concern IN (0,1)),
+  band_id INTEGER REFERENCES child_obs_bands(id),
+  flags TEXT NOT NULL DEFAULT '',
+  response TEXT NOT NULL DEFAULT '' CHECK (response IN ('','nurse_in_charge','doctor','urgent_review','emergency_team')),
+  responded_at TEXT,
+  responded_by INTEGER REFERENCES users(id),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_child_observations_patient ON child_observations(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_child_observations_visit ON child_observations(visit_id, taken_at);
+
+-- 0.192: ward staffing. Shifts of staff on a ward, and each ward's own targets. Staff data, not patient data.
+CREATE TABLE IF NOT EXISTS ward_shifts (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  ward_id INTEGER NOT NULL REFERENCES wards(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  role TEXT NOT NULL CHECK (role IN ('nurse','midwife','nursing_assistant','doctor','other')),
+  starts_at TEXT NOT NULL,
+  ends_at TEXT NOT NULL,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  cancel_reason TEXT NOT NULL DEFAULT '' CHECK (cancel_reason IN ('','sick','leave','moved','not_needed','other')),
+  cancelled_at TEXT,
+  cancelled_by INTEGER REFERENCES users(id),
+  CHECK (ends_at > starts_at)
+);
+CREATE INDEX IF NOT EXISTS idx_ward_shifts_ward ON ward_shifts(clinic_id, ward_id, starts_at);
+CREATE INDEX IF NOT EXISTS idx_ward_shifts_user ON ward_shifts(clinic_id, user_id, starts_at);
+
+CREATE TABLE IF NOT EXISTS ward_staff_targets (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  ward_id INTEGER NOT NULL UNIQUE REFERENCES wards(id),
+  max_patients_per_registered INTEGER CHECK (max_patients_per_registered IS NULL OR max_patients_per_registered BETWEEN 1 AND 50),
+  min_registered INTEGER CHECK (min_registered IS NULL OR min_registered BETWEEN 1 AND 50),
+  CHECK (max_patients_per_registered IS NOT NULL OR min_registered IS NOT NULL)
+);
+
+-- 0.193: infection alerts and isolation. The clinic's list of alert conditions, each with the precautions it needs (CDC: contact, droplet,
+-- airborne); an alert on a person; and the beds that are single rooms or airborne infection isolation rooms.
+CREATE TABLE IF NOT EXISTS infection_conditions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  precaution TEXT NOT NULL CHECK (precaution IN ('contact','droplet','airborne')),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  UNIQUE (clinic_id, name_key)
+);
+
+CREATE TABLE IF NOT EXISTS infection_alerts (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  condition_id INTEGER NOT NULL REFERENCES infection_conditions(id),
+  visit_id INTEGER REFERENCES visits(id),                 -- the inpatient stay going on when it was raised, if any
+  identified_on TEXT NOT NULL,                            -- YYYY-MM-DD
+  source TEXT NOT NULL CHECK (source IN ('lab','clinical','elsewhere')),
+  raised_at TEXT NOT NULL,
+  raised_by INTEGER NOT NULL REFERENCES users(id),
+  cleared_at TEXT,
+  cleared_by INTEGER REFERENCES users(id),
+  clear_reason TEXT NOT NULL DEFAULT '' CHECK (clear_reason IN ('','tests_negative','treatment_done','policy_time','other')),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','entered_in_error','duplicate')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  CHECK ((cleared_at IS NULL) = (clear_reason = ''))
+);
+CREATE INDEX IF NOT EXISTS idx_infection_alerts_patient ON infection_alerts(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_infection_alert ON infection_alerts(patient_id, condition_id) WHERE cleared_at IS NULL AND void_reason = '';
+
+CREATE TABLE IF NOT EXISTS isolation_rooms (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  bed_id INTEGER NOT NULL UNIQUE REFERENCES beds(id),
+  kind TEXT NOT NULL CHECK (kind IN ('single','airborne'))
+);
+
+-- 0.194: lines and catheters. Each invasive device put in a person during a visit, its reviews, and its removal; and how often the clinic
+-- wants each kind reviewed (no numbers are built in).
+CREATE TABLE IF NOT EXISTS invasive_devices (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  kind TEXT NOT NULL CHECK (kind IN ('peripheral_cannula','central_line','picc','urinary_catheter','other')),
+  site TEXT NOT NULL DEFAULT '',
+  inserted_at TEXT NOT NULL,                              -- YYYY-MM-DD HH:MM, clinic time
+  inserted_by INTEGER NOT NULL REFERENCES users(id),
+  removed_at TEXT,
+  removed_by INTEGER REFERENCES users(id),
+  removal_reason TEXT NOT NULL DEFAULT '' CHECK (removal_reason IN ('','not_needed','failed','suspected_infection','dislodged','left','other')),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','entered_in_error','duplicate')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  CHECK ((removed_at IS NULL) = (removal_reason = '')),
+  CHECK (removed_at IS NULL OR removed_at >= inserted_at)
+);
+CREATE INDEX IF NOT EXISTS idx_invasive_devices_patient ON invasive_devices(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_invasive_devices_visit ON invasive_devices(visit_id);
+
+CREATE TABLE IF NOT EXISTS device_reviews (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  device_id INTEGER NOT NULL REFERENCES invasive_devices(id),
+  reviewed_at TEXT NOT NULL,
+  still_needed INTEGER NOT NULL CHECK (still_needed IN (0,1)),
+  site_ok INTEGER NOT NULL CHECK (site_ok IN (0,1)),
+  reviewed_by INTEGER NOT NULL REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_device_reviews_device ON device_reviews(device_id, reviewed_at);
+
+CREATE TABLE IF NOT EXISTS device_review_hours (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  kind TEXT NOT NULL CHECK (kind IN ('peripheral_cannula','central_line','picc','urinary_catheter','other')),
+  hours INTEGER NOT NULL CHECK (hours BETWEEN 1 AND 168),
+  UNIQUE (clinic_id, kind)
+);
+
+-- 0.195: hand hygiene observations on the WHO observation form. Staff data, not patient data: no person cared for is named.
+CREATE TABLE IF NOT EXISTS hh_sessions (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  ward_id INTEGER NOT NULL REFERENCES wards(id),
+  observed_at TEXT NOT NULL,                              -- YYYY-MM-DD HH:MM, clinic time, when the session began
+  observer_id INTEGER NOT NULL REFERENCES users(id),
+  closed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_hh_sessions_ward ON hh_sessions(clinic_id, ward_id, observed_at);
+
+CREATE TABLE IF NOT EXISTS hh_opportunities (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  session_id INTEGER NOT NULL REFERENCES hh_sessions(id),
+  category TEXT NOT NULL CHECK (category IN ('nurse_midwife','auxiliary','doctor','other')),
+  moments TEXT NOT NULL CHECK (length(moments) BETWEEN 1 AND 9),   -- the WHO moments that apply, as "1,4"
+  action TEXT NOT NULL CHECK (action IN ('rub','wash','missed')),
+  gloves INTEGER NOT NULL DEFAULT 0 CHECK (gloves IN (0,1)),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','entered_in_error')),
+  CHECK (action = 'missed' OR gloves = 0)
+);
+CREATE INDEX IF NOT EXISTS idx_hh_opportunities_session ON hh_opportunities(session_id);

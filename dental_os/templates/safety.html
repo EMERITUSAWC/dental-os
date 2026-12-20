@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Ward safety board") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Ward safety board") }}</h1>
+<p class="muted small">{{ _("Where each safety check stands for everyone in a bed. A check is marked missing only where it is due for the person's age: NEWS2 and VTE from 16, pressure ulcers and nutrition from 18, falls and delirium from 65.") }}
+  <a href="{{ url_for('wards.board') }}">{{ _("Wards and beds") }}</a></p>
+<p class="small">{% if ward is none %}<strong>{{ _("All wards") }}</strong>{% else %}<a href="{{ url_for('safety.board') }}">{{ _("All wards") }}</a>{% endif %}
+  {% for w in wards %} · {% if ward == w.id %}<strong>{{ w.name }}</strong>{% else %}<a href="{{ url_for('safety.board', ward=w.id) }}">{{ w.name }}</a>{% endif %}{% endfor %}</p>
+{% for w in data %}<section class="card"><h2>{{ w.ward.name }}</h2>
+{% if w.rows %}<p class="small">{% for k, l in checks.items() %}{% if w.missing[k] %}<span class="pill bad">{{ _("%(check)s missing: %(n)s", check=_(l), n=w.missing[k]) }}</span> {% endif %}{% endfor %}</p>
+<div class="tbl-wrap"><table><tr><th>{{ _("Bed") }}</th><th>{{ _("Person") }}</th>{% for k, l in checks.items() %}<th>{% if links[k] %}<a href="{{ url_for(links[k]) }}">{{ _(l) }}</a>{% else %}{{ _(l) }}{% endif %}</th>{% endfor %}</tr>
+  {% for r in w.rows %}<tr><td class="nw">{{ r.bed }}</td><td><a href="{{ url_for('nursing.patient', pid=r.patient_id) }}">{{ r.first_name }} {{ r.last_name }}</a>{% if r.age is not none %} <span class="muted small">{{ r.age }}</span>{% endif %}</td>
+    {% for k in checks %}{% set c = r.cells[k] %}<td><span class="pill {{ c.tone if c.tone != 'none' else '' }}">{% if c.text %}{{ c.text }} {% endif %}{{ _(c.word) }}</span></td>{% endfor %}</tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("Nobody is in a bed on this ward.") }}</p>{% endif %}</section>
+{% else %}<p class="muted">{{ _("No ward is set up.") }}</p>{% endfor %}
+{% endblock %}

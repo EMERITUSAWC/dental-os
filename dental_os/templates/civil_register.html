@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Birth and death notices") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Birth and death notices") }}</h1>
+<p class="muted small">{{ _("Births, stillbirths and deaths at this facility, and whether each has been notified to the District Registrar. Ghana's Registration of Births and Deaths Act, 2020 asks for each birth and death to be notified within %(d)s days; a stillbirth is registered on a certificate signed by a doctor or midwife.", d=due_days) }}
+  <a href="{{ url_for('deaths.report') }}">{{ _("Death register") }}</a></p>
+<section class="card"><h2>{{ _("Still to notify") }}</h2>
+{% if w.waiting %}<p>{{ _("%(n)s still to notify, %(o)s overdue.", n=w.waiting|length, o=w.overdue) }}</p>
+<div class="tbl-wrap"><table><tr><th>{{ _("What") }}</th><th>{{ _("Patient") }}</th><th>{{ _("Date") }}</th><th>{{ _("Due") }}</th><th>{{ _("Notice") }}</th></tr>
+  {% for e in w.waiting %}<tr><td>{{ _(kinds[e.kind]) }}</td><td><a href="{{ url_for('deaths.patient', pid=e.patient_id) if e.kind == 'death' else url_for('maternity.patient', pid=e.patient_id) }}">{{ e.name }}</a></td>
+    <td class="nw">{{ e.at }}</td><td class="nw">{{ e.due.isoformat() }}{% if e.overdue %} <span class="pill bad">{{ _("Overdue") }}</span>{% endif %}</td>
+    <td><form method="post" action="{{ url_for('deaths.civil_record', kind=e.kind, case_id=e.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <label for="cn-o{{ e.kind }}{{ e.id }}">{{ _("Registry office") }}</label><input id="cn-o{{ e.kind }}{{ e.id }}" name="office" maxlength="100" required>
+      <label for="cn-d{{ e.kind }}{{ e.id }}">{{ _("Notified on") }}</label><input id="cn-d{{ e.kind }}{{ e.id }}" type="date" name="notified_on" value="{{ today }}">
+      <label for="cn-r{{ e.kind }}{{ e.id }}">{{ _("Reference") }}</label><input id="cn-r{{ e.kind }}{{ e.id }}" name="reference" maxlength="40">
+      <button type="submit">{{ _("Record the notice") }}</button></form></td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("Nothing is waiting to be notified.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Notices given") }}</h2>
+<form method="get" class="row inline-form"><label for="cr-s">{{ _("From") }}</label><input id="cr-s" type="date" name="start" value="{{ start }}">
+  <label for="cr-e">{{ _("To") }}</label><input id="cr-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<div class="tbl-wrap"><table><tr><th></th><th>{{ _("Total") }}</th><th>{{ _("On time") }}</th><th>{{ _("Late") }}</th><th>{{ _("Not yet") }}</th></tr>
+  {% for k, label in kinds.items() %}<tr><td>{{ _(label) }}</td><td>{{ r.counts[k].events }}</td><td>{{ r.counts[k].on_time }}</td><td>{{ r.counts[k].late }}</td><td>{{ r.counts[k].not_yet }}</td></tr>{% endfor %}</table></div>
+{% if r.notices %}<div class="tbl-wrap"><table><tr><th>{{ _("What") }}</th><th>{{ _("Patient") }}</th><th>{{ _("Date") }}</th><th>{{ _("Notified on") }}</th><th>{{ _("Registry office") }}</th><th>{{ _("Reference") }}</th><th></th></tr>
+  {% for e in r.notices %}<tr><td>{{ _(kinds[e.kind]) }}</td><td>{{ e.name }}</td><td class="nw">{{ e.at }}</td>
+    <td class="nw">{{ e.notified_on }}{% if not e.on_time %} <span class="pill warn">{{ _("Late") }}</span>{% endif %}</td><td>{{ e.office }}</td><td>{{ e.reference }}</td>
+    <td><form method="post" action="{{ url_for('deaths.civil_strike', notice_id=e.notice_id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <label for="cs-{{ e.notice_id }}">{{ _("Why") }}</label><select id="cs-{{ e.notice_id }}" name="reason">{% for k2, l2 in strike_reasons.items() %}<option value="{{ k2 }}">{{ _(l2) }}</option>{% endfor %}</select>
+      <button type="submit">{{ _("Strike out") }}</button></form></td></tr>{% endfor %}</table></div>{% endif %}{% endif %}</section>
+{% endblock %}

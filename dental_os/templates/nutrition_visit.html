@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Nutrition screening") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a>: {{ _("nutrition screening") }}</h1>
+<p class="small"><a href="{{ url_for('nutrition.board') }}">{{ _("Nutrition screening") }}</a> <a href="{{ url_for('food.visit', vid=v.id) }}">{{ _("Food and drink chart") }}</a></p>
+{% set open = v.status == 'in' and v.visit_type in stay_types %}
+<section class="card"><h2>{{ _("Screens") }}</h2>
+{% if screens %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("Body mass index") }}</th><th>{{ _("Weight loss") }}</th><th>{{ _("Risk") }}</th><th></th></tr>
+  {% for s in screens %}<tr><td class="nw">{{ s.screened_at }}</td><td>{{ s.bmi or "-" }}</td><td>{{ (s.loss_percent ~ "%") if s.loss_percent is not none else "-" }}</td>
+    <td><span class="pill {{ 'bad' if s.risk == 'high' else 'warn' if s.risk == 'medium' else 'ok' }}">{{ _(risks[s.risk]) }}</span>{% if s.method == 'judged' %} <span class="muted small">{{ _("judged") }}</span>{% elif s.acute %} <span class="muted small">{{ _("acute disease effect") }}</span>{% endif %}
+      <div class="muted small">{{ _(next_step[s.risk]) }}</div></td>
+    <td>{% if s.referred_at %}{{ _("Referred %(t)s", t=s.referred_at) }}{% elif s.risk == 'high' %}<form method="post" action="{{ url_for('nutrition.refer', sid=s.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Referred to a dietitian") }}</button></form>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No nutrition screen yet.") }}</p>{% endif %}
+{% if open %}<form method="post" action="{{ url_for('nutrition.screen', vid=v.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input name="weight" inputmode="decimal" placeholder="{{ _('Weight today, kg') }}" aria-label="{{ _('Weight today, kg') }}">
+  <input name="height" inputmode="numeric" placeholder="{{ _('Height, cm') }}" aria-label="{{ _('Height, cm') }}">
+  <input name="usual_weight" inputmode="decimal" placeholder="{{ _('Usual weight 3 to 6 months ago, kg') }}" aria-label="{{ _('Usual weight 3 to 6 months ago, kg') }}">
+  <label><input type="checkbox" name="acute" value="1"> {{ _("Acutely ill, with no intake for more than 5 days (or likely)") }}</label>
+  <select name="judged" aria-label="{{ _('Risk judged, only when nothing can be measured') }}"><option value="">{{ _("Risk judged, only when nothing can be measured") }}</option>{% for k, l in risks.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the screen') }}">
+  <button class="primary" type="submit">{{ _("Record the screen") }}</button></form>{% endif %}
+</section>
+{% endblock %}

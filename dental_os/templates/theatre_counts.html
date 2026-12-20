@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Surgical counts") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('theatre.patient', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("surgical counts") }}</h1>
+<p class="small">{{ c.procedure_name }} | <a href="{{ url_for('theatre.anaesthesia', cid=c.id) }}">{{ _("Anaesthetic record") }}</a> | <a href="{{ url_for('theatre.day') }}">{{ _("Theatre list") }}</a></p>
+<p class="muted small">{{ _("Count swabs, sharps and instruments with a second person: a baseline before the operation, anything added, and again before closing a cavity, before wound closure, at skin closure and at a staff handover. Once a baseline is recorded, the sign out check waits until the last closing count matches or a wrong count is resolved.") }}</p>
+<section class="card">
+  <p><strong>{{ _(state_words[state]) }}</strong></p>
+  {% if want %}<p>{{ _("Expected at closing: %(s)s swabs, %(n)s sharps, %(i)s instruments", s=want.swabs, n=want.sharps, i=want.instruments) }}</p>{% endif %}
+  {% if rows %}<div class="tbl-wrap"><table>
+    <tr><th>{{ _("When") }}</th><th>{{ _("Count") }}</th>{% for name in items %}<th>{{ _(item_words[name]) }}</th>{% endfor %}<th>{{ _("By") }}</th><th></th></tr>
+    {% for r in rows %}<tr><td class="nw">{{ r.counted_at }}</td><td>{{ _(kinds[r.kind]) }}{% if r.stage %}<br><span class="muted small">{{ _(stages[r.stage]) }}</span>{% endif %}</td>
+      {% for name in items %}<td>{{ r[name] }}</td>{% endfor %}<td>{{ r.counted_name }}, {{ r.checked_name }}</td>
+      <td>{% if r.kind == 'closing' %}{% if r.correct %}<span class="pill ok">{{ _("Matches") }}</span>{% else %}<span class="pill bad">{{ _("Does not match") }}</span>
+        {% if resolved[r.id] %}<br><span class="small">{{ _(hows[resolved[r.id].how]) }}: {{ resolved[r.id].note }} ({{ resolved[r.id].resolved_name }})</span>
+        {% elif user.role in ('manager', 'dentist') and c.status in ('in_theatre', 'operating', 'finished') and not c.signed_out_at %}
+        <form method="post" action="{{ url_for('theatre.count_resolve', cid=c.id, count_id=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+          <select name="how" required aria-label="{{ _('How it was resolved') }}"><option value="">{{ _("How") }}</option>{% for k, l in hows.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+          <input name="note" maxlength="300" required aria-label="{{ _('What was done') }}" placeholder="{{ _('What was done') }}"><button type="submit">{{ _("Record") }}</button></form>{% endif %}{% endif %}{% endif %}</td></tr>{% endfor %}
+  </table></div>{% endif %}
+</section>
+{% if c.status in ('in_theatre', 'operating', 'finished') and not c.signed_out_at %}
+<section class="card"><h2>{{ _("Record a count") }}</h2>
+  <form method="post" action="{{ url_for('theatre.count_record', cid=c.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">
+      <div><label for="kind">{{ _("Count") }}</label><select id="kind" name="kind" required>{% for k, l in kinds.items() %}{% if (k == 'baseline') == (state == 'none') %}<option value="{{ k }}">{{ _(l) }}</option>{% endif %}{% endfor %}</select></div>
+      <div><label for="stage">{{ _("When, for a closing count") }}</label><select id="stage" name="stage"><option value="">-</option>{% for k, l in stages.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select></div>
+      {% for name in items %}<div><label for="{{ name }}">{{ _(item_words[name]) }}</label><input id="{{ name }}" name="{{ name }}" inputmode="numeric" maxlength="4" required></div>{% endfor %}
+      <div><label for="checked_by">{{ _("Counted with") }}</label><select id="checked_by" name="checked_by" required><option value="">-</option>{% for u in staff %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></div>
+      <div><label for="at">{{ _("Time (blank for now)") }}</label><input id="at" type="datetime-local" name="at"></div>
+    </div>
+    <p class="row"><button class="primary" type="submit">{{ _("Record the count") }}</button></p>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

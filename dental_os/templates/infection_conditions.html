@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Alert conditions") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Alert conditions") }}</h1>
+<p class="small"><a href="{{ url_for('infection.board') }}">{{ _("Isolation board") }}</a></p>
+<p class="muted small">{{ _("No conditions are built in. Add the ones your infection prevention policy flags, each with the precautions it needs.") }}</p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Condition") }}</th><th>{{ _("Precautions") }}</th><th>{{ _("In use") }}</th></tr>
+  {% for r in rows %}<tr><td>{{ r.name }}</td><td>{{ _(precautions[r.precaution]) }}</td>
+    <td>{% if user.role == 'manager' %}<form method="post" action="{{ url_for('infection.condition_active', cid=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="active" value="{{ '0' if r.active else '1' }}">
+      <button type="submit">{{ _("Take out of use") if r.active else _("Put back in use") }}</button></form>{% else %}{{ _("Yes") if r.active else _("No") }}{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No conditions are on the list yet.") }}</p>{% endif %}
+</section>
+{% if user.role == 'manager' %}<section class="card"><h2>{{ _("Add a condition") }}</h2>
+  <form method="post" action="{{ url_for('infection.conditions') }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">
+      <div><label for="name">{{ _("Name") }}</label><input id="name" name="name" maxlength="60"></div>
+      <div><label for="precaution">{{ _("Precautions") }}</label><select id="precaution" name="precaution">{% for k, l in precautions.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select></div>
+    </div>
+    <p class="row"><button class="primary" type="submit">{{ _("Add the condition") }}</button></p></form>
+</section>{% endif %}
+{% endblock %}

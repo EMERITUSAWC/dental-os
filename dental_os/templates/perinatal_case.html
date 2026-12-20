@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Perinatal death review") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("perinatal death review") }}</h1>
+{{ tabs(p, 'maternity' if kind == 'stillbirth' else 'death') }}
+<p class="muted small">{% if kind == 'stillbirth' %}{{ _("Stillbirth, baby %(n)s, %(w)s g, born %(t)s.", n=c.case.baby_order, w=c.case.weight_g, t=c.case.delivered_at) }}{% else %}{{ _("Newborn death on %(t)s, %(d)s days after birth.", t=c.case.died_at, d=c.case.age_days) }}{% endif %}
+  <a href="{{ url_for('maternity.perinatal_board') }}">{{ _("Perinatal death reviews") }}</a></p>
+{% set rv = c.standing %}
+<section class="card"><h2>{{ _("Review") }}</h2>
+{% if rv %}<p>{{ _("Reviewed on %(d)s.", d=rv.reviewed_on) }} {{ _(timings[rv.timing]) }}. {{ _("Cause group") }}: {{ rv.icd_pm }}. {{ _(icd_pm[rv.icd_pm]) }}.
+    {{ _("Mother's condition") }}: {{ rv.maternal_condition }}. {{ _(maternal[rv.maternal_condition]) }}. {{ _("Avoidable") }}: {{ _(answers[rv.avoidable]) }}.</p>
+  <p>{% for k in rv.delays %}<span class="pill warn">{{ _(delays[k]) }}</span> {% else %}<span class="muted small">{{ _("No delay found.") }}</span>{% endfor %}</p>
+  <p class="small">{{ rv.summary }}</p>{% if rv.factors %}<p class="small">{{ _("Factors that contributed") }}: {{ rv.factors }}</p>{% endif %}
+  {% if rv.actions %}<div class="tbl-wrap"><table><tr><th>{{ _("Action") }}</th><th>{{ _("Owner") }}</th><th>{{ _("Due") }}</th><th>{{ _("Status") }}</th></tr>
+    {% for a in rv.actions %}<tr><td>{{ a.action }}</td><td>{{ a.owner }}</td><td class="nw">{{ a.due_on }}{% if a.overdue %} <span class="pill bad">{{ _("Overdue") }}</span>{% endif %}</td>
+      <td>{% if a.status == 'open' %}<form method="post" action="{{ url_for('maternity.perinatal_close', action_id=a.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <button type="submit" name="status" value="done">{{ _("Done") }}</button> <button type="submit" name="status" value="dropped">{{ _("Drop") }}</button></form>
+        {% else %}{{ _(action_states[a.status]) }} {{ a.closed_on }}{% endif %}</td></tr>{% endfor %}</table></div>{% endif %}
+  <form method="post" action="{{ url_for('maternity.perinatal_action', review_id=rv.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="pa-a">{{ _("Action agreed") }}</label><input id="pa-a" name="action" maxlength="200" required>
+    <label for="pa-o">{{ _("Who owns it") }}</label><input id="pa-o" name="owner" maxlength="100" required>
+    <label for="pa-d">{{ _("Due") }}</label><input id="pa-d" type="date" name="due_on" required>
+    <p><button type="submit">{{ _("Add the action") }}</button></p></form>
+  <form method="post" action="{{ url_for('maternity.perinatal_strike', review_id=rv.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select name="reason" aria-label="{{ _('Why it is struck out') }}">{% for kk, label in strike_reasons.items() %}<option value="{{ kk }}">{{ _(label) }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Strike out the review") }}</button></form>
+{% else %}<form method="post" action="{{ url_for('maternity.perinatal_review', kind=kind, case_id=(c.case.id)) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="pr-on">{{ _("Date of the review meeting (leave empty for today)") }}</label><input id="pr-on" type="date" name="reviewed_on">
+    <label for="pr-s">{{ _("What happened") }}</label><textarea id="pr-s" name="summary" rows="4" maxlength="1000" required></textarea>
+    <label for="pr-t">{{ _("When the baby died") }}</label><select id="pr-t" name="timing">{% for k, label in timings.items() %}{% if (k == 'neonatal') == (kind == 'newborn') %}<option value="{{ k }}">{{ _(label) }}</option>{% endif %}{% endfor %}</select>
+    <label for="pr-g">{{ _("Cause group (ICD-PM)") }}</label><select id="pr-g" name="icd_pm">{% for k, label in icd_pm.items() %}{% if (k[0] == 'N') == (kind == 'newborn') %}<option value="{{ k }}">{{ k }}. {{ _(label) }}</option>{% endif %}{% endfor %}</select>
+    <label for="pr-m">{{ _("Mother's condition") }}</label><select id="pr-m" name="maternal">{% for k, label in maternal.items() %}<option value="{{ k }}">{{ k }}. {{ _(label) }}</option>{% endfor %}</select>
+    {% for k, label in delays.items() %}<label for="pr-{{ k }}">{{ _(label) }}</label><select id="pr-{{ k }}" name="{{ k }}">{% for cc, w in answers.items() %}<option value="{{ cc }}">{{ _(w) }}</option>{% endfor %}</select>{% endfor %}
+    <label for="pr-av">{{ _("Was the death avoidable?") }}</label><select id="pr-av" name="avoidable">{% for cc, w in answers.items() %}<option value="{{ cc }}">{{ _(w) }}</option>{% endfor %}</select>
+    <label for="pr-f">{{ _("Factors that contributed") }}</label><textarea id="pr-f" name="factors" rows="2" maxlength="500"></textarea>
+    <p><button class="primary" type="submit">{{ _("Record the review") }}</button></p></form>{% endif %}
+</section>
+{% endblock %}

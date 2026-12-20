@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Repeat prescription") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('repeats.patient', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("repeat prescription") }}</h1>
+<p class="small"><a href="{{ url_for('repeats.due') }}">{{ _("Repeats due") }}</a> | <a href="{{ url_for('care.prescription_print', rx_id=s.prescription_id) }}">{{ _("Authorising prescription") }}</a></p>
+<section class="card"><div class="tbl-wrap"><table>
+  <tr><td>{{ _("Status") }}</td><td>{{ _(status[s.status]) }}{% if s.status == 'on_hold' %}: {{ s.hold_reason }}{% endif %}{% if s.status == 'cancelled' %}: {{ s.end_reason }}{% endif %}</td></tr>
+  <tr><td>{{ _("Issues made") }}</td><td>{{ _("%(n)s of %(t)s, every %(d)s days", n=v.done, t=s.issues, d=s.interval_days) }}</td></tr>
+  {% if v.next %}<tr><td>{{ _("Next issue") }}</td><td>{{ _("Issue %(n)s, due %(d)s, can be made from %(e)s", n=v.next[0], d=v.next[1]|date, e=v.next[2]|date) }}{% if v.overdue %} <span class="pill bad">{{ _("Overdue") }}</span>{% endif %}</td></tr>{% endif %}
+  {% if v.last %}<tr><td>{{ _("Next issue") }}</td><td>{{ _("Every issue is made. The person needs a new prescription.") }}</td></tr>{% endif %}
+</table></div></section>
+{% if s.status == 'active' and v.next %}
+<section class="card"><h2>{{ _("Make issue %(n)s", n=v.next[0]) }}</h2>
+  <form method="post" action="{{ url_for('repeats.issue', sid=s.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <p>{{ _("Ask the person before each issue:") }}</p>
+    <label><input type="checkbox" name="still_taking" value="1"> {{ _("They still take each medicine being supplied, as written.") }}</label>
+    <label><input type="checkbox" name="no_concerns" value="1"> {{ _("There is no reason not to supply it: no new medicines, side effects, illness, pregnancy or hospital stay.") }}</label>
+    <p>{{ _("Medicines needed this time:") }}</p>
+    {% for it in items %}<label><input type="checkbox" name="item" value="{{ it.id }}" checked> {{ it.name }} {{ it.strength }} {{ it.form }}: {{ it.dose }}</label>{% endfor %}
+    {% if not v.ready %}<label for="early_reason">{{ _("Why it is needed early") }}</label><input id="early_reason" name="early_reason" maxlength="200">{% endif %}
+    <p class="row"><button class="primary" type="submit">{{ _("Make the issue") }}</button></p>
+  </form>
+</section>
+{% endif %}
+{% if s.status == 'active' %}
+<section class="card"><form method="post" action="{{ url_for('repeats.hold', sid=s.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input name="reason" maxlength="200" aria-label="{{ _('What the prescriber needs to look at') }}" placeholder="{{ _('What the prescriber needs to look at') }}"><button type="submit">{{ _("Put on hold for the prescriber") }}</button></form></section>
+{% endif %}
+{% if user.role in ('manager', 'dentist') and s.status in ('active', 'on_hold') %}
+<section class="card">
+  {% if s.status == 'on_hold' %}<form method="post" action="{{ url_for('repeats.resume', sid=s.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Take off hold") }}</button></form>{% endif %}
+  <form method="post" action="{{ url_for('repeats.cancel', sid=s.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input name="reason" maxlength="200" aria-label="{{ _('Why the rest is cancelled') }}" placeholder="{{ _('Why the rest is cancelled') }}"><button type="submit">{{ _("Cancel the rest of the repeat") }}</button></form>
+</section>
+{% endif %}
+<section class="card"><h2>{{ _("Issues") }}</h2><div class="tbl-wrap"><table>
+  <tr><th>{{ _("Issue") }}</th><th>{{ _("Due") }}</th><th>{{ _("Made") }}</th><th>{{ _("By") }}</th><th></th></tr>
+  {% for i in issues %}<tr><td>{{ i.issue_no }}</td><td>{{ i.due_on|date }}</td><td>{{ i.issued_at }}</td><td>{{ i.issued_by_name or "-" }}</td>
+    <td><a href="{{ url_for('care.prescription_print', rx_id=i.prescription_id) }}">{{ _("Prescription") }}</a>{% if i.early_reason %} <span class="pill">{{ _("Early") }}</span>{% endif %}{% if i.left_out %} <span class="pill">{{ _("%(n)s left out", n=i.left_out) }}</span>{% endif %}</td></tr>{% endfor %}
+</table></div></section>
+{% endblock %}

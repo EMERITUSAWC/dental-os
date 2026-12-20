@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Delirium screening") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a>: {{ _("delirium screening") }}</h1>
+<p class="small"><a href="{{ url_for('delirium.board') }}">{{ _("Delirium screening") }}</a></p>
+{% set open = v.status == 'in' and v.visit_type in stay_types %}
+<section class="card"><h2>{{ _("4AT screens") }}</h2>
+{% if screens %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("Score") }}</th><th>{{ _("Clinical assessment") }}</th></tr>
+  {% for s in screens %}<tr><td class="nw">{{ s.screened_at }}</td>
+    <td><span class="pill {{ 'bad' if s.band == 'delirium' else 'warn' if s.band == 'impairment' else 'ok' }}">{{ s.total }}</span> {{ _(bands[s.band]) }}{% if s.reason %}<div class="muted small">{{ s.reason }}</div>{% endif %}</td>
+    <td>{% if s.outcome %}{{ _(outcomes[s.outcome]) }} <span class="muted small">{{ s.assessed_at }}</span>{% elif s.band == 'delirium' and user.role in ('manager', 'dentist') %}<form method="post" action="{{ url_for('delirium.assess', sid=s.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <select name="outcome" aria-label="{{ _('Outcome') }}">{% for k, l in outcomes.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select><button type="submit">{{ _("Record the assessment") }}</button></form>
+      {% elif s.band == 'delirium' %}<span class="muted small">{{ _("Waiting for a dentist or a manager") }}</span>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No delirium screen yet.") }}</p>{% endif %}
+{% if open %}<form method="post" action="{{ url_for('delirium.screen', vid=v.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label for="de-a">{{ _("1. Alertness") }}</label><select id="de-a" name="alertness"><option value="">-</option>{% for k, l in alertness.items() %}<option value="{{ k }}">{{ _(l[0]) }} ({{ l[1] }})</option>{% endfor %}</select>
+  <label for="de-m">{{ _("2. AMT4: age, date of birth, place, current year") }}</label><select id="de-m" name="amt4"><option value="">-</option>{% for k, l in amt4.items() %}<option value="{{ k }}">{{ _(l[0]) }} ({{ l[1] }})</option>{% endfor %}</select>
+  <label for="de-b">{{ _("3. Months of the year backwards, from December") }}</label><select id="de-b" name="months"><option value="">-</option>{% for k, l in months.items() %}<option value="{{ k }}">{{ _(l[0]) }} ({{ l[1] }})</option>{% endfor %}</select>
+  <label for="de-c">{{ _("4. Acute change or fluctuating course in the last 2 weeks, still evident in the last 24 hours") }}</label><select id="de-c" name="change"><option value="">-</option>{% for k, l in change.items() %}<option value="{{ k }}">{{ _(l[0]) }} ({{ l[1] }})</option>{% endfor %}</select>
+  <input name="reason" maxlength="80" placeholder="{{ _('If a test could not be tried, why') }}" aria-label="{{ _('Why a test could not be tried') }}">
+  <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the screen') }}">
+  <button class="primary" type="submit">{{ _("Record the screen") }}</button></form>{% endif %}
+</section>
+{% endblock %}

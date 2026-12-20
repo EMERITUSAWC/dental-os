@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Recovery room") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Recovery room") }}</h1>
+<p class="muted small">{{ _("Everyone in recovery now, longest first. A person can leave for a ward, the day unit or home when the latest Aldrete score is 8 or more.") }} <a href="{{ url_for('theatre.day') }}">{{ _("Theatre list") }}</a></p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Patient") }}</th><th>{{ _("Procedure") }}</th><th>{{ _("Arrived") }}</th><th>{{ _("Minutes") }}</th><th>{{ _("Latest score") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('theatre.recovery_stay', sid=r.id) }}">{{ r.first_name }} {{ r.last_name }}</a></td><td>{{ r.procedure_name }}</td>
+    <td class="nw">{{ r.arrived_at }}</td><td>{{ r.minutes }}</td>
+    <td>{% if r.score is none %}<span class="pill warn">{{ _("Not scored yet") }}</span>{% else %}{{ r.score }}{% if r.ready %} <span class="pill">{{ _("Ready to leave") }}</span>{% endif %}{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("Nobody is in recovery.") }}</p>{% endif %}
+</section>
+{% endblock %}

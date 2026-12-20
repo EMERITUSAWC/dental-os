@@ -2,6 +2,7 @@
 {% block title %}{{ _("Medicines list") }}{% endblock %}
 {% block body %}
 <h1>{{ _("Medicines list") }}</h1>
+<p class="small"><a href="{{ url_for('stewardship.page') }}">{{ _("Antibiotic stewardship") }}</a></p>
 <section class="card">
   <p class="muted">{{ _("The medicines your dentists can prescribe, with the usual way to take them. The starter antibiotics follow published UK dental guidance; painkillers and the rest come without a dose for your dentists to fill in. Check every entry against your national formulary before use.") }}</p>
   <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit" name="action" value="starters">{{ _("Add the starter medicines") }}</button></form>

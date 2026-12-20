@@ -1,0 +1,48 @@
+"""French for version 0.184: theatre sessions and how much of them was used."""
+
+STAFF134 = {
+    '%(n)s of %(m)s min': '%(n)s sur %(m)s min',
+    'Capped use': 'Utilisation plafonnée',
+    "Capped use counts the time a person was in the theatre only inside the session, as a share of the session's planned time, so an overrun does not make a list look fuller. A late start is a first person brought in more than 15 minutes after the session began; an early finish is a last person out more than 15 minutes before it ended.":
+        'L’utilisation plafonnée ne compte le temps passé par une personne au bloc qu’à l’intérieur de la vacation, en part du temps prévu, pour qu’un dépassement ne fasse pas paraître la liste plus remplie. Un début tardif est une première personne entrée plus de 15 minutes après le début de la vacation ; une fin anticipée est une dernière personne sortie plus de 15 minutes avant sa fin.',
+    'Early finish': 'Fin anticipée',
+    'Early finishes': 'Fins anticipées',
+    'Late start': 'Début tardif',
+    'No sessions planned this week.': 'Aucune vacation prévue cette semaine.',
+    'Overrun': 'Dépassement',
+    'Plan a session': 'Prévoir une vacation',
+    'Plan the sessions': 'Prévoir les vacations',
+    'Planned time (min)': 'Temps prévu (min)',
+    'Session': 'Vacation',
+    'Sessions cancelled': 'Vacations annulées',
+    'Sessions planned': 'Vacations prévues',
+    'Sessions with no case done': 'Vacations sans aucun cas fait',
+    'Shared list': 'Liste partagée',
+    'shared list': 'liste partagée',
+    'Start and finish': 'Début et fin',
+    'Theatre sessions': 'Vacations du bloc',
+    'Uncapped use': 'Utilisation non plafonnée',
+    'Week after': 'Semaine suivante',
+    'Week before': 'Semaine précédente',
+    'Weeks, the same day each week': 'Semaines, le même jour chaque semaine',
+}
+
+MESSAGES134 = {
+    'Give the day as 2026-12-31.': 'Indiquez le jour au format 2026-12-31.',
+    'Give the times as 08:30.': 'Indiquez les heures au format 08:30.',
+    'No anaesthetist available': 'Aucun anesthésiste disponible',
+    'No cases to book': 'Aucun cas à programmer',
+    'No surgeon available': 'Aucun chirurgien disponible',
+    'Not enough theatre staff': 'Pas assez de personnel de bloc',
+    'Only a manager can plan theatre sessions.': 'Seul un responsable peut prévoir les vacations du bloc.',
+    'Other reason': 'Autre motif',
+    'Pick a surgeon from this clinic, or leave it for a shared list.': 'Choisissez un chirurgien de ce cabinet, ou laissez vide pour une liste partagée.',
+    'Pick a theatre in use.': 'Choisissez une salle d’opération en service.',
+    'Public holiday or closure': 'Jour férié ou fermeture',
+    'Repeat it for 1 to 12 weeks.': 'Répétez-la sur 1 à 12 semaines.',
+    'That theatre already has a session at that time on one of those days.': 'Cette salle a déjà une vacation à cette heure l’un de ces jours.',
+    'The session is cancelled.': 'La vacation est annulée.',
+    'The session must end after it starts, on the same day.': 'La vacation doit finir après son début, le même jour.',
+    'The sessions are planned.': 'Les vacations sont prévues.',
+    'Theatre or equipment not ready': 'Salle ou matériel pas prêt',
+}

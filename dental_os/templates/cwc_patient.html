@@ -4,7 +4,7 @@
 {% block body %}
 <h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("child welfare") }}</h1>
 {{ tabs(p, 'cwc') }}
-<p class="muted small">{{ _("A visit is marked when a WHO criterion for severe acute malnutrition in children of 6 to 59 months is met: an arm measurement (MUAC) below 115 mm, or bilateral pitting oedema. Weight-for-height is not checked yet. The mark is a prompt; what to do is the clinician's decision.") }}</p>
+<p class="muted small">{{ _("A visit is marked when a WHO criterion for severe acute malnutrition in children of 6 to 59 months is met: an arm measurement (MUAC) below 115 mm, or bilateral pitting oedema. Weight-for-height is not checked yet. The mark is a prompt; what to do is the clinician's decision.") }} <a href="{{ url_for('maternity.wasting_patient', pid=p.id) }}">{{ _("Treatment for wasting") }}</a></p>
 {% if not c.age %}<p class="muted">{{ _("Give this child's date of birth on the record first.") }}</p>
 {% elif c.under_five %}<section class="card"><h2>{{ _("Record a child welfare visit") }}</h2><p>{{ _("Age") }}: {{ c.age }}</p>
   <form method="post" action="{{ url_for('maternity.cwc_visit', pid=p.id) }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">

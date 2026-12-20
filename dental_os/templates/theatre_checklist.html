@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Surgical safety checklist") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('theatre.patient', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("surgical safety checklist") }}</h1>
+<p class="small">{{ c.procedure_name }} | <a href="{{ url_for('theatre.counts', cid=c.id) }}">{{ _("Surgical counts") }}</a> | <a href="{{ url_for('theatre.day') }}">{{ _("Theatre list") }}</a></p>
+<p class="muted small">{{ _("The questions of the WHO Surgical Safety Checklist. Answering a part does its step. A check that must be confirmed cannot be answered no: put it right first.") }}</p>
+{% for phase, label in phases.items() %}
+<section class="card"><h2>{{ _(label) }}</h2>
+  {% if done[phase] %}
+    <div class="tbl-wrap"><table>{% for key, words, allowed in questions[phase] %}<tr><td>{{ _(words) }}</td><td>{{ _(answer_words[done[phase].answers[key]]) }}</td></tr>{% endfor %}
+    {% if done[phase].row.antibiotic_at %}<tr><td>{{ _("Antibiotic given at") }}</td><td>{{ done[phase].row.antibiotic_at }}</td></tr>{% endif %}</table></div>
+  {% elif next_phase == phase %}
+    <form method="post" action="{{ url_for('theatre.checklist_answer', cid=c.id, phase=phase) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      {% for key, words, allowed in questions[phase] %}<fieldset class="row"><legend>{{ _(words) }}</legend>
+        {% for a in allowed %}<label><input type="radio" name="{{ key }}" value="{{ a }}" required> {{ _(answer_words[a]) }}</label>{% endfor %}</fieldset>{% endfor %}
+      {% if phase == 'time_out' %}<label for="antibiotic_at">{{ _("Time the antibiotic was given") }}</label><input id="antibiotic_at" type="datetime-local" name="antibiotic_at">{% endif %}
+      <label for="at_{{ phase }}">{{ _("Time (blank for now)") }}</label><input id="at_{{ phase }}" type="datetime-local" name="at">
+      <p class="row"><button class="primary" type="submit">{{ _("Answer and do this step") }}</button></p>
+    </form>
+  {% else %}<p class="muted">{{ _("Not answered.") }}</p>{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

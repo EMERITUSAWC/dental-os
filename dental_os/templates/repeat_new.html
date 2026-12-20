@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Authorise a repeat") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('care.prescriptions', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("authorise a repeat") }}</h1>
+<section class="card">
+  <p>{{ _("Prescription of %(d)s", d=rx.issued_on|date) }}</p>
+  <ul class="small">{% for it in items %}<li>{{ it.name }} {{ it.strength }} {{ it.form }}: {{ it.dose }}</li>{% endfor %}</ul>
+  {% if user.role in ('manager', 'dentist') and rx.status == 'issued' %}
+  <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">
+      <div><label for="issues">{{ _("Number of issues, this one included (2 to 13)") }}</label><input id="issues" name="issues" inputmode="numeric" maxlength="2" value="{{ form.get('issues', '6') }}"></div>
+      <div><label for="interval_days">{{ _("Days between issues (7 to 91)") }}</label><input id="interval_days" name="interval_days" inputmode="numeric" maxlength="2" value="{{ form.get('interval_days', '28') }}"></div>
+    </div>
+    <p class="row"><button class="primary" type="submit">{{ _("Authorise the repeat") }}</button></p>
+  </form>
+  <p class="muted small">{{ _("A repeat covers at most a year. Prescriptions with a controlled medicine cannot be repeated.") }}</p>
+  {% else %}<p class="muted">{{ _("Only a dentist or a manager can authorise a repeat.") }}</p>{% endif %}
+</section>
+{% endblock %}

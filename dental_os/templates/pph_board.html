@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Bleeding after birth") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Bleeding after birth") }}</h1>
+<p class="muted small">{{ _("Open postpartum haemorrhage records and the parts of the MOTIVE bundle not yet given: massage of the uterus, an oxytocic drug, tranexamic acid, intravenous fluids, examination, and escalation if bleeding goes on (WHO, FIGO and ICM, 2025; E-MOTIVE, 2023).") }}</p>
+<section class="card"><h2>{{ _("Open now") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Recognised") }}</th><th>{{ _("Not yet given") }}</th></tr>
+  {% for e in rows %}<tr><td><a href="{{ url_for('maternity.pph_delivery', delivery_id=e.delivery_id) }}">{{ e.name }}</a></td><td class="nw">{{ e.recognised_at }} <span class="pill bad">{{ _("%(n)s min", n=e.since) }}</span></td>
+    <td>{% for k in e.missing %}{{ _(pph_elements[k]) }}{% if not loop.last %}, {% endif %}{% else %}{{ _("All given") }}{% endfor %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No haemorrhage is open.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Births and haemorrhages") }}</h2>
+<form method="get" class="row inline-form"><label for="pr-s">{{ _("From") }}</label><input id="pr-s" type="date" name="start" value="{{ start }}">
+  <label for="pr-e">{{ _("To") }}</label><input id="pr-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<div class="tbl-wrap"><table>
+  <tr><td>{{ _("Births") }}</td><td>{{ r.births }}</td></tr>
+  <tr><td>{{ _("Blood loss measured with a drape") }}</td><td>{{ r.drape }}</td></tr>
+  <tr><td>{{ _("Haemorrhages recognised") }}</td><td>{{ r.episodes }}</td></tr>
+  {% for k, l in pph_triggers.items() %}<tr><td>&nbsp; {{ _(l) }}</td><td>{{ r.triggers[k] }}</td></tr>{% endfor %}
+  <tr><td>{{ _("All five core parts given") }}</td><td>{{ r.bundle_complete }}</td></tr>
+  <tr><td>{{ _("Median minutes to tranexamic acid") }}</td><td>{{ r.median_txa if r.median_txa is not none else "" }}</td></tr>
+  <tr><td>{{ _("Severe (1000 ml or more)") }}</td><td>{{ r.severe }}</td></tr>
+  <tr><td>{{ _("Still open") }}</td><td>{{ r.open }}</td></tr></table></div>{% endif %}</section>
+{% endblock %}

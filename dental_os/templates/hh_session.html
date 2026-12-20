@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Hand hygiene") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Hand hygiene") }}: {{ ward }}, {{ s.observed_at }}</h1>
+<p class="small"><a href="{{ url_for('handhygiene.board') }}">{{ _("Hand hygiene") }}</a></p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Category") }}</th><th>{{ _("Moments") }}</th><th>{{ _("Action") }}</th><th></th></tr>
+  {% for r in rows %}<tr><td>{{ _(categories[r.category]) }}</td><td>{{ r.moments }}</td><td>{{ _(actions[r.action]) }}{% if r.gloves %} ({{ _("gloves on") }}){% endif %}</td>
+    <td>{% if not s.closed_at %}<form method="post" action="{{ url_for('handhygiene.strike', oid=r.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No opportunities recorded yet.") }}</p>{% endif %}
+</section>
+{% if not s.closed_at %}<section class="card"><h2>{{ _("Record an opportunity") }}</h2>
+  <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <p><label for="category">{{ _("Category") }}</label> <select id="category" name="category">{% for k, l in categories.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select></p>
+    <fieldset><legend>{{ _("Moments") }}</legend>{% for m, l in moments.items() %}<label><input type="checkbox" name="moment" value="{{ m }}"> {{ m }}. {{ _(l) }}</label><br>{% endfor %}</fieldset>
+    <p><label for="action">{{ _("Action") }}</label> <select id="action" name="action">{% for k, l in actions.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+      <label><input type="checkbox" name="gloves" value="1"> {{ _("Gloves on when missed") }}</label></p>
+    <p class="row"><button class="primary" type="submit">{{ _("Record") }}</button></p></form>
+</section>
+<form method="post" action="{{ url_for('handhygiene.close', sid=s.id) }}" class="row"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Close the session") }}</button></form>
+{% else %}<p class="muted small">{{ _("Closed") }} {{ s.closed_at }}</p>{% endif %}
+{% endblock %}

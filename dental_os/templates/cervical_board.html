@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Cervical screening") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Cervical screening") }}</h1>
+<p class="muted small">{{ _("Women with a screen, treatment, referral or retest due now, treatment and referral first, then the longest overdue (WHO, 2021). Women need a date of birth on the record to be counted.") }}
+  <a href="{{ url_for('problems.registers') }}">{{ _("Disease registers") }}</a></p>
+<section class="card"><h2>{{ _("Due now") }}</h2>
+<p>{{ _("Women aged 30 to 49 screened in the last five years: %(n)s of %(m)s.", n=b.covered, m=b.aged) }}</p>
+{% if b.rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Name") }}</th><th>{{ _("Due") }}</th><th>{{ _("Since") }}</th></tr>
+  {% for r in b.rows %}<tr><td><a href="{{ url_for('cervical.patient', pid=r.id) }}">{{ r.name }}</a></td>
+    <td><span class="pill {{ 'bad' if r.due in ('treat', 'refer') else 'warn' }}">{{ _(cv_dues[r.due]) }}</span></td><td class="nw">{{ r.since.isoformat() }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("Nothing is due.") }}</p>{% endif %}</section>
+<section class="card"><h2>{{ _("Over a period") }}</h2>
+<form method="get" class="row inline-form"><label for="cb-s">{{ _("From") }}</label><input id="cb-s" type="date" name="start" value="{{ start }}">
+  <label for="cb-e">{{ _("To") }}</label><input id="cb-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<div class="tbl-wrap"><table>
+  <tr><td>{{ _("Screens") }}</td><td>{{ r.screens }}</td></tr>
+  {% for k, l in cv_methods.items() %}<tr><td>&nbsp; {{ _(l) }}</td><td>{{ r.methods[k] }}</td></tr>{% endfor %}
+  {% for k, l in cv_results.items() %}<tr><td>&nbsp; {{ _(l) }}</td><td>{{ r.results[k] }}</td></tr>{% endfor %}
+  <tr><td>{{ _("Needing treatment") }}</td><td>{{ r.needing }}</td></tr>
+  <tr><td>&nbsp; {{ _("Treated") }}</td><td>{{ r.treated }}</td></tr>
+  <tr><td>&nbsp; {{ _("Treated on the day of the screen") }}</td><td>{{ r.same_day }}</td></tr>
+  {% for k, l in cv_treatments.items() %}<tr><td>&nbsp; {{ _(l) }}</td><td>{{ r.treatments[k] }}</td></tr>{% endfor %}</table></div>{% endif %}</section>
+{% endblock %}

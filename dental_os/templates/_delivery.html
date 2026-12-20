@@ -1,11 +1,12 @@
 {% macro delivery_view(dv) %}
 <p>{{ dv.delivered_at }}, {{ _("at %(w)s weeks", w=dv.gestation.text) }}: {{ _(modes[dv.mode]) }}.
   {{ _("Blood loss %(n)s ml.", n=dv.blood_loss_ml) }}{% if dv.perineum %} {{ _(perineum[dv.perineum]) }}.{% endif %}{% if dv.attendant %} {{ dv.attendant }}.{% endif %}
-  {% if 'pph' in dv.flags %}<span class="pill bad">{{ _("500 ml or more") }}</span>{% endif %}</p>
+  {% if 'pph' in dv.flags %}<span class="pill bad">{{ _("500 ml or more") }}</span>{% endif %}
+  <a class="small" href="{{ url_for('maternity.pph_delivery', delivery_id=dv.id) }}">{{ _("Blood loss after birth") }}</a></p>
 {% if dv.note %}<p class="small">{{ dv.note }}</p>{% endif %}
 <div class="tbl-wrap"><table><tr><th>{{ _("Baby") }}</th><th>{{ _("Sex") }}</th><th>{{ _("Outcome") }}</th><th>{{ _("Weight (g)") }}</th><th>{{ _("Apgar at 1 and 5 minutes") }}</th><th>{{ _("Baby's record") }}</th></tr>
   {% for b in dv.babies %}<tr><td>{{ b.baby_order }}</td><td>{{ _(sexes[b.sex]) }}</td>
-    <td>{{ _(birth_outcomes[b.outcome]) }}{% if b.resuscitated %}<br><span class="small">{{ _("Needed help to breathe") }}</span>{% endif %}</td>
+    <td>{{ _(birth_outcomes[b.outcome]) }}{% if b.outcome == 'stillbirth' %}<br><a class="small" href="{{ url_for('maternity.perinatal_case', kind='stillbirth', case_id=b.id) }}">{{ _("Perinatal death review") }}</a>{% endif %}{% if b.outcome == 'live' and (b.weight_g < 2500 or dv.gestation_days < 259) %}<br><a class="small" href="{{ url_for('maternity.kmc_baby', birth_id=b.id) }}">{{ _("Kangaroo care") }}</a>{% endif %}{% if b.resuscitated %}<br><span class="small">{{ _("Needed help to breathe") }}</span>{% endif %}</td>
     <td>{{ b.weight_g }}{% if b.weight_g < 2500 %} <span class="pill warn">{{ _("Low birth weight") }}</span>{% endif %}</td>
     <td>{% if b.apgar1 is not none %}{{ b.apgar1 }}, {{ b.apgar5 }}{% if b.apgar5 < 7 %} <span class="pill bad">{{ _("Below 7 at 5 minutes") }}</span>{% endif %}{% else %}-{% endif %}</td>
     <td>{% if b.baby_patient_id %}<a href="{{ url_for('views.patient_view', pid=b.baby_patient_id) }}">{{ _("Open the record") }}</a> <a href="{{ url_for('maternity.newborn', pid=b.baby_patient_id) }}">{{ _("Newborn checks") }}</a>

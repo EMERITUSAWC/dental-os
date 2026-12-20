@@ -21,7 +21,12 @@
     <td>{{ o.exam_name }} <span class="muted small">({{ _(modalities[o.modality]) }})</span>{% if o.indication %}<br><span class="muted small">{{ o.indication }}</span>{% endif %}
       {% if o.file_name %}<br><span class="muted small">{{ _("Picture") }}: {{ o.file_name }}</span>{% endif %}</td>
     <td>{{ _(priorities[o.priority]) }}</td><td>{{ _(words[o.status]) }}</td>
-    <td>{{ report(o) }}{% if o.corrections %}<br><span class="muted small">{{ _("Corrected") }}</span>{% endif %}</td>
+    <td>{{ report(o) }}{% if o.corrections %}<br><span class="muted small">{{ _("Corrected") }}</span>{% endif %}
+      {% set al = alerts.get(o.id) %}{% if al %}<br><span class="pill {{ 'bad' if al.level == 'critical' else 'warn' }}">{{ _(levels[al.level]) }}</span>
+        {% if al.acknowledged_at %}<span class="muted small">{{ _("Acknowledged") }} {{ al.acknowledged_at }}</span>{% else %}<a class="small" href="{{ url_for('imagingorders.alerts') }}">{{ _("Waiting for someone to take responsibility") }}</a>{% endif %}
+      {% elif o.status in ('reported', 'verified') %}<form method="post" action="{{ url_for('imagingorders.raise_alert', oid=o.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <select name="level" aria-label="{{ _('Alert for %(n)s', n=o.exam_name) }}"><option value="">{{ _("No alert") }}</option>{% for k, l in levels.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+        <button type="submit">{{ _("Raise alert") }}</button></form>{% endif %}</td>
     <td class="nw">{% if o.status != 'ordered' and o.status != 'cancelled' and o.price_p %}{{ o.price_p|money }}{% else %}<span class="muted">-</span>{% endif %}</td>
     <td>{{ actions(o, 'patient', files) }}</td></tr>
   {% if changes[o.id] %}<tr><td></td><td colspan="6"><span class="muted small">{{ _("Earlier reports") }}:</span>

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Pressure ulcer care") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Pressure ulcer care") }}</h1>
+<p class="muted small">{{ _("Assess every adult admitted for pressure ulcer risk, and again when their condition changes. Offer a skin assessment to anyone at high risk. Change the position of people at risk at least every 6 hours, and at high risk at least every 4 hours (NICE CG179).") }}
+  <a href="{{ url_for('wards.board') }}">{{ _("Wards and beds") }}</a></p>
+{% macro people(rows, empty, show_hours=false) %}{% if rows %}<div class="tbl-wrap"><table>
+  {% for v in rows %}<tr><td><a href="{{ url_for('pressure.visit', vid=v.id) }}">{{ v.first_name }} {{ v.last_name }}</a></td>
+    <td class="nw">{% if show_hours %}<span class="pill bad">{{ _("%(h)s hours since the last change", h=v.hours) }}</span>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ empty }}</p>{% endif %}{% endmacro %}
+<section class="card"><h2>{{ _("Change of position overdue") }}</h2>{{ people(b.turn_due, _("No change of position is overdue."), true) }}</section>
+<section class="card"><h2>{{ _("Not assessed yet") }}</h2>{{ people(b.unassessed, _("Every adult admitted has an assessment.")) }}</section>
+<section class="card"><h2>{{ _("High risk with no skin assessment") }}</h2>{{ people(b.no_skin, _("Everyone at high risk has had a skin assessment.")) }}</section>
+<section class="card"><h2>{{ _("Pressure ulcer report") }}</h2>
+<form method="get" class="row inline-form"><label for="pu-s">{{ _("From") }}</label><input id="pu-s" type="date" name="start" value="{{ start }}">
+  <label for="pu-e">{{ _("To") }}</label><input id="pu-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<div class="tbl-wrap"><table>
+  <tr><td>{{ _("Stays started, adults") }}</td><td>{{ r.stays }}</td></tr>
+  <tr><td>{{ _("Assessed") }}</td><td>{{ (r.assessed ~ "%") if r.assessed is not none else "-" }}</td></tr>
+  <tr><td>{{ _("At risk") }}</td><td>{{ r.at_risk }}</td></tr>
+  <tr><td>{{ _("High risk") }}</td><td>{{ r.high }}</td></tr>
+  <tr><td>{{ _("High risk with a skin assessment") }}</td><td>{{ (r.skin_checked ~ "%") if r.skin_checked is not none else "-" }}</td></tr>
+</table></div>
+<div class="tbl-wrap"><table><tr><th>{{ _("Ulcers") }}</th><th>{{ _("Present on admission") }}</th><th>{{ _("Acquired during the stay") }}</th></tr>
+  {% for k, l in categories.items() %}<tr><td>{{ _(l) }}</td><td>{{ r.ulcers.on_admission[k] }}</td><td>{{ r.ulcers.acquired[k] }}</td></tr>{% endfor %}</table></div>{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Preference card") }}{% endblock %}
+{% block body %}
+<h1>{{ card.procedure_name }}: {{ card.surgeon_name or _("Any surgeon") }}</h1>
+<p class="small"><a href="{{ url_for('theatre.cards') }}">{{ _("Preference cards") }}</a>{% if not card.active %} | <span class="pill">{{ _("Stopped") }}</span>{% endif %}</p>
+<section class="card"><h2>{{ _("Items on the card") }}</h2>
+<p class="muted small">{{ _("Each item shows how many of the last cases of this operation that are over used it. An item that is rarely used can be held, and opened only if needed.") }}</p>
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Item") }}</th><th>{{ _("Quantity") }}</th><th>{{ _("How") }}</th><th>{{ _("Price for one") }}</th><th>{{ _("Used") }}</th></tr>
+  {% for r in rows %}<tr><td>{{ r.name }}{% if not r.priced %} <span class="pill warn">{{ _("Not on the price list") }}</span>{% endif %}</td><td>{{ r.qty }} {{ r.unit }}</td><td>{{ _(hows[r.open_how]) }}</td>
+    <td class="nw">{{ (r.unit_price_p or 0)|money }}</td><td>{{ _("Used in %(n)s of the last %(m)s cases", n=usage.used.get(r.item_id, 0), m=usage.cases) }}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No items on the card yet.") }}</p>{% endif %}
+</section>
+{% if can_sign %}
+<section class="card"><h2>{{ _("Add, change or take off an item") }}</h2>
+  <form method="post" action="{{ url_for('theatre.card_item', card_id=card.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">
+      <div><label for="item_id">{{ _("Consumable") }}</label><select id="item_id" name="item_id" required>{% for x in prices %}<option value="{{ x.item_id }}">{{ x.name }}</option>{% endfor %}</select></div>
+      <div><label for="qty">{{ _("Quantity, 0 takes it off") }}</label><input id="qty" name="qty" inputmode="numeric" maxlength="3" value="1"></div>
+      <div><label for="open_how">{{ _("How") }}</label><select id="open_how" name="open_how">{% for k, l in hows.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select></div>
+    </div>
+    <p class="row"><button class="primary" type="submit">{{ _("Save the item") }}</button></p>
+  </form>
+</section>
+<section class="card"><h2>{{ _("Change the card") }}</h2>
+  <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">
+      <div><label for="procedure_name">{{ _("Operation, as it is booked") }}</label><input id="procedure_name" name="procedure_name" maxlength="120" value="{{ card.procedure_name }}" required></div>
+      <div><label for="surgeon_id">{{ _("Surgeon") }}</label><select id="surgeon_id" name="surgeon_id"><option value="">{{ _("Any surgeon") }}</option>{% for d in providers %}<option value="{{ d.id }}"{% if d.id == card.surgeon_provider_id %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
+      <div><label><input type="checkbox" name="active" value="1"{% if card.active %} checked{% endif %}> {{ _("In use") }}</label></div>
+    </div>
+    <p class="row"><button type="submit">{{ _("Save the card") }}</button></p>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

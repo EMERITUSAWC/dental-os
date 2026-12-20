@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Ambulances") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Ambulances") }}</h1>
+<p class="muted small">{{ _("Pre-alerts from crews, and ambulances waiting outside to hand over. NHS England asks for every handover within 15 minutes of the ambulance arriving, escalation past 30 minutes, and a serious incident past 60 minutes (letter of 15 November 2017).") }}
+  <a href="{{ url_for('emergency.board') }}">{{ _("Emergency department") }}</a></p>
+{% set bands = {'ok': ('ok', _("Within 15 minutes")), 'late': ('warn', _("Past 15 minutes")), 'escalate': ('bad', _("Past 30 minutes: escalate")), 'serious': ('bad', _("Past 60 minutes: serious incident"))} %}
+<section class="card"><h2>{{ _("Waiting to hand over") }}</h2>
+{% if b.waiting %}<div class="tbl-wrap"><table><tr><th>{{ _("Ambulance") }}</th><th>{{ _("Arrived") }}</th><th>{{ _("Waiting") }}</th><th>{{ _("Handover") }}</th></tr>
+  {% for a in b.waiting %}<tr><td>{{ a.service }} {{ a.call_sign }}{% if a.summary %}<br><span class="muted small">{{ a.summary }}</span>{% endif %}</td>
+    <td class="nw">{{ a.arrived_at }}</td><td><span class="pill {{ bands[a.band][0] }}">{{ _("%(n)s minutes", n=a.minutes) }}</span><br><span class="small">{{ bands[a.band][1] }}</span></td>
+    <td>{% if b.visits %}<form method="post" action="{{ url_for('emergency.ambulance_handover', aid=a.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <select name="visit_id" aria-label="{{ _('Person handed over') }}">{% for v in b.visits %}<option value="{{ v.id }}">{{ v.first_name }} {{ v.last_name }}</option>{% endfor %}</select>
+      <input name="crew_name" maxlength="80" required placeholder="{{ _('Crew member handing over') }}" aria-label="{{ _('Crew member handing over') }}">
+      <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of handover') }}">
+      <button class="primary" type="submit">{{ _("Accept the handover") }}</button></form>
+      {% else %}<span class="muted small">{{ _("Register the person as arriving by ambulance first, from their emergency page.") }}</span>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No ambulance is waiting to hand over.") }}</p>{% endif %}
+<form method="post" action="{{ url_for('emergency.ambulance_arrive_new') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input name="service" maxlength="80" required placeholder="{{ _('Ambulance service') }}" aria-label="{{ _('Ambulance service') }}">
+  <input name="call_sign" maxlength="20" placeholder="{{ _('Call sign') }}" aria-label="{{ _('Call sign') }}">
+  <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of arrival') }}">
+  <button type="submit">{{ _("Record an arrival without a pre-alert") }}</button></form>
+</section>
+<section class="card"><h2>{{ _("Expected") }}</h2>
+{% if b.expected %}<div class="tbl-wrap"><table><tr><th>{{ _("Ambulance") }}</th><th>{{ _("Expected") }}</th><th>{{ _("What the crew said") }}</th><th></th></tr>
+  {% for a in b.expected %}<tr><td>{{ a.service }} {{ a.call_sign }}</td><td class="nw">{{ a.expected_at }}</td><td>{{ a.summary }}</td>
+    <td><form method="post" action="{{ url_for('emergency.ambulance_arrive', aid=a.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of arrival') }}"><button class="primary" type="submit">{{ _("Arrived") }}</button></form>
+    <form method="post" action="{{ url_for('emergency.ambulance_cancel', aid=a.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <select name="reason" aria-label="{{ _('Why it is not coming') }}">{% for k, l in reasons.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+      <button type="submit">{{ _("Not coming") }}</button></form></td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No ambulance is expected.") }}</p>{% endif %}
+<form method="post" action="{{ url_for('emergency.ambulance_prealert') }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <h3>{{ _("Pre-alert") }}</h3>
+  <input name="service" maxlength="80" required placeholder="{{ _('Ambulance service') }}" aria-label="{{ _('Ambulance service') }}">
+  <input name="call_sign" maxlength="20" placeholder="{{ _('Call sign') }}" aria-label="{{ _('Call sign') }}">
+  <input name="expected_at" placeholder="2026-12-31 14:30" aria-label="{{ _('Expected at') }}">
+  <textarea name="summary" maxlength="500" required placeholder="{{ _('Age, time, mechanism, injuries, signs, treatment') }}" aria-label="{{ _('What the crew said') }}"></textarea>
+  <button type="submit">{{ _("Record the pre-alert") }}</button></form>
+</section>
+<section class="card"><h2>{{ _("Handover report") }}</h2>
+<form method="get" class="row inline-form"><label for="am-s">{{ _("From") }}</label><input id="am-s" type="date" name="start" value="{{ start }}">
+  <label for="am-e">{{ _("To") }}</label><input id="am-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<div class="tbl-wrap"><table>
+  <tr><td>{{ _("Ambulances arrived") }}</td><td>{{ r.arrived }}</td></tr>
+  <tr><td>{{ _("With a pre-alert") }}</td><td>{{ r.prealerted }}</td></tr>
+  <tr><td>{{ _("Handed over") }}</td><td>{{ r.handed_over }}</td></tr>
+  <tr><td>{{ _("Median minutes to handover") }}</td><td>{{ r.median_minutes if r.median_minutes is not none else "-" }}</td></tr>
+  <tr><td>{{ _("Handed over within 15 minutes") }}</td><td>{{ (r.within_15 ~ "%") if r.within_15 is not none else "-" }}</td></tr>
+  <tr><td>{{ _("Handovers past 30 minutes") }}</td><td>{{ r.over_30 }}</td></tr>
+  <tr><td>{{ _("Handovers past 60 minutes") }}</td><td>{{ r.over_60 }}</td></tr>
+  <tr><td>{{ _("Not handed over yet") }}</td><td>{{ r.not_handed_over }}</td></tr>
+</table></div>{% endif %}</section>
+{% endblock %}

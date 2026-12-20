@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Anaesthetic records report") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Anaesthetic records report") }}</h1>
+<p class="muted small">{{ _("Cases where the person has left the theatre, by planned day: how many have an anaesthetic record, a full start and end, no gap of more than five minutes without a blood pressure, a handover, and a complication.") }}
+  <a href="{{ url_for('theatre.day') }}">{{ _("Back to the theatre list") }}</a></p>
+<form method="get" class="row inline-form"><label for="ap-s">{{ _("From") }}</label><input id="ap-s" type="date" name="start" value="{{ start }}">
+  <label for="ap-e">{{ _("To") }}</label><input id="ap-e" type="date" name="end" value="{{ end }}"><button type="submit">{{ _("Show") }}</button></form>
+{% if r %}<section class="card"><div class="tbl-wrap"><table>
+  <tr><td>{{ _("Cases done") }}</td><td>{{ r.done }}</td></tr>
+  <tr><td>{{ _("With an anaesthetic record") }}</td><td>{{ r.recorded }}</td></tr>
+  <tr><td>{{ _("Started and ended") }}</td><td>{{ r.complete }}</td></tr>
+  <tr><td>{{ _("No blood pressure gap over five minutes") }}</td><td>{{ r.no_gap }}</td></tr>
+  <tr><td>{{ _("Handed over") }}</td><td>{{ r.handed_over }}</td></tr>
+  <tr><td>{{ _("With a complication") }}</td><td>{{ r.complications }}</td></tr></table></div></section>{% endif %}
+{% endblock %}
