@@ -2,7 +2,8 @@
 
 A manager puts a stock item on the register. From then on every stock move of that item (in, used, wasted, corrected or counted, from any
 screen) is a line of the register, with the running balance, who made it and when. Each line is witnessed by a second member of the clinical
-staff, signed in as themselves: the person who made the move cannot witness it, and a line is witnessed once. A stock check counts what is
+staff, signed in as themselves: the person who made the move cannot witness it, and a line is witnessed once. Lines from before the
+item was put on the register are shown, with their balance, but need no witness. A stock check counts what is
 on the shelf against the book balance; it is confirmed by a second member of the clinical staff, again signed in as themselves, and a
 difference is shown until a manager corrects the stock. A clinic can set how often each item should be checked (1 to 31 days, or not set).
 
@@ -62,7 +63,9 @@ def add_item(db, clinic, user, item_id, now=None):
     if db.execute("SELECT 1 FROM cd_items WHERE clinic_id = ? AND item_id = ?", (cid, item_id)).fetchone():
         raise CDError("That item is already on the register.")
     _begin(db)
-    db.execute("INSERT INTO cd_items(clinic_id, item_id, added_by, added_at) VALUES (?,?,?,?)", (cid, item_id, user["id"], to_str(now)))
+    last = db.execute("SELECT COALESCE(MAX(id), 0) FROM stock_moves WHERE clinic_id = ? AND item_id = ?", (cid, item_id)).fetchone()[0]
+    db.execute("INSERT INTO cd_items(clinic_id, item_id, added_by, added_at, before_move_id) VALUES (?,?,?,?,?)",
+               (cid, item_id, user["id"], to_str(now), last))
     audit.log(db, cid, user["id"], "cd.add", "stock_item", item_id, "")
 
 
@@ -117,7 +120,8 @@ def _whom(db, cid, item_id):
 def lines(db, cid, item_id):
     """Every stock move of a register item, oldest first, with the running balance, who made it, who witnessed it and, for a move that
     supplied a person (a dispense, an owed rest handed over, or a theatre use), who it was for."""
-    _item(db, cid, item_id)
+    item = _item(db, cid, item_id)
+    before = db.execute("SELECT before_move_id FROM cd_items WHERE id = ?", (item["cd_id"],)).fetchone()[0]
     whom = _whom(db, cid, item_id)
     names = {}
     out, balance = [], 0
@@ -131,14 +135,14 @@ def lines(db, cid, item_id):
         if pid is not None and pid not in names:
             p = db.execute("SELECT first_name, last_name FROM patients WHERE id = ? AND clinic_id = ?", (pid, cid)).fetchone()
             names[pid] = f"{p['first_name']} {p['last_name']}" if p else ""
-        out.append({**dict(r), "balance": balance, "source": source, "patient_id": pid, "patient_name": names.get(pid, ""), "case_id": case_id})
+        out.append({**dict(r), "balance": balance, "before_register": r["id"] <= before, "source": source, "patient_id": pid, "patient_name": names.get(pid, ""), "case_id": case_id})
     return out
 
 
 def unwitnessed(db, cid, item_id=None):
     sql = """SELECT m.id, m.item_id, m.qty, m.kind, m.moved_on, m.created_by, s.name FROM stock_moves m JOIN cd_items c ON c.item_id = m.item_id
              AND c.clinic_id = m.clinic_id JOIN stock_items s ON s.id = m.item_id
-             WHERE m.clinic_id = ? AND NOT EXISTS (SELECT 1 FROM cd_witnesses w WHERE w.move_id = m.id)"""
+             WHERE m.clinic_id = ? AND m.id > c.before_move_id AND NOT EXISTS (SELECT 1 FROM cd_witnesses w WHERE w.move_id = m.id)"""
     args = [cid]
     if item_id is not None:
         sql += " AND m.item_id = ?"
@@ -149,10 +153,12 @@ def unwitnessed(db, cid, item_id=None):
 def witness(db, clinic, user, move_id, now=None):
     cid, now = clinic["id"], _now(clinic, now)
     _clinical(user, "Only clinical staff can witness a line of the register.")
-    row = db.execute("""SELECT m.* FROM stock_moves m JOIN cd_items c ON c.item_id = m.item_id AND c.clinic_id = m.clinic_id
+    row = db.execute("""SELECT m.*, c.before_move_id FROM stock_moves m JOIN cd_items c ON c.item_id = m.item_id AND c.clinic_id = m.clinic_id
                         WHERE m.id = ? AND m.clinic_id = ?""", (move_id, cid)).fetchone() if _id(move_id) else None
     if not row:
         raise CDError("That line of the register was not found.")
+    if row["id"] <= row["before_move_id"]:
+        raise CDError("That line is from before the item was on the register, so it needs no witness.")
     if row["created_by"] == user["id"]:
         raise CDError("The person who made a move cannot witness it.")
     if db.execute("SELECT 1 FROM cd_witnesses WHERE move_id = ?", (move_id,)).fetchone():

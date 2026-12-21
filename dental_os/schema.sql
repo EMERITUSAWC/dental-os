@@ -5953,6 +5953,7 @@ CREATE TABLE IF NOT EXISTS cd_items (
   item_id INTEGER NOT NULL REFERENCES stock_items(id),
   added_by INTEGER NOT NULL REFERENCES users(id),
   added_at TEXT NOT NULL,
+  before_move_id INTEGER NOT NULL DEFAULT 0,             -- the item's last stock move when it was put on the register: older lines need no witness
   UNIQUE (clinic_id, item_id)
 );
 CREATE TABLE IF NOT EXISTS cd_witnesses (
