@@ -45,14 +45,17 @@ import xml.etree.ElementTree as ET
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from . import audit, phone, teeth
+from . import audit, medical, phone, teeth
 from .money import currency_digits
+from .timeutil import now_local
 
 MAX_BYTES = 100 * 1024 * 1024
 KINDS = {"patients": "Patients", "providers": "Dentists and hygienists", "codes": "Treatment list", "chairs": "Chairs (operatories)",
          "treatment": "Treatment, done and planned", "appointments": "Appointments", "payments": "Payments", "adjustments": "Adjustments",
-         "balances": "Opening balances", "recalls": "Recalls", "notes": "Notes and contact history"}
-ORDER = ("providers", "chairs", "codes", "patients", "appointments", "treatment", "payments", "adjustments", "balances", "recalls", "notes")
+         "balances": "Opening balances", "recalls": "Recalls", "notes": "Notes and contact history", "allergies": "Allergies",
+         "diagnoses": "Diagnoses (problem list)"}
+ORDER = ("providers", "chairs", "codes", "patients", "appointments", "treatment", "payments", "adjustments", "balances", "recalls", "notes",
+         "allergies", "diagnoses")
 
 # Plain column names for our own layout, and the other names people use for them.
 FIELDS = {
@@ -93,11 +96,18 @@ FIELDS = {
     "recalls": {"id": {"id", "recallnum"}, "patient_id": {"patient id", "patnum", "patient", "chart number"}, "due": {"due", "datedue", "due date"}},
     "notes": {"id": {"id", "commlognum", "note id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
               "date": {"date", "commdatetime", "when"}, "note": {"note", "notes", "text", "summary"}},
+    "allergies": {"id": {"id", "allergy id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
+                  "allergy": {"allergy", "allergen", "substance", "allergic to"}, "reaction": {"reaction", "manifestation"},
+                  "criticality": {"criticality", "severity"}},
+    "diagnoses": {"id": {"id", "condition id", "diagnosis id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
+                 "code": {"code", "icd10", "icd 10", "icd-10", "icd code", "diagnosis code"}, "title": {"title", "diagnosis", "description", "name"},
+                 "onset": {"onset", "onset date", "start", "since"}, "status": {"status", "clinical status"},
+                 "resolved_on": {"resolved on", "resolved", "abatement", "end date"}},
 }
 NEEDED = {"patients": ("id", "first_name", "last_name"), "providers": ("id",), "chairs": ("id", "name"), "codes": ("id", "code"),
           "treatment": ("patient_id", "status"), "appointments": ("patient_id", "start"), "payments": ("patient_id", "amount", "date"),
           "adjustments": ("patient_id", "amount", "date"), "balances": ("patient_id", "balance"), "recalls": ("patient_id", "due"),
-          "notes": ("patient_id", "note")}
+          "notes": ("patient_id", "note"), "allergies": ("patient_id", "allergy"), "diagnoses": ("patient_id", "code")}
 
 # Open Dental tables, recognised by two of their columns, and the kind each becomes.
 OPEN_DENTAL = [({"patnum", "lname", "fname"}, "patients"), ({"provnum", "abbr"}, "providers"), ({"codenum", "proccode"}, "codes"),
@@ -108,7 +118,9 @@ FILE_NAMES = {"patient": "patients", "patients": "patients", "provider": "provid
               "chairs": "chairs", "operatory": "chairs", "codes": "codes", "procedurecode": "codes", "treatment": "treatment",
               "procedures": "treatment", "procedurelog": "treatment", "appointments": "appointments", "appointment": "appointments",
               "payments": "payments", "payment": "payments", "adjustments": "adjustments", "adjustment": "adjustments",
-              "balances": "balances", "recalls": "recalls", "recall": "recalls", "notes": "notes", "commlog": "notes"}
+              "balances": "balances", "recalls": "recalls", "recall": "recalls", "notes": "notes", "commlog": "notes",
+              "allergies": "allergies", "allergy": "allergies", "allergyintolerance": "allergies", "problems": "diagnoses",
+              "conditions": "diagnoses", "condition": "diagnoses", "diagnoses": "diagnoses"}
 
 OD_PROC = {"1": "planned", "2": "done", "3": "existing", "4": "existing", "5": "referred", "6": "deleted", "7": "condition", "8": "planned",
            "tp": "planned", "c": "done", "ec": "existing", "eo": "existing", "r": "referred", "d": "deleted", "cn": "condition", "tpi": "planned"}
@@ -173,7 +185,9 @@ def files_in(name, data):
         raise MigrateError("That file is bigger than 100 MB. Split it, or use the command line import.")
     out = []
     low = name.lower()
-    if low.endswith((".sql", ".sql.gz")) or data[:2] == b"\x1f\x8b":
+    if low.endswith((".ndjson", ".jsonl")):
+        out.extend(_fhir([(Path(name).name, _decode(data))]))
+    elif low.endswith((".sql", ".sql.gz")) or data[:2] == b"\x1f\x8b":
         out.extend(_sql_dump(_gunzip(data) if data[:2] == b"\x1f\x8b" else data, Path(name).name))
     elif low.endswith((".zip", ".xlsx")) or data[:2] == b"PK":
         try:
@@ -184,6 +198,7 @@ def files_in(name, data):
             out.extend(_xlsx(z, Path(name).name))
         else:
             budget = [0]
+            bulk = []
             for info in z.infolist():
                 member = info.filename.lower()
                 if info.is_dir() or "__macosx" in member:
@@ -199,6 +214,10 @@ def files_in(name, data):
                     out.extend(_xlsx(inner, Path(info.filename).name))
                 elif member.endswith(".sql"):
                     out.extend(_sql_dump(_unzip_limit(z, info, budget), Path(info.filename).name))
+                elif member.endswith((".ndjson", ".jsonl")):
+                    bulk.append((Path(info.filename).name, _decode(_unzip_limit(z, info, budget))))
+            if bulk:
+                out.extend(_fhir(bulk))
     else:
         header, rows = _read_csv(_decode(data))
         out.append((Path(name).name, header, rows))
@@ -411,6 +430,104 @@ def _sql_dump(raw, label):
             out.append((f"{table} ({label})", columns[table], found.get(table, [])))
     if not out:
         raise MigrateError("No Open Dental tables were found in that database copy.")
+    return out
+
+
+# ------------------------------------------------------------------------------------------------- FHIR bulk export (0.230)
+# A FHIR R4 bulk data export is one NDJSON file for each kind of resource: one JSON resource on each line. Patient, AllergyIntolerance
+# and Condition are read; each becomes a table in our own layout, so the preview, the links to the old system's numbers and the
+# matching to people already here work as for any other file. Any other kind of resource is listed as a file that was not read.
+FHIR_TABLES = {
+    "Patient": ("patients.fhir", ["id", "first_name", "last_name", "dob", "gender", "phone", "phone2", "email", "address", "city", "status"]),
+    "AllergyIntolerance": ("allergies.fhir", ["id", "patient_id", "allergy", "reaction", "criticality"]),
+    "Condition": ("diagnoses.fhir", ["id", "patient_id", "code", "title", "onset", "status", "resolved_on"]),
+}
+ICD10_SYSTEMS = ("http://hl7.org/fhir/sid/icd-10", "http://hl7.org/fhir/sid/icd-10-cm", "http://hl7.org/fhir/sid/icd-10-who")
+
+
+def _txt(v):
+    return v.strip() if isinstance(v, str) else ""
+
+
+def _concept(c):
+    """The words for a CodeableConcept: its text, else the first coding's display."""
+    if not isinstance(c, dict):
+        return ""
+    if _txt(c.get("text")):
+        return _txt(c["text"])
+    for cd in c.get("coding") or []:
+        if isinstance(cd, dict) and _txt(cd.get("display")):
+            return _txt(cd["display"])
+    return ""
+
+
+def _ref(r):
+    """'Patient/123' (or a full address ending in it) to '123'."""
+    ref = _txt(r.get("reference")) if isinstance(r, dict) else ""
+    m = re.search(r"(?:^|/)Patient/([A-Za-z0-9\-.]{1,64})$", ref)
+    return m.group(1) if m else ""
+
+
+def _codings(c):
+    return [cd for cd in (c.get("coding") or []) if isinstance(cd, dict)] if isinstance(c, dict) else []
+
+
+def _fhir_patient(r):
+    names = [n for n in r.get("name") or [] if isinstance(n, dict)]
+    name = next((n for n in names if n.get("use") == "official"), names[0] if names else {})
+    given = " ".join(_txt(g) for g in name.get("given") or [] if _txt(g))
+    tele = [t for t in r.get("telecom") or [] if isinstance(t, dict)]
+    phones = [t for t in tele if t.get("system") == "phone" and _txt(t.get("value"))]
+    phones.sort(key=lambda t: 0 if t.get("use") == "mobile" else 1)
+    email = next((_txt(t.get("value")) for t in tele if t.get("system") == "email"), "")
+    addr = next((a for a in r.get("address") or [] if isinstance(a, dict)), {})
+    dead = r.get("deceasedBoolean") is True or bool(r.get("deceasedDateTime"))
+    status = "deceased" if dead else ("inactive" if r.get("active") is False else "active")
+    return [_txt(r.get("id")), given, _txt(name.get("family")), _txt(r.get("birthDate")), {"male": "Male", "female": "Female"}.get(r.get("gender"), ""),
+            _txt(phones[0]["value"]) if phones else "", _txt(phones[1]["value"]) if len(phones) > 1 else "", email,
+            ", ".join(_txt(x) for x in addr.get("line") or [] if _txt(x)), _txt(addr.get("city")), status]
+
+
+def _fhir_allergy(r):
+    reactions = []
+    for x in r.get("reaction") or []:
+        for m in (x.get("manifestation") or []) if isinstance(x, dict) else []:
+            words = _concept(m)
+            if words and words not in reactions:
+                reactions.append(words)
+    return [_txt(r.get("id")), _ref(r.get("patient")), _concept(r.get("code")), ", ".join(reactions), _txt(r.get("criticality"))]
+
+
+def _fhir_condition(r):
+    code = next((_txt(cd.get("code")) for cd in _codings(r.get("code")) if cd.get("system") in ICD10_SYSTEMS and _txt(cd.get("code"))), "")
+    status = next((_txt(cd.get("code")) for cd in _codings(r.get("clinicalStatus")) if _txt(cd.get("code"))), "")
+    return [_txt(r.get("id")), _ref(r.get("subject")), code, _concept(r.get("code")), _txt(r.get("onsetDateTime")), status,
+            _txt(r.get("abatementDateTime"))]
+
+
+_FHIR_ROW = {"Patient": _fhir_patient, "AllergyIntolerance": _fhir_allergy, "Condition": _fhir_condition}
+
+
+def _fhir(parts):
+    """[(file name, text)] of NDJSON to tables: one for each kind read, and one listing the kinds that were not read."""
+    rows = {k: [] for k in FHIR_TABLES}
+    other = {}
+    for name, text in parts:
+        for n, line in enumerate(text.splitlines(), start=1):
+            if not line.strip():
+                continue
+            try:
+                res = json.loads(line)
+            except ValueError:
+                raise MigrateError(f"Line {n} of {name} is not a FHIR resource. Check the export is complete.")
+            kind = res.get("resourceType") if isinstance(res, dict) else None
+            if kind in rows:
+                rows[kind].append(_FHIR_ROW[kind](res))
+            else:
+                other[str(kind)] = other.get(str(kind), 0) + 1
+    out = [(FHIR_TABLES[k][0], FHIR_TABLES[k][1], rows[k]) for k in FHIR_TABLES if rows[k]]
+    if other:
+        out.append(("other resources.fhir", ["resource type", "count"], [[k, str(v)] for k, v in sorted(other.items())]))
     return out
 
 
@@ -945,10 +1062,82 @@ class _Run:
             self.remember("notes", sid, cl)
             self.counts["notes"] += 1
 
+    def allergies(self):
+        """An allergy is added to the person's medical history, never dropped: a line that cannot be placed is a problem, shown first."""
+        for f, line, r in self.records("allergies"):
+            allergy = (r.get("allergy") or "").strip()
+            sid = r.get("id") or f"{r.get('patient_id')}:{allergy.casefold()}"
+            if self.link("allergies", sid):
+                self.already["allergies"] += 1
+                continue
+            pid = self._patient(f, line, r)
+            if not pid:
+                continue
+            if not allergy:
+                self.problem(f["name"], line, "An allergy with no substance named. Check it in the old system.")
+                continue
+            words = allergy[:200] + (f" ({r['reaction'][:200]})" if r.get("reaction") else "")
+            if (r.get("criticality") or "").strip().lower() == "high":
+                words += " [high risk of a severe reaction]"
+            row = self.db.execute("SELECT * FROM medical_history WHERE clinic_id = ? AND patient_id = ?", (self.cid, pid)).fetchone()
+            have = (row["allergies"] or "") if row else ""
+            if allergy.casefold() in have.casefold():
+                self.remember("allergies", sid, pid)
+                self.tally["allergies"]["matched"] += 1
+                continue
+            joined = (have.rstrip("; ") + "; " + words) if have.strip() else words
+            if len(joined) > 1000:                                      # the history form holds 1000 characters: never cut an allergy off
+                self.problem(f["name"], line, "This allergy does not fit in the medical history. Add it by hand.")
+                continue
+            if row:
+                self.db.execute("UPDATE medical_history SET allergies = ?, updated_by = ? WHERE id = ?", (joined, self.user_id, row["id"]))
+            else:
+                self.db.execute("INSERT INTO medical_history(clinic_id, patient_id, allergies, updated_by) VALUES (?,?,?,?)",
+                                (self.cid, pid, joined, self.user_id))
+            medical._sync_alerts(self.db, self.cid, self.user_id, pid, joined, row["blood_thinners"] if row else 0, row["pregnant"] if row else "")
+            self.remember("allergies", sid, pid)
+            self.counts["allergies"] += 1
+
+    def diagnoses(self):
+        """A diagnosis goes on the person's problem list. Only an ICD-10 code is taken: one without is left out and counted."""
+        now = now_local(self.clinic["timezone"])
+        stamp, today = now.strftime("%Y-%m-%d %H:%M"), now.date().isoformat()
+        for f, line, r in self.records("diagnoses"):
+            code = (r.get("code") or "").strip().upper()
+            sid = r.get("id") or f"{r.get('patient_id')}:{code}:{r.get('onset')}"
+            if self.link("diagnoses", sid):
+                self.already["diagnoses"] += 1
+                continue
+            pid = self._patient(f, line, r)
+            if not pid:
+                continue
+            if not re.fullmatch(r"[A-Z][0-9][0-9A-Z](\.[0-9A-Z]{1,4})?", code):
+                self.skip("Diagnoses with no ICD-10 code")
+                continue
+            status = (r.get("status") or "active").strip().lower()
+            if status == "entered-in-error":
+                self.skip("Diagnoses entered in error")
+                continue
+            resolved = status in ("inactive", "remission", "resolved")
+            onset = _date(r.get("onset"), self.order)
+            resolved_on = (_date(r.get("resolved_on"), self.order) or today) if resolved else None
+            if not resolved and self.db.execute("""SELECT 1 FROM patient_problems WHERE clinic_id = ? AND patient_id = ? AND code = ?
+                                                   AND status = 'active'""", (self.cid, pid, code)).fetchone():
+                self.remember("diagnoses", sid, pid)
+                self.tally["diagnoses"]["matched"] += 1
+                continue
+            title = ((r.get("title") or "").strip() or code)[:200]
+            self.db.execute("""INSERT INTO patient_problems(clinic_id, patient_id, code, title, onset, status, resolved_on, recorded_by, recorded_at)
+                               VALUES (?,?,?,?,?,?,?,?,?)""", (self.cid, pid, code, title, onset, "resolved" if resolved else "active",
+                                                               resolved_on, self.user_id, stamp))
+            self.remember("diagnoses", sid, pid)
+            self.counts["diagnoses"] += 1
+
     def go(self):
         for kind in ORDER:
             self.kind = kind
             getattr(self, kind)()
+        self.problems.sort(key=lambda p: 0 if p["kind"] == "allergies" else 1)                      # an allergy that cannot be read comes first
         return {"counts": self.counts, "already": self.already, "skipped": self.skipped, "problems": self.problems, "no_phone": self.no_phone,
                 "problem_total": sum(t["problems"] for t in self.tally.values()), "matched": self.tally["patients"]["matched"],
                 "possible": self.possible, "count": self.reconcile(), "left_files": self.left_files(),

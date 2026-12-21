@@ -11,8 +11,9 @@
   <p class="muted small">{{ _("Nothing is saved until you have seen the preview. Consent to messages is never brought across: patients agree again here. You can bring the same files in again later; what is already here is skipped.") }}</p>
 </section>
 <form method="post" enctype="multipart/form-data" class="card row"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
-  <label for="file">{{ _("ZIP, CSV, Excel or Open Dental database copy (up to 100 MB)") }}</label><input id="file" type="file" name="file" accept=".zip,.csv,.txt,.tsv,.xlsx,.sql,.gz" required>
-  <button class="primary" type="submit">{{ _("Upload and preview") }}</button></form>
+  <label for="file">{{ _("ZIP, CSV, Excel or Open Dental database copy (up to 100 MB)") }}</label><input id="file" type="file" name="file" accept=".zip,.csv,.txt,.tsv,.xlsx,.sql,.gz,.ndjson,.jsonl" required>
+  <button class="primary" type="submit">{{ _("Upload and preview") }}</button>
+  <p class="muted small">{{ _("From a hospital system: a FHIR R4 bulk export (NDJSON files, or a ZIP of them) brings in people, their allergies and their diagnoses with ICD-10 codes.") }}</p></form>
 <section class="card"><h2>{{ _("Earlier uploads") }}</h2>
   {% for r in runs %}<p><a href="{{ url_for('migrate.preview', rid=r.id) }}">{{ r.file_name }}</a> {{ r.created_at|date }}{% if r.by_name %} <span class="small muted">{{ r.by_name }}</span>{% endif %} <span class="pill {{ 'ok' if r.status == 'done' else '' }}">{% if r.status == 'preview' %}{{ _("Waiting for you") }}{% elif r.status == 'done' %}{{ _("Imported") }}{% else %}{{ _("Cancelled") }}{% endif %}</span></p>{% else %}<p class="muted">{{ _("None.") }}</p>{% endfor %}</section>
 {% endblock %}
