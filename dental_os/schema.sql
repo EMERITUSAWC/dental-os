@@ -5933,3 +5933,15 @@ CREATE TABLE IF NOT EXISTS sepsis_prompt_dismissals (    -- 0.226: a set of read
   made_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_sepsis_prompt_dismissals_patient ON sepsis_prompt_dismissals(clinic_id, patient_id);
+CREATE TABLE IF NOT EXISTS ward_shift_swaps (            -- 0.228: two shifts whose people changed places, and who made the swap
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  shift_a INTEGER NOT NULL REFERENCES ward_shifts(id),
+  shift_b INTEGER NOT NULL REFERENCES ward_shifts(id),
+  user_a INTEGER NOT NULL REFERENCES users(id),
+  user_b INTEGER NOT NULL REFERENCES users(id),
+  made_by INTEGER NOT NULL REFERENCES users(id),
+  made_at TEXT NOT NULL,
+  CHECK (shift_a != shift_b AND user_a != user_b)
+);
+CREATE INDEX IF NOT EXISTS idx_ward_shift_swaps ON ward_shift_swaps(clinic_id, made_at);
