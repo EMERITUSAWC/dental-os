@@ -50,7 +50,8 @@ class Results(Move):
         self.assertEqual(res["results.fhir"][1][2:8], ["MPS", "Malaria parasites", "Not seen", "", "Not seen", ""])
         self.assertEqual(res["results.fhir"][2][4], "O Rh positive")
         self.assertEqual(len(res["results.fhir"]), 7)
-        self.assertEqual(res["other resources.fhir"], [["Observation (not a lab result)", "1"]])
+        self.assertNotIn("other resources.fhir", res)                                                  # since 0.233 the pulse is a vital sign
+        self.assertEqual(res["vital signs.fhir"][0][:6], ["v1", "p1", "", "", "", "80"])
         self.assertEqual({f["name"]: f["kind"] for f in MI.describe(files)}["results.fhir"], "results")
 
     def test_brought_in_as_history(self):

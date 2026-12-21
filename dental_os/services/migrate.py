@@ -45,7 +45,7 @@ import xml.etree.ElementTree as ET
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from . import audit, identifiers, medical, phone, teeth
+from . import audit, identifiers, medical, phone, teeth, vitals as vitals_svc
 from .money import currency_digits
 from .timeutil import now_local
 
@@ -54,9 +54,9 @@ KINDS = {"patients": "Patients", "providers": "Dentists and hygienists", "codes"
          "treatment": "Treatment, done and planned", "appointments": "Appointments", "payments": "Payments", "adjustments": "Adjustments",
          "balances": "Opening balances", "recalls": "Recalls", "notes": "Notes and contact history", "allergies": "Allergies",
          "diagnoses": "Diagnoses (problem list)", "medicines": "Current medicines",
-         "results": "Lab results"}
+         "results": "Lab results", "vitals": "Vital signs"}
 ORDER = ("providers", "chairs", "codes", "patients", "appointments", "treatment", "payments", "adjustments", "balances", "recalls", "notes",
-         "allergies", "diagnoses", "medicines", "results")
+         "allergies", "diagnoses", "medicines", "results", "vitals")
 
 # Plain column names for our own layout, and the other names people use for them.
 FIELDS = {
@@ -109,6 +109,11 @@ FIELDS = {
                 "code": {"code", "test code", "loinc"}, "name": {"name", "test", "test name"}, "value": {"value", "result"},
                 "units": {"units", "unit"}, "ref_range": {"reference range", "range", "normal range"}, "flag": {"flag", "abnormal flag", "interpretation"},
                 "status": {"status"}, "observed_at": {"date", "observed", "observed at", "collected", "result date"}},
+    "vitals": {"id": {"id", "reading id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
+               "taken_at": {"taken at", "date", "when", "taken"}, "bp_systolic": {"systolic", "bp systolic", "systolic bp"},
+               "bp_diastolic": {"diastolic", "bp diastolic", "diastolic bp"}, "pulse": {"pulse", "heart rate", "hr"},
+               "temperature_c": {"temperature", "temp", "temperature c"}, "spo2": {"spo2", "oxygen saturation", "sats"},
+               "resp_rate": {"respiratory rate", "breathing rate", "rr", "resp rate"}, "other": {"other"}},
     "diagnoses": {"id": {"id", "condition id", "diagnosis id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
                  "code": {"code", "icd10", "icd 10", "icd-10", "icd code", "diagnosis code"}, "title": {"title", "diagnosis", "description", "name"},
                  "onset": {"onset", "onset date", "start", "since"}, "status": {"status", "clinical status"},
@@ -117,7 +122,7 @@ FIELDS = {
 NEEDED = {"patients": ("id", "first_name", "last_name"), "providers": ("id",), "chairs": ("id", "name"), "codes": ("id", "code"),
           "treatment": ("patient_id", "status"), "appointments": ("patient_id", "start"), "payments": ("patient_id", "amount", "date"),
           "adjustments": ("patient_id", "amount", "date"), "balances": ("patient_id", "balance"), "recalls": ("patient_id", "due"),
-          "notes": ("patient_id", "note"), "allergies": ("patient_id", "allergy"), "diagnoses": ("patient_id", "code"), "medicines": ("patient_id", "medicine"), "results": ("patient_id", "code", "value")}
+          "notes": ("patient_id", "note"), "allergies": ("patient_id", "allergy"), "diagnoses": ("patient_id", "code"), "medicines": ("patient_id", "medicine"), "results": ("patient_id", "code", "value"), "vitals": ("patient_id", "taken_at")}
 
 # Open Dental tables, recognised by two of their columns, and the kind each becomes.
 OPEN_DENTAL = [({"patnum", "lname", "fname"}, "patients"), ({"provnum", "abbr"}, "providers"), ({"codenum", "proccode"}, "codes"),
@@ -132,7 +137,8 @@ FILE_NAMES = {"patient": "patients", "patients": "patients", "provider": "provid
               "allergies": "allergies", "allergy": "allergies", "allergyintolerance": "allergies", "problems": "diagnoses",
               "conditions": "diagnoses", "condition": "diagnoses", "diagnoses": "diagnoses",
               "medicines": "medicines", "medications": "medicines", "medicationstatement": "medicines",
-              "medicationrequest": "medicines", "results": "results", "labresults": "results", "observation": "results"}
+              "medicationrequest": "medicines", "results": "results", "labresults": "results", "observation": "results",
+              "vitals": "vitals", "vitalsigns": "vitals"}
 
 OD_PROC = {"1": "planned", "2": "done", "3": "existing", "4": "existing", "5": "referred", "6": "deleted", "7": "condition", "8": "planned",
            "tp": "planned", "c": "done", "ec": "existing", "eo": "existing", "r": "referred", "d": "deleted", "cn": "condition", "tpi": "planned"}
@@ -459,6 +465,12 @@ FHIR_TABLES = {
     "MedicationRequest": ("medicines.fhir", ["id", "patient_id", "medicine", "dose", "status"]),
     "Observation": ("results.fhir", ["id", "patient_id", "code", "name", "value", "units", "ref_range", "flag", "status", "observed_at"]),
 }
+VITALS_HEADER = ["id", "patient_id", "taken_at", "bp_systolic", "bp_diastolic", "pulse", "temperature_c", "spo2", "resp_rate", "other"]
+# The LOINC codes of the FHIR vital signs profile (hl7.org/fhir/observation-vitalsigns.html, read 21 December 2026). Oxygen saturation
+# 2708-6 replaces 59408-5; both are read. Height, weight, head circumference and BMI have no place on the vitals record.
+VITAL_LOINC = {"8480-6": "bp_systolic", "8462-4": "bp_diastolic", "8867-4": "pulse", "8310-5": "temperature_c", "2708-6": "spo2",
+               "59408-5": "spo2", "9279-1": "resp_rate"}
+VITAL_NO_PLACE = {"8302-2", "9843-4", "29463-7", "39156-5"}
 ICD10_SYSTEMS = ("http://hl7.org/fhir/sid/icd-10", "http://hl7.org/fhir/sid/icd-10-cm", "http://hl7.org/fhir/sid/icd-10-who")
 
 
@@ -559,6 +571,32 @@ def _fhir_observation(r):
             _txt(r.get("status")), _txt(r.get("effectiveDateTime")) or _txt(r.get("issued"))]
 
 
+def _fhir_vitals(r):
+    """A vital signs observation as one row of readings, or None when it is not one."""
+    cats = [cd for c in r.get("category") or [] for cd in _codings(c)]
+    if not any(cd.get("code") == "vital-signs" for cd in cats):
+        return None
+    row = {k: "" for k in VITALS_HEADER}
+    row["id"], row["patient_id"] = _txt(r.get("id")), _ref(r.get("subject"))
+    row["taken_at"] = _txt(r.get("effectiveDateTime")) or _txt(r.get("issued"))
+    if r.get("status") in ("entered-in-error", "cancelled", "registered", "preliminary"):
+        row["other"] = "not final"
+        return [row[k] for k in VITALS_HEADER]
+    parts = [(r.get("code"), r.get("valueQuantity"))] + [(c.get("code"), c.get("valueQuantity")) for c in r.get("component") or [] if isinstance(c, dict)]
+    for code, q in parts:
+        loinc = next((_txt(cd.get("code")) for cd in _codings(code) if cd.get("system") == "http://loinc.org"), "")
+        if not isinstance(q, dict) or not isinstance(q.get("value"), (int, float)) or isinstance(q.get("value"), bool):
+            continue
+        if loinc in VITAL_LOINC:
+            value = q["value"]
+            if loinc == "8310-5" and (q.get("code") == "[degF]" or _txt(q.get("unit")).lower() in ("[degf]", "degf", "°f", "f")):
+                value = round((value - 32) * 5 / 9, 1)
+            row[VITAL_LOINC[loinc]] = str(value)
+        elif loinc in VITAL_NO_PLACE:
+            row["other"] = "no place"
+    return [row[k] for k in VITALS_HEADER]
+
+
 _FHIR_ROW = {"Patient": _fhir_patient, "AllergyIntolerance": _fhir_allergy, "Condition": _fhir_condition, "MedicationStatement": _fhir_medicine,
              "MedicationRequest": _fhir_medicine, "Observation": _fhir_observation}
 
@@ -566,7 +604,7 @@ _FHIR_ROW = {"Patient": _fhir_patient, "AllergyIntolerance": _fhir_allergy, "Con
 def _fhir(parts):
     """[(file name, text)] of NDJSON to tables: one for each kind read, and one listing the kinds that were not read."""
     rows = {k: [] for k in FHIR_TABLES}
-    other = {}
+    other, vitals = {}, []
     for name, text in parts:
         for n, line in enumerate(text.splitlines(), start=1):
             if not line.strip():
@@ -577,8 +615,11 @@ def _fhir(parts):
                 raise MigrateError(f"Line {n} of {name} is not a FHIR resource. Check the export is complete.")
             kind = res.get("resourceType") if isinstance(res, dict) else None
             row = _FHIR_ROW[kind](res) if kind in rows else None
+            vital = _fhir_vitals(res) if kind == "Observation" and row is None else None
             if row is not None:
                 rows[kind].append(row)
+            elif vital is not None:
+                vitals.append(vital)
             elif kind == "Observation":
                 other["Observation (not a lab result)"] = other.get("Observation (not a lab result)", 0) + 1
             else:
@@ -589,6 +630,8 @@ def _fhir(parts):
             name, header = FHIR_TABLES[k]
             merged.setdefault(name, (header, []))[1].extend(rows[k])
     out = [(name, header, got) for name, (header, got) in merged.items()]
+    if vitals:
+        out.append(("vital signs.fhir", VITALS_HEADER, vitals))
     if other:
         out.append(("other resources.fhir", ["resource type", "count"], [[k, str(v)] for k, v in sorted(other.items())]))
     return out
@@ -1298,6 +1341,60 @@ class _Run:
                              (r.get("ref_range") or "").strip()[:60], (r.get("flag") or "").strip()[:10], status, stamp, "From the old system"))
             self.remember("results", sid, pid)
             self.counts["results"] += 1
+
+    def vitals(self):
+        """Readings taken at the same time for the same person make one vitals record. A reading outside what the vitals form takes is
+        listed as a line to check; a reading the vitals record has no place for (height, weight) is left out and counted."""
+        made = {}
+        for f, line, r in self.records("vitals"):
+            sid = r.get("id") or f"{r.get('patient_id')}:{r.get('taken_at')}"
+            if self.link("vitals", sid):
+                self.already["vitals"] += 1
+                continue
+            pid = self._patient(f, line, r)
+            if not pid:
+                continue
+            if r.get("other") == "not final":
+                self.skip("Readings not final or entered in error")
+                continue
+            when = (r.get("taken_at") or "").strip()
+            day = _date(when, self.order)
+            if not day:
+                self.problem(f["name"], line, "A reading with no date.")
+                continue
+            vals, bad = {}, False
+            for k in ("bp_systolic", "bp_diastolic", "pulse", "temperature_c", "spo2", "resp_rate"):
+                v = (r.get(k) or "").strip()
+                if not v:
+                    continue
+                try:
+                    num = float(v)
+                except ValueError:
+                    bad = True
+                    continue
+                low, high = vitals_svc.RANGES[k]
+                if not low <= num <= high:
+                    bad = True
+                    continue
+                vals[k] = num if k == "temperature_c" else int(round(num))
+            if bad:
+                self.problem(f["name"], line, "A reading outside what the vitals form takes. Check it in the old system.")
+                continue
+            if not vals:
+                self.skip("Readings the vitals record has no place for" if r.get("other") else "Readings with no value")
+                continue
+            stamp = day + " " + (_time(when) or "00:00")
+            key = (pid, stamp)
+            if key in made:
+                sets = ", ".join(f"{k} = COALESCE({k}, ?)" for k in vals)
+                self.db.execute(f"UPDATE vitals SET {sets} WHERE id = ?", list(vals.values()) + [made[key]])
+            else:
+                cols = ", ".join(vals)
+                made[key] = self.db.execute(f"""INSERT INTO vitals(clinic_id, patient_id, taken_at, {cols}, note, recorded_by)
+                                                VALUES (?,?,?,{",".join("?" * len(vals))},?,?)""",
+                                            [self.cid, pid, stamp] + list(vals.values()) + ["From the old system", self.user_id]).lastrowid
+            self.remember("vitals", sid, pid)
+            self.counts["vitals"] += 1
 
     def go(self):
         for kind in ORDER:
