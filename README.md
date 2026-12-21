@@ -1,4 +1,4 @@
-# Dental OS, version 0.231
+# Dental OS, version 0.232
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.231: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.232: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -332,6 +332,7 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.229: the controlled drugs register: a line for each stock move with the running balance, a second-person witness, and confirmed stock checks.
 - 0.230: bringing a hospital's records in from a FHIR R4 bulk export: people, allergies, current medicines and ICD-10 diagnoses.
 - 0.231: Ghana Card, NHIS, passport and other numbers on a person: one owner per number, found by search, used by the move-in tool.
+- 0.232: lab results from the old system come in as history, with no review task.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

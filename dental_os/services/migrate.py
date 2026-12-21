@@ -53,9 +53,10 @@ MAX_BYTES = 100 * 1024 * 1024
 KINDS = {"patients": "Patients", "providers": "Dentists and hygienists", "codes": "Treatment list", "chairs": "Chairs (operatories)",
          "treatment": "Treatment, done and planned", "appointments": "Appointments", "payments": "Payments", "adjustments": "Adjustments",
          "balances": "Opening balances", "recalls": "Recalls", "notes": "Notes and contact history", "allergies": "Allergies",
-         "diagnoses": "Diagnoses (problem list)", "medicines": "Current medicines"}
+         "diagnoses": "Diagnoses (problem list)", "medicines": "Current medicines",
+         "results": "Lab results"}
 ORDER = ("providers", "chairs", "codes", "patients", "appointments", "treatment", "payments", "adjustments", "balances", "recalls", "notes",
-         "allergies", "diagnoses", "medicines")
+         "allergies", "diagnoses", "medicines", "results")
 
 # Plain column names for our own layout, and the other names people use for them.
 FIELDS = {
@@ -104,6 +105,10 @@ FIELDS = {
     "medicines": {"id": {"id", "medication id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
                   "medicine": {"medicine", "medication", "drug", "drug name"}, "dose": {"dose", "dosage", "directions", "sig"},
                   "status": {"status"}},
+    "results": {"id": {"id", "result id", "observation id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
+                "code": {"code", "test code", "loinc"}, "name": {"name", "test", "test name"}, "value": {"value", "result"},
+                "units": {"units", "unit"}, "ref_range": {"reference range", "range", "normal range"}, "flag": {"flag", "abnormal flag", "interpretation"},
+                "status": {"status"}, "observed_at": {"date", "observed", "observed at", "collected", "result date"}},
     "diagnoses": {"id": {"id", "condition id", "diagnosis id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
                  "code": {"code", "icd10", "icd 10", "icd-10", "icd code", "diagnosis code"}, "title": {"title", "diagnosis", "description", "name"},
                  "onset": {"onset", "onset date", "start", "since"}, "status": {"status", "clinical status"},
@@ -112,7 +117,7 @@ FIELDS = {
 NEEDED = {"patients": ("id", "first_name", "last_name"), "providers": ("id",), "chairs": ("id", "name"), "codes": ("id", "code"),
           "treatment": ("patient_id", "status"), "appointments": ("patient_id", "start"), "payments": ("patient_id", "amount", "date"),
           "adjustments": ("patient_id", "amount", "date"), "balances": ("patient_id", "balance"), "recalls": ("patient_id", "due"),
-          "notes": ("patient_id", "note"), "allergies": ("patient_id", "allergy"), "diagnoses": ("patient_id", "code"), "medicines": ("patient_id", "medicine")}
+          "notes": ("patient_id", "note"), "allergies": ("patient_id", "allergy"), "diagnoses": ("patient_id", "code"), "medicines": ("patient_id", "medicine"), "results": ("patient_id", "code", "value")}
 
 # Open Dental tables, recognised by two of their columns, and the kind each becomes.
 OPEN_DENTAL = [({"patnum", "lname", "fname"}, "patients"), ({"provnum", "abbr"}, "providers"), ({"codenum", "proccode"}, "codes"),
@@ -127,7 +132,7 @@ FILE_NAMES = {"patient": "patients", "patients": "patients", "provider": "provid
               "allergies": "allergies", "allergy": "allergies", "allergyintolerance": "allergies", "problems": "diagnoses",
               "conditions": "diagnoses", "condition": "diagnoses", "diagnoses": "diagnoses",
               "medicines": "medicines", "medications": "medicines", "medicationstatement": "medicines",
-              "medicationrequest": "medicines"}
+              "medicationrequest": "medicines", "results": "results", "labresults": "results", "observation": "results"}
 
 OD_PROC = {"1": "planned", "2": "done", "3": "existing", "4": "existing", "5": "referred", "6": "deleted", "7": "condition", "8": "planned",
            "tp": "planned", "c": "done", "ec": "existing", "eo": "existing", "r": "referred", "d": "deleted", "cn": "condition", "tpi": "planned"}
@@ -144,6 +149,7 @@ METHOD_WORDS = [("mobile_money", ("momo", "mobile", "mtn", "vodafone", "telecel"
                 ("card", ("card", "visa", "master", "credit", "debit", "pos")),
                 ("bank_transfer", ("bank", "transfer", "cheque", "check", "eft", "ach", "wire")),
                 ("insurance", ("insur", "claim", "nhis")), ("cash", ("cash",))]
+OLD_SOURCE = "Old system (move-in)"     # 0.232: lab results brought in are history from here
 PROBLEM_CAP = 2000          # lines kept in the error report; the count of all of them is always kept
 OD_TABLES = {"patient", "provider", "procedurecode", "procedurelog", "appointment", "operatory", "payment", "adjustment", "recall", "commlog"}
 DATE_FORMATS = set(range(14, 23)) | set(range(27, 37)) | set(range(45, 48)) | set(range(50, 59))   # Excel's built-in date formats
@@ -451,6 +457,7 @@ FHIR_TABLES = {
     "Condition": ("diagnoses.fhir", ["id", "patient_id", "code", "title", "onset", "status", "resolved_on"]),
     "MedicationStatement": ("medicines.fhir", ["id", "patient_id", "medicine", "dose", "status"]),
     "MedicationRequest": ("medicines.fhir", ["id", "patient_id", "medicine", "dose", "status"]),
+    "Observation": ("results.fhir", ["id", "patient_id", "code", "name", "value", "units", "ref_range", "flag", "status", "observed_at"]),
 }
 ICD10_SYSTEMS = ("http://hl7.org/fhir/sid/icd-10", "http://hl7.org/fhir/sid/icd-10-cm", "http://hl7.org/fhir/sid/icd-10-who")
 
@@ -528,8 +535,32 @@ def _fhir_medicine(r):
     return [_txt(r.get("id")), _ref(r.get("subject")), _concept(r.get("medicationCodeableConcept")), dose, _txt(r.get("status"))]
 
 
+def _fhir_observation(r):
+    """A laboratory result. Returns None for any other kind of observation (vital signs, social history and so on)."""
+    cats = [cd for c in r.get("category") or [] for cd in _codings(c)]
+    if not any(cd.get("code") == "laboratory" for cd in cats):
+        return None
+    codings = _codings(r.get("code"))
+    loinc = next((cd for cd in codings if cd.get("system") == "http://loinc.org" and _txt(cd.get("code"))), None)
+    first = loinc or next((cd for cd in codings if _txt(cd.get("code"))), {})
+    value, units = "", ""
+    q = r.get("valueQuantity")
+    if isinstance(q, dict) and isinstance(q.get("value"), (int, float)) and not isinstance(q.get("value"), bool):
+        value, units = str(q["value"]), _txt(q.get("unit")) or _txt(q.get("code"))
+    elif _txt(r.get("valueString")):
+        value = _txt(r["valueString"])
+    elif isinstance(r.get("valueCodeableConcept"), dict):
+        value = _concept(r["valueCodeableConcept"])
+    rng = next((x for x in r.get("referenceRange") or [] if isinstance(x, dict)), {})
+    low, high = rng.get("low") if isinstance(rng.get("low"), dict) else {}, rng.get("high") if isinstance(rng.get("high"), dict) else {}
+    ref = _txt(rng.get("text")) or (f"{low.get('value', '')}-{high.get('value', '')}" if (low.get("value") is not None or high.get("value") is not None) else "")
+    flag = next((_txt(cd.get("code")) for i in r.get("interpretation") or [] for cd in _codings(i) if _txt(cd.get("code"))), "")
+    return [_txt(r.get("id")), _ref(r.get("subject")), _txt(first.get("code")), _concept(r.get("code")), value, units, ref, flag,
+            _txt(r.get("status")), _txt(r.get("effectiveDateTime")) or _txt(r.get("issued"))]
+
+
 _FHIR_ROW = {"Patient": _fhir_patient, "AllergyIntolerance": _fhir_allergy, "Condition": _fhir_condition, "MedicationStatement": _fhir_medicine,
-             "MedicationRequest": _fhir_medicine}
+             "MedicationRequest": _fhir_medicine, "Observation": _fhir_observation}
 
 
 def _fhir(parts):
@@ -545,8 +576,11 @@ def _fhir(parts):
             except ValueError:
                 raise MigrateError(f"Line {n} of {name} is not a FHIR resource. Check the export is complete.")
             kind = res.get("resourceType") if isinstance(res, dict) else None
-            if kind in rows:
-                rows[kind].append(_FHIR_ROW[kind](res))
+            row = _FHIR_ROW[kind](res) if kind in rows else None
+            if row is not None:
+                rows[kind].append(row)
+            elif kind == "Observation":
+                other["Observation (not a lab result)"] = other.get("Observation (not a lab result)", 0) + 1
             else:
                 other[str(kind)] = other.get(str(kind), 0) + 1
     merged = {}
@@ -1226,6 +1260,44 @@ class _Run:
                                 (self.cid, pid, joined, self.user_id))
             self.remember("medicines", sid, pid)
             self.counts["medicines"] += 1
+
+    def results(self):
+        """A lab result from the old system comes in as history: shown with the person's results, marked as from the old system, with no
+        task to review it. A result entered in error or not yet reported is left out and counted."""
+        status_map = {"final": "final", "amended": "corrected", "corrected": "corrected", "preliminary": "preliminary", "cancelled": "cancelled"}
+        for f, line, r in self.records("results"):
+            code = (r.get("code") or "").strip()[:40]
+            sid = r.get("id") or f"{r.get('patient_id')}:{code}:{r.get('observed_at')}"
+            if self.link("results", sid):
+                self.already["results"] += 1
+                continue
+            pid = self._patient(f, line, r)
+            if not pid:
+                continue
+            status = status_map.get((r.get("status") or "final").strip().lower())
+            if (r.get("status") or "").strip().lower() == "entered-in-error":
+                self.skip("Results entered in error")
+                continue
+            if status is None:
+                self.skip("Results not yet reported")
+                continue
+            value = (r.get("value") or "").strip()
+            if not code:
+                self.problem(f["name"], line, "A result with no test code.")
+                continue
+            if not value and status != "cancelled":
+                self.skip("Results with no value")
+                continue
+            when = (r.get("observed_at") or "").strip()
+            day = _date(when, self.order)
+            stamp = (day + " " + (_time(when) or "00:00")) if day else None
+            self.db.execute("""INSERT INTO external_results(clinic_id, patient_id, source, placer_number, filler_number, panel_code, panel_name, set_id,
+                               code, name, value, units, ref_range, flag, status, observed_at, note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (self.cid, pid, OLD_SOURCE, "", "", "", "From the old system", sid[:64], code,
+                             ((r.get("name") or "").strip() or code)[:200], value[:200], (r.get("units") or "").strip()[:40],
+                             (r.get("ref_range") or "").strip()[:60], (r.get("flag") or "").strip()[:10], status, stamp, "From the old system"))
+            self.remember("results", sid, pid)
+            self.counts["results"] += 1
 
     def go(self):
         for kind in ORDER:
