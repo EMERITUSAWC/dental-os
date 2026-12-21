@@ -1,2 +1,2 @@
 """The version of Dental OS, shown to auditors and in the FHIR capability statement."""
-VERSION = "0.232"
+VERSION = "0.233"
