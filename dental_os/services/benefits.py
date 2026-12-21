@@ -103,12 +103,12 @@ def _times_done(db, cid, pid, code_id, day, months, exclude):
     return db.execute(q, args).fetchone()[0]
 
 
-def line(db, clinic, cover, code, fee_p, day, pool, pid, exclude=(), rules=None, lims=None, contracted=None):
+def line(db, clinic, cover, code, fee_p, day, pool, pid, exclude=(), rules=None, lims=None, contracted=None, allowed_p=None):
     """One line for one cover. code: a procedure_codes row. Changes pool as it goes."""
     cid = clinic["id"]
     notes = []
     from .insurance import allowed_fee
-    allowed = allowed_fee(db, cid, cover["payer_id"], code["id"], fee_p, day)
+    allowed = allowed_fee(db, cid, cover["payer_id"], code["id"], fee_p, day) if allowed_p is None else allowed_p      # 0.219: a medicine's own payer price
     if contracted is None:
         contracted = bool(db.execute("SELECT contracted FROM payers WHERE id = ?", (cover["payer_id"],)).fetchone()["contracted"])
     writeoff = max(fee_p - allowed, 0) if contracted else 0

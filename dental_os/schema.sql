@@ -5835,3 +5835,29 @@ CREATE TABLE IF NOT EXISTS theatre_settings (
   changed_at TEXT,
   changed_by INTEGER REFERENCES users(id)
 );
+-- 0.219 medicine prices: the clinic's price of one unit from a given day. No row before the first day: the single price of drug_stock applies.
+CREATE TABLE IF NOT EXISTS drug_price_changes (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  drug_id INTEGER NOT NULL REFERENCES drugs(id),
+  effective_from TEXT NOT NULL,
+  unit_price_p INTEGER NOT NULL CHECK (unit_price_p >= 0),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (drug_id, effective_from)
+);
+CREATE INDEX IF NOT EXISTS idx_drug_price_changes_drug ON drug_price_changes(clinic_id, drug_id, effective_from);
+
+-- 0.219 medicine prices: what a payer allows for one unit of a medicine from a given day. No row: claims use the clinic's price.
+CREATE TABLE IF NOT EXISTS payer_drug_prices (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  payer_id INTEGER NOT NULL REFERENCES payers(id),
+  drug_id INTEGER NOT NULL REFERENCES drugs(id),
+  effective_from TEXT NOT NULL,
+  unit_price_p INTEGER NOT NULL CHECK (unit_price_p >= 0),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (payer_id, drug_id, effective_from)
+);
+CREATE INDEX IF NOT EXISTS idx_payer_drug_prices_lookup ON payer_drug_prices(clinic_id, payer_id, drug_id, effective_from);

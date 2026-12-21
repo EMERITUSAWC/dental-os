@@ -4,7 +4,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import owings as OW, pharmacy as PH, stock as ST
+from .services import drugprices as DP, insurance as INS, owings as OW, pharmacy as PH, stock as ST
 
 bp = Blueprint("pharmacy", __name__)
 
@@ -16,7 +16,7 @@ def _do(work, done, back):
         work()
         db.commit()
         flash(done, "ok")
-    except (PH.PharmacyError, OW.OwingError) as exc:
+    except (PH.PharmacyError, OW.OwingError, DP.DrugPriceError) as exc:
         db.rollback()
         flash(str(exc), "error")
     return redirect(back)
@@ -76,7 +76,16 @@ def return_dispense(did):
 @manager_required
 def setup():
     db = get_db()
-    return render_template("pharmacy_setup.html", rows=PH.links(db, g.clinic["id"]), items=ST.items(db, g.clinic))
+    cid, today = g.clinic["id"], PH._today(g.clinic).isoformat()
+    rows = PH.links(db, cid)
+    clinic_changes, payer_changes = {}, {}
+    for r in DP.clinic_changes(db, cid):
+        clinic_changes.setdefault(r["drug_id"], []).append(r)
+    for r in DP.payer_changes(db, cid):
+        payer_changes.setdefault(r["drug_id"], []).append(r)
+    price_today = {r["drug_id"]: DP.clinic_price_on(db, cid, r["drug_id"], today) for r in rows if r["item_id"] is not None}
+    return render_template("pharmacy_setup.html", rows=rows, items=ST.items(db, g.clinic), today=today, price_today=price_today,
+                           clinic_changes=clinic_changes, payer_changes=payer_changes, payers=INS.list_payers(db, cid, active_only=True))
 
 
 @bp.post("/pharmacy/link")
@@ -84,3 +93,35 @@ def setup():
 def link():
     return _do(lambda: PH.link(get_db(), g.clinic, g.user["id"], _whole(request.form.get("drug_id")), _whole(request.form.get("item_id")),
                                request.form.get("unit_price")), "Saved.", url_for("pharmacy.setup"))
+
+
+@bp.post("/pharmacy/prices")
+@manager_required
+def add_price():
+    f = request.form
+    return _do(lambda: DP.schedule_clinic_price(get_db(), g.clinic, g.user["id"], _whole(f.get("drug_id")), f.get("unit_price"), f.get("effective_from")),
+               "Price saved.", url_for("pharmacy.setup"))
+
+
+@bp.post("/pharmacy/prices/<int:rid>/remove")
+@manager_required
+def remove_price(rid):
+    if not any(r["id"] == rid for r in DP.clinic_changes(get_db(), g.clinic["id"])):
+        abort(404)
+    return _do(lambda: DP.remove_clinic_change(get_db(), g.clinic, g.user["id"], rid), "Price removed.", url_for("pharmacy.setup"))
+
+
+@bp.post("/pharmacy/payer-prices")
+@manager_required
+def add_payer_price():
+    f = request.form
+    return _do(lambda: DP.schedule_payer_price(get_db(), g.clinic, g.user["id"], _whole(f.get("payer_id")), _whole(f.get("drug_id")),
+                                               f.get("unit_price"), f.get("effective_from")), "Payer price saved.", url_for("pharmacy.setup"))
+
+
+@bp.post("/pharmacy/payer-prices/<int:rid>/remove")
+@manager_required
+def remove_payer_price(rid):
+    if not any(r["id"] == rid for r in DP.payer_changes(get_db(), g.clinic["id"])):
+        abort(404)
+    return _do(lambda: DP.remove_payer_change(get_db(), g.clinic, g.user["id"], rid), "Payer price removed.", url_for("pharmacy.setup"))
