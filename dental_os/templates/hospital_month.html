@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ _("The month's figures") }}{% endblock %}
+{% macro v(x, unit='') %}{% if x is not none %}{{ x }}{{ unit }}{% else %}-{% endif %}{% endmacro %}
+{% block body %}
+<h1>{{ _("Hospital figures for %(m)s", m=f.month) }}</h1>
+<p class="small no-print"><a href="{{ url_for('wards.hospital_month', month=f.previous) }}">{{ _("Month before") }}</a> | <a href="{{ url_for('wards.hospital_month', month=f.next) }}">{{ _("Month after") }}</a> | <a href="{{ url_for('wards.hospital_now') }}">{{ _("Hospital at a glance") }}</a> | <button type="button" class="link" onclick="window.print()">{{ _("Print") }}</button></p>
+<p class="muted small">{{ _("From %(s)s to %(e)s. Each figure is the one its own report gives for these days. Lab and imaging times are in UTC.", s=f.start, e=f.end) }}</p>
+<section class="card"><h2>{{ _("Beds and stays") }}</h2>
+  <p>{% if f.beds.days %}{{ _("Occupancy %(p)s over %(n)s days counted.", p=v(f.beds.total.share, '%'), n=f.beds.days) }}{% else %}{{ _("No day in this range has ended yet.") }}{% endif %}</p>
+  <p>{{ _("%(a)s stays began and %(d)s ended, %(x)s of them with a death.", a=f.beds.admissions, d=f.beds.discharges, x=f.beds.deaths) }}
+  {% if f.beds.los_mean is not none %}{{ _("Length of stay of the stays that ended: an average of %(m)s days, a median of %(md)s days.", m=f.beds.los_mean, md=f.beds.los_median) }}{% endif %}</p>
+</section>
+<section class="card"><h2>{{ _("Emergency department") }}</h2>
+  <p>{{ _("%(a)s arrivals. Seen within the target for their triage level: %(s)s. Finished within four hours: %(f)s. Left without being seen: %(l)s. Admitted: %(ad)s.", a=f.ed.arrivals, s=v(f.ed.seen_in_target_pct, '%'), f=v(f.ed.within_4h_pct, '%'), l=f.ed.left_unseen, ad=f.ed.admitted) }}</p>
+</section>
+<section class="card"><h2>{{ _("Theatre") }}</h2>
+  <p>{{ _("%(b)s cases booked, %(d)s done, %(c)s cancelled. Started on time: %(o)s. Over their planned time: %(r)s.", b=f.theatre.booked, d=f.theatre.done, c=f.theatre.cancelled, o=v(f.theatre.on_time_pct, '%'), r=v(f.theatre.overrun_pct, '%')) }}</p>
+</section>
+<section class="card"><h2>{{ _("Medicines reconciliation") }}</h2>
+  <p>{{ _("%(s)s inpatient stays began, %(d)s with a finished list.", s=f.medrec.stays, d=f.medrec.done) }}{% if f.medrec.in_time is not none %} {{ _("%(n)s finished within %(h)s hours.", n=f.medrec.in_time, h=f.medrec.hours) }}{% endif %}</p>
+</section>
+<section class="card"><h2>{{ _("Turnaround times") }}</h2>
+  {% for key, title in (("lab", _("Lab tests")), ("imaging", _("Imaging exams"))) %}{% set t = f.turnaround[key].all %}
+  <p><strong>{{ title }}</strong>: {{ _("%(o)s orders, %(c)s checked. Order to checked result: a median of %(m)s minutes, nine in ten within %(p)s.", o=t.orders, c=t.checked, m=v(t.steps[3].median), p=v(t.steps[3].p90)) }}{% if t.with_target %} {{ _("Within target: %(n)s of %(w)s.", n=t.in_target, w=t.with_target) }}{% endif %}</p>{% endfor %}
+</section>
+{% endblock %}

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Medicines reconciliation") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Medicines reconciliation") }}: {{ v.first_name }} {{ v.last_name }}</h1>
+<p class="small"><a href="{{ url_for('wardmed.rec_board') }}">{{ _("Medicines reconciliation") }}</a> | <a href="{{ url_for('wardmed.patient', pid=v.patient_id) }}">{{ _("Ward medicines") }}</a></p>
+<p class="muted small">{{ _("Admitted") }}: {{ v.arrived_at }}</p>
+{% if not rec %}<section class="card">
+  <p class="muted">{{ _("No list has been started for this stay.") }}</p>
+  {% if v.status == 'in' %}<form method="post" action="{{ url_for('wardmed.rec_start', vid=v.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Start the list") }}</button></form>{% endif %}
+</section>{% else %}
+<section class="card"><h2>{{ _("Sources") }}</h2>
+  {% if rec.status == 'open' %}<form method="post" action="{{ url_for('wardmed.rec_sources', rid=rec.id) }}"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    {% for k, l in sources.items() %}<label class="small"><input type="checkbox" name="source" value="{{ k }}"{% if k in chosen %} checked{% endif %}> {{ _(l) }}</label><br>{% endfor %}
+    <button type="submit">{{ _("Save the sources") }}</button></form>
+  {% else %}<p>{% for k in chosen %}{{ _(sources[k]) }}{% if not loop.last %}; {% endif %}{% endfor %}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Medicines before admission") }}</h2>
+  {% if lines %}<div class="tbl-wrap"><table>
+    <tr><th>{{ _("Medicine") }}</th><th>{{ _("Dose") }}</th><th>{{ _("How often") }}</th><th>{{ _("Route") }}</th><th>{{ _("In hospital") }}</th><th>{{ _("Difference found") }}</th><th></th></tr>
+    {% for i in lines %}<tr><td>{{ i.name }}</td><td>{{ i.dose }}</td><td>{{ i.frequency }}</td><td>{{ _(routes[i.route]) }}</td><td>{{ _(actions[i.action]) }}</td>
+      <td>{% if i.difference %}<span class="pill warn">{{ _("Yes") }}</span>{% else %}{{ _("No") }}{% endif %}</td>
+      <td>{% if rec.status == 'open' %}<form method="post" action="{{ url_for('wardmed.rec_remove', iid=i.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Take off the list") }}</button></form>{% endif %}</td></tr>{% endfor %}
+  </table></div>{% elif rec.no_medicines %}<p>{{ _("The person takes no medicines.") }}</p>{% else %}<p class="muted">{{ _("No medicines are on the list yet.") }}</p>{% endif %}
+  {% if rec.status == 'open' %}<form method="post" action="{{ url_for('wardmed.rec_item', rid=rec.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input name="name" maxlength="120" aria-label="{{ _('Medicine') }}" placeholder="{{ _('Medicine') }}">
+    <input name="dose" maxlength="60" aria-label="{{ _('Dose') }}" placeholder="{{ _('Dose') }}" style="width:110px">
+    <input name="frequency" maxlength="60" aria-label="{{ _('How often') }}" placeholder="{{ _('How often') }}" style="width:130px">
+    <select name="route" aria-label="{{ _('Route') }}">{% for k, l in routes.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+    <select name="action" aria-label="{{ _('In hospital') }}">{% for k, l in actions.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+    <label class="small"><input type="checkbox" name="difference" value="1"> {{ _("Difference found") }}</label>
+    <button type="submit">{{ _("Add to the list") }}</button></form>{% endif %}
+</section>
+<section class="card">
+  {% if rec.status == 'open' %}<h2>{{ _("Finish the list") }}</h2>
+  <form method="post" action="{{ url_for('wardmed.rec_finish', rid=rec.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label class="small"><input type="checkbox" name="no_medicines" value="1"> {{ _("The person takes no medicines") }}</label>
+    <input name="at" placeholder="{{ _('Now') }}" aria-label="{{ _('Time') }}" style="width:140px"> <button type="submit">{{ _("Finish the list") }}</button></form>
+  {% else %}<p>{{ _("Finished at %(t)s.", t=rec.done_at) }}</p>{% endif %}
+  {% if user.role in ('manager', 'dentist') %}<form method="post" action="{{ url_for('wardmed.rec_strike', rid=rec.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <select name="reason" aria-label="{{ _('Reason for striking out') }}">{% for k, l in rec_strikes.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select> <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}
+</section>{% endif %}
+{% set struck = past | selectattr('void_reason') | list %}{% if struck %}<section class="card"><h2>{{ _("Struck out") }}</h2>
+  {% for p in struck %}<p class="small">{{ p.started_at }}: {{ _(rec_strikes[p.void_reason]) }}</p>{% endfor %}</section>{% endif %}
+{% endblock %}

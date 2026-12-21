@@ -297,6 +297,21 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.195: hand hygiene observations on the WHO form: the five moments, hand rub, hand wash or missed, and compliance by ward, category and moment.
 - 0.196: a daily rate for one bed: a manager can give a single bed its own rate from a day (a private room, a bed with a monitor), on the ward setup
   page. A stay is charged at its bed's rate in force on the day it ended; a bed with none, or a day before its first, uses the ward's rate.
+- 0.197: surgical site infection checks: wound checks after an operation with the NHSN infection type, a follow-up window set by the clinic, and the infection rate.
+- 0.198: infections linked to lines and catheters: CLABSI and CAUTI on the device, the NHSN timing rule, and the rate per 1,000 device days.
+- 0.199: infection prevention summary by month: alerts, wound infections, CLABSI, CAUTI and hand hygiene in one table, with a spreadsheet copy.
+- 0.200: antibiotic reviews on the ward: a time-out for each antibiotic on the round, due after hours the clinic sets, and how many were reviewed in time.
+- 0.201: outbreak watch: groups of people with the same condition on one ward within days, under a rule the clinic sets.
+- 0.202: critical lab results passed on in time: a time the clinic sets, a late mark, and the median minutes to pass one on.
+- 0.203: medicines reconciliation on admission: the medicines taken before admission from the sources ticked, a decision for each, and a time the clinic sets.
+- 0.204: bed occupancy and length of stay: bed days counted at midnight per ward, the share occupied, and the average and median stay.
+- 0.205: the hospital at a glance: one page with the numbers from eight boards, each linked to its board.
+- 0.206: when a bed was out of use and why, so past bed occupancy is right.
+- 0.207: when a ward was out of use and why, for the same report.
+- 0.208: turnaround times for lab tests and imaging exams: the median and 90th centile for each step.
+- 0.209: turnaround targets set by the clinic, the share within them, and the open orders past them.
+- 0.210: last night's occupancy and late results on the hospital at a glance, and a button to it on the home page.
+- 0.211: the month's hospital figures on one printable page.
 - 0.212: medicine prices by day and by payer: a manager can give the clinic's price for a medicine a start day, and give a payer its own price for a
   medicine from a day, on the pharmacy set-up page. A person is charged the clinic's price on the day it is handed over; a claim uses the payer's price.
 

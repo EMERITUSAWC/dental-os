@@ -2,7 +2,8 @@
 {% block title %}{{ _("Isolation board") }}{% endblock %}
 {% block body %}
 <h1>{{ _("Isolation board") }}</h1>
-<p class="small"><a href="{{ url_for('wards.board') }}">{{ _("Beds") }}</a> | <a href="{{ url_for('infection.conditions') }}">{{ _("Alert conditions") }}</a> | <a href="{{ url_for('infection.rooms') }}">{{ _("Isolation rooms") }}</a> | <a href="{{ url_for('handhygiene.board') }}">{{ _("Hand hygiene") }}</a></p>
+<p class="small"><a href="{{ url_for('wards.board') }}">{{ _("Beds") }}</a> | <a href="{{ url_for('infection.conditions') }}">{{ _("Alert conditions") }}</a> | <a href="{{ url_for('infection.rooms') }}">{{ _("Isolation rooms") }}</a> | <a href="{{ url_for('handhygiene.board') }}">{{ _("Hand hygiene") }}</a> | <a href="{{ url_for('infection.summary') }}">{{ _("Monthly summary") }}</a> | <a href="{{ url_for('infection.outbreaks') }}">{{ _("Outbreak watch") }}</a></p>
+{% if outbreaks %}<p><a class="pill bad" href="{{ url_for('infection.outbreaks') }}">{{ _("Possible outbreaks: %(n)s", n=outbreaks) }}</a></p>{% endif %}
 <p class="muted small">{{ _("Everyone in a bed now with an open infection alert, the precautions needed and the room. A person on contact or droplet precautions needs a single room where one is available, and a person on airborne precautions an airborne infection isolation room.") }}</p>
 <section class="card">
 {% if rows %}<div class="tbl-wrap"><table>
