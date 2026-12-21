@@ -108,7 +108,7 @@ def line(db, clinic, cover, code, fee_p, day, pool, pid, exclude=(), rules=None,
     cid = clinic["id"]
     notes = []
     from .insurance import allowed_fee
-    allowed = allowed_fee(db, cid, cover["payer_id"], code["id"], fee_p, day) if allowed_p is None else allowed_p      # 0.197: a medicine's own payer price
+    allowed = allowed_fee(db, cid, cover["payer_id"], code["id"], fee_p, day) if allowed_p is None else allowed_p      # 0.212: a medicine's own payer price
     if contracted is None:
         contracted = bool(db.execute("SELECT contracted FROM payers WHERE id = ?", (cover["payer_id"],)).fetchone()["contracted"])
     writeoff = max(fee_p - allowed, 0) if contracted else 0

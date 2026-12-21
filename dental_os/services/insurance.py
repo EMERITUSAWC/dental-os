@@ -343,7 +343,7 @@ def create_claim(db, clinic, user_id, pid, cover_id, procedure_ids, kind="claim"
         code = db.execute("SELECT * FROM procedure_codes WHERE id = ?", (r["code_id"],)).fetchone()
         day = BEN.parse_date(r["done_on"]) if (kind == "claim" and r["done_on"]) else today
         est = BEN.line(db, clinic, cover, code, r["fee_p"], day, pool, pid, exclude=others, rules=rules, lims=lims,
-                       allowed_p=drugprices.dispense_allowed(db, cid, cover["payer_id"], r["id"], day))      # 0.197: a medicine's payer price
+                       allowed_p=drugprices.dispense_allowed(db, cid, cover["payer_id"], r["id"], day))      # 0.212: a medicine's payer price
         if cover["cover_rank"] > 1:
             first = _first_payer_share(db, clinic, pid, cover, r, day)
             if first is not None:

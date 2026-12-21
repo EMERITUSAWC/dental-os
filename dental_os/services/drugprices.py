@@ -1,4 +1,4 @@
-"""Medicine prices by day and by payer (version 0.197). A medicine has one price for a unit from the pharmacy set-up (0.83). From 0.197 a
+"""Medicine prices by day and by payer (version 0.212). A medicine has one price for a unit from the pharmacy set-up (0.83). From 0.212 a
 manager can give the clinic's price a start day, so a rise on the first of the month is set up ahead of time, and can give a payer such as
 the NHIA its own price for a medicine from a day.
 
