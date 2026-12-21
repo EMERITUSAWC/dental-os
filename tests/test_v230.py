@@ -60,6 +60,10 @@ MEDICINES = nd(
     {"resourceType": "MedicationRequest", "id": "m4", "subject": {"reference": "Patient/p1"}, "status": "draft",
      "medicationCodeableConcept": {"text": "Ibuprofen"}},
     {"resourceType": "MedicationStatement", "id": "m5", "subject": {"reference": "Patient/p1"}, "status": "active"},
+    {"resourceType": "MedicationRequest", "id": "m6", "subject": {"reference": "Patient/p1"}, "status": "stopped",
+     "medicationCodeableConcept": {"text": "Diclofenac 50 mg"}},
+    {"resourceType": "MedicationStatement", "id": "m7", "subject": {"reference": "Patient/p1"}, "status": "active",
+     "medicationCodeableConcept": {"text": "metformin 500 mg tablet"}},
 )
 OTHER = nd({"resourceType": "Observation", "id": "o1"}, {"resourceType": "Observation", "id": "o2"}, {"resourceType": "Encounter", "id": "e1"})
 
@@ -90,7 +94,7 @@ class Fhir(Move):
         self.assertEqual(files[2][2][2][2], "")                                                        # no ICD-10 coding
         self.assertEqual(files[3][2][:2], [["m1", "p1", "Metformin 500 mg tablet", "One twice a day", "active"],
                                            ["m3", "p1", "Amoxicillin 500 mg", "", "completed"]])   # statements, then requests
-        self.assertEqual(len(files[3][2]), 5)
+        self.assertEqual(len(files[3][2]), 7)
         self.assertEqual(files[4][2], [["Encounter", "1"], ["Observation (not a lab result)", "2"]])   # since 0.232
         self.assertEqual(MI.files_in("Patient.ndjson", PATIENTS.encode())[0][0], "patients.fhir")
 
@@ -120,11 +124,12 @@ class Fhir(Move):
         self.assertEqual(probs, [("E11.9", "Type 2 diabetes mellitus without complications", "2019-05-01", "active", None),
                                  ("I10", "I10", None, "active", None), ("J18.9", "Pneumonia", None, "resolved", "2024-02-10"),
                                  ("K02.1", "K02.1", None, "resolved", "2023-01-01")])
-        self.assertEqual(res["skipped"], {"Diagnoses with no ICD-10 code": 1, "Diagnoses entered in error": 1, "Medicines no longer taken": 1,
+        self.assertEqual(res["skipped"], {"Diagnoses with no ICD-10 code": 1, "Diagnoses entered in error": 1, "Medicines no longer taken": 2,
                                           "Medicines entered in error or never issued": 1})
         meds = self.conn.execute("SELECT medications FROM medical_history WHERE patient_id = ?", (ak["id"],)).fetchone()[0]
         self.assertEqual(meds, "Metformin 500 mg tablet (One twice a day); Amlodipine 5 mg (One each morning)")
         self.assertIn(("medicines", "A medicine with no name."), [(p["kind"], p["text"]) for p in res["problems"]])
+        self.assertEqual([c for c in res["count"] if c["kind"] == "medicines"][0]["matched"], 1)       # the same medicine written again
         self.assertEqual([c for c in res["count"] if c["kind"] == "diagnoses"][0]["matched"], 1)
         self.assertEqual([(p["kind"], p["text"]) for p in res["problems"]][:2],
                          [("allergies", "An allergy with no substance named. Check it in the old system."),
