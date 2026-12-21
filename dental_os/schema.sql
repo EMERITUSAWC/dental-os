@@ -4737,7 +4737,8 @@ CREATE TABLE IF NOT EXISTS anaesthetic_drugs (
   drug TEXT NOT NULL CHECK (length(drug) BETWEEN 1 AND 60),
   dose TEXT NOT NULL CHECK (length(dose) BETWEEN 1 AND 30),
   recorded_by INTEGER NOT NULL REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  theatre_use_id INTEGER                                   -- 0.227: the theatre item use (stock and price) it was taken from, when picked
 );
 CREATE INDEX IF NOT EXISTS idx_anaesthetic_drugs_record ON anaesthetic_drugs(clinic_id, record_id);
 
