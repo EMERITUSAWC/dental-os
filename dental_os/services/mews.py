@@ -9,8 +9,13 @@ What the score prompts, from the same paper's Delphi results: every score other 
 is contacted from a score of 2, more senior as the score rises; the readings are repeated hourly for a score of 0 with a concern, every 30 minutes
 from 1, every 15 minutes from 5, and continuously from 8. The prompts are shown, not acted on: the response is the team's.
 NEWS2 (0.90) is not used for pregnancy because normal pregnancy changes the readings.
+Since 0.212 the pulse bands after birth are used only from 48 hours after the birth, as the national chart says ("The section pulse (from 48
+hours after birth) cut-offs should be used for all women from 48 hours after birth"); before then the pregnancy bands are used. Each set keeps
+which pulse bands it was scored on (pulse_chart), so a set recorded before 0.212 keeps the score it was given.
 Audit entries say what happened and the score, never a reading."""
 from datetime import date, timedelta
+
+POSTNATAL_PULSE_AFTER = timedelta(hours=48)
 
 
 from . import audit, permissions
@@ -98,6 +103,15 @@ def period_of(db, clinic, pid, day):
     return None, None
 
 
+def pulse_chart(db, cid, period, preg, when):
+    """The pulse bands for a set taken at `when`: the pregnancy bands in pregnancy and in the first 48 hours after the birth, the after-birth
+    bands from then on (0.212)."""
+    if period != "postnatal":
+        return "antenatal"
+    d = db.execute("SELECT delivered_at FROM deliveries WHERE clinic_id = ? AND pregnancy_id = ?", (cid, preg["id"])).fetchone()
+    return "postnatal" if d and when >= parse_dt(d["delivered_at"][:16]) + POSTNATAL_PULSE_AFTER else "antenatal"
+
+
 def record(db, clinic, user, pid, resp_rate, spo2, temp_c, pulse, systolic, diastolic, concern=False, at=None, now=None):
     """Record one set of readings and its score. Returns its id."""
     cid = clinic["id"]
@@ -124,11 +138,12 @@ def record(db, clinic, user, pid, resp_rate, spo2, temp_c, pulse, systolic, dias
         raise MaternityError("Give the lower blood pressure as a whole number from 20 to 200, below the top number.")
     if not isinstance(concern, bool):
         raise MaternityError("Say yes or no for a concern.")
-    total, _ = score(period, resp_rate, spo2, tenths, pulse, systolic, diastolic)
+    chart = pulse_chart(db, cid, period, preg, when)
+    total, _ = score(chart, resp_rate, spo2, tenths, pulse, systolic, diastolic)
     rid = db.execute("""INSERT INTO mews_readings(clinic_id, patient_id, period, pregnancy_id, taken_at, resp_rate, spo2, temp_tenths, pulse, systolic,
-                        diastolic, concern, score, recorded_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        diastolic, concern, score, recorded_by, pulse_chart) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                      (cid, pid, period, preg["id"], to_str(when), resp_rate, spo2, tenths, pulse, systolic, diastolic, 1 if concern else 0, total,
-                      user["id"])).lastrowid
+                      user["id"], chart)).lastrowid
     audit.log(db, cid, user["id"], "mews.record", "mews_reading", rid, str(total))
     return rid
 
@@ -150,7 +165,8 @@ def strike(db, clinic, user, reading_id, reason, now=None):
 
 def _show(row):
     r = dict(row)
-    _, r["parts"] = score(r["period"], r["resp_rate"], r["spo2"], r["temp_tenths"], r["pulse"], r["systolic"], r["diastolic"])
+    r["pulse_chart"] = r.get("pulse_chart") or r["period"]                 # a set from before 0.212 was scored on its period's pulse bands
+    _, r["parts"] = score(r["pulse_chart"], r["resp_rate"], r["spo2"], r["temp_tenths"], r["pulse"], r["systolic"], r["diastolic"])
     r["temp"] = f"{r['temp_tenths'] // 10}.{r['temp_tenths'] % 10}"
     r["prompts"] = prompts(r["score"], bool(r["concern"]))
     return r

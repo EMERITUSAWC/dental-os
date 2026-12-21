@@ -4120,6 +4120,7 @@ CREATE TABLE IF NOT EXISTS mews_readings (
   concern INTEGER NOT NULL DEFAULT 0 CHECK (concern IN (0,1)),
   score INTEGER NOT NULL CHECK (score BETWEEN 0 AND 12),
   recorded_by INTEGER REFERENCES users(id),
+  pulse_chart TEXT NOT NULL DEFAULT '' CHECK (pulse_chart IN ('','antenatal','postnatal')),   -- 0.212: the pulse bands it was scored on ('' before 0.212)
   void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
   voided_at TEXT,
   voided_by INTEGER REFERENCES users(id),
