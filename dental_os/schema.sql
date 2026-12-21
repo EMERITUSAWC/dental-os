@@ -5915,3 +5915,18 @@ CREATE TABLE IF NOT EXISTS theatre_rules (               -- 0.225: whether the W
   changed_by INTEGER REFERENCES users(id),
   changed_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS sepsis_prompt_settings (      -- 0.226: the clinic's NEWS2 score from which the sepsis board prompts a screen (none: no prompt)
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  news2_from INTEGER NOT NULL CHECK (news2_from BETWEEN 1 AND 20),
+  changed_by INTEGER REFERENCES users(id),
+  changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS sepsis_prompt_dismissals (    -- 0.226: a set of readings a clinician marked as not needing a sepsis screen
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  observation_id INTEGER NOT NULL UNIQUE REFERENCES nursing_observations(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  reason TEXT NOT NULL CHECK (reason IN ('no_infection','known_cause','end_of_life','other')),
+  made_by INTEGER NOT NULL REFERENCES users(id),
+  made_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
