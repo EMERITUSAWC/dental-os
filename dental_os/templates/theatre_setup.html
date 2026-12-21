@@ -14,6 +14,11 @@
   <p class="muted small">{{ _("A booked case, an operation or a session counts as starting late after this many minutes. Leave it blank to use 15.") }}</p>
   <label for="late-min">{{ _("Minutes") }}</label><input id="late-min" name="minutes" inputmode="numeric" value="{{ late }}" size="4">
   <button type="submit">{{ _("Save") }}</button></form>
+<form method="post" action="{{ url_for('theatre.checklist_rule') }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <h2>{{ _("WHO checklist") }}</h2>
+  <label class="check"><input type="checkbox" name="required" value="on" {{ 'checked' if checklist_required }}><span>{{ _("Sign in, time out and sign out are done only by answering the checklist questions") }}</span></label>
+  <p class="muted small">{{ _("When this is off, the steps can also be done with a single button, and the theatre report counts the steps done without the questions.") }}</p>
+  <button type="submit">{{ _("Save") }}</button></form>
 {% for t in rows %}
 <section class="card"><h2>{{ t.name }}{% if not t.active %} <span class="muted small">({{ _("out of use") }})</span>{% endif %}</h2>
   <form method="post" action="{{ url_for('theatre.rename', tid=t.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">

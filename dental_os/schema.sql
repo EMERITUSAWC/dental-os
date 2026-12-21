@@ -5909,3 +5909,9 @@ CREATE TABLE IF NOT EXISTS bed_charge_settings (         -- 0.224: whether a sta
   updated_by INTEGER REFERENCES users(id),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS theatre_rules (               -- 0.225: whether the WHO checklist questions must be answered at sign in, time out and sign out
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  checklist_required INTEGER NOT NULL DEFAULT 0 CHECK (checklist_required IN (0,1)),
+  changed_by INTEGER REFERENCES users(id),
+  changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
