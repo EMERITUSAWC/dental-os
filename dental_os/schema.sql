@@ -5826,3 +5826,12 @@ CREATE TABLE IF NOT EXISTS mews_chart_settings (
   changed_at TEXT,
   changed_by INTEGER REFERENCES users(id)
 );
+
+-- 0.218: the clinic's own limit for a late start in theatre, in minutes (the theatre list, the theatre report and the session use). No row
+-- means the 15 minutes used since 0.87. Clinic settings, not patient data.
+CREATE TABLE IF NOT EXISTS theatre_settings (
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  late_minutes INTEGER NOT NULL CHECK (late_minutes BETWEEN 1 AND 120),
+  changed_at TEXT,
+  changed_by INTEGER REFERENCES users(id)
+);

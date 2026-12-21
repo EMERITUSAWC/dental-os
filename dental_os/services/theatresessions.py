@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 from . import audit, permissions
 from .billing import _begin
-from .theatre import LATE_MINUTES, MAX_DAYS, TheatreError, _day, _minutes_between, _now, _pct
+from .theatre import MAX_DAYS, late_minutes, TheatreError, _day, _minutes_between, _now, _pct
 from .timeutil import parse_dt
 
 CANCEL_REASONS = {"no_surgeon": "No surgeon available", "no_anaesthetist": "No anaesthetist available", "no_staff": "Not enough theatre staff",
@@ -122,12 +122,13 @@ def use(db, cid, row):
         uncapped += _minutes_between(cin, cout)
         first_in = cin if first_in is None or cin < first_in else first_in
         last_out = cout if last_out is None or cout > last_out else last_out
+    limit = late_minutes(db, cid)                                          # 0.218: the clinic's own limit
     late = max(0, _minutes_between(start, first_in)) if first_in else None
     early = max(0, _minutes_between(last_out, end)) if last_out else None
     over = max(0, _minutes_between(end, last_out)) if last_out else None
     return {"planned_minutes": planned, "cases": n, "capped_minutes": capped, "uncapped_minutes": uncapped, "capped_pct": _pct(capped, planned),
             "uncapped_pct": _pct(uncapped, planned), "late_start_minutes": late, "early_finish_minutes": early, "overrun_minutes": over,
-            "late_start": late is not None and late > LATE_MINUTES, "early_finish": early is not None and early > LATE_MINUTES,
+            "late_start": late is not None and late > limit, "early_finish": early is not None and early > limit,
             "overrun": over is not None and over > 0}
 
 

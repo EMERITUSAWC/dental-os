@@ -9,6 +9,11 @@
   <label for="nt-name">{{ _("Theatre name") }}</label><input id="nt-name" name="name" maxlength="60" required>
   <p><button class="primary" type="submit">{{ _("Add the theatre") }}</button></p>
 </form>
+<form method="post" action="{{ url_for('theatre.late_limit') }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <h2>{{ _("Late start") }}</h2>
+  <p class="muted small">{{ _("A booked case, an operation or a session counts as starting late after this many minutes. Leave it blank to use 15.") }}</p>
+  <label for="late-min">{{ _("Minutes") }}</label><input id="late-min" name="minutes" inputmode="numeric" value="{{ late }}" size="4">
+  <button type="submit">{{ _("Save") }}</button></form>
 {% for t in rows %}
 <section class="card"><h2>{{ t.name }}{% if not t.active %} <span class="muted small">({{ _("out of use") }})</span>{% endif %}</h2>
   <form method="post" action="{{ url_for('theatre.rename', tid=t.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
