@@ -9,11 +9,20 @@ What the score prompts, from the same paper's Delphi results: every score other 
 is contacted from a score of 2, more senior as the score rises; the readings are repeated hourly for a score of 0 with a concern, every 30 minutes
 from 1, every 15 minutes from 5, and continuously from 8. The prompts are shown, not acted on: the response is the team's.
 NEWS2 (0.90) is not used for pregnancy because normal pregnancy changes the readings.
+Since 0.212 the pulse bands after birth are used only from 48 hours after the birth, as the national chart says ("The section pulse (from 48
+hours after birth) cut-offs should be used for all women from 48 hours after birth"); before then the pregnancy bands are used. Each set keeps
+which pulse bands it was scored on (pulse_chart), so a set recorded before 0.212 keeps the score it was given.
+Since 0.214 a clinic can use its own chart: a manager copies the bands from the printed chart the clinic uses (each reading's values that score 1
+or 2 points; anything outside them scores 0) and switches it on once every reading has a band. Each set keeps the chart and the points it was
+scored with (chart, parts), so changing the chart never changes a set already taken.
 Audit entries say what happened and the score, never a reading."""
 from datetime import date, timedelta
 
+POSTNATAL_PULSE_AFTER = timedelta(hours=48)
+
 
 from . import audit, permissions
+from .billing import _begin
 from .maternity import STRIKE_REASONS, MaternityError, _is_id, _whole, _woman, current
 from .nursing import _tenths
 from .postnatal import CARE_DAYS
@@ -73,6 +82,135 @@ REPEAT_WORDS = {"60": "Repeat the readings hourly", "30": "Repeat the readings e
                 "continuous": "Monitor continuously"}
 
 
+# ------------------------------------------------------------------------------------------------------------- 0.214 the clinic's own chart
+CHART_MEASURES = {"resp_rate": ("Breathing rate", 1, 80), "spo2": ("Oxygen level", 50, 100), "temp_tenths": ("Temperature", 300, 450),
+                  "pulse_antenatal": ("Pulse in pregnancy and the first 48 hours after birth", 20, 300),
+                  "pulse_postnatal": ("Pulse from 48 hours after birth", 20, 300), "systolic": ("Top blood pressure", 40, 300),
+                  "diastolic": ("Lower blood pressure", 20, 200)}
+CHART_WORDS = {k: v[0] for k, v in CHART_MEASURES.items()}
+BAND_HELP = {"resp_rate": "Give the breathing rate as whole numbers from 1 to 80.", "spo2": "Give the oxygen level as whole numbers from 50 to 100.",
+             "temp_tenths": "Give the temperature in degrees Celsius with at most one decimal, from 30.0 to 45.0.",
+             "pulse_antenatal": "Give the pulse as whole numbers from 20 to 300.", "pulse_postnatal": "Give the pulse as whole numbers from 20 to 300.",
+             "systolic": "Give the top blood pressure as whole numbers from 40 to 300.", "diastolic": "Give the lower blood pressure as whole numbers from 20 to 200."}
+
+
+def _manager(user):
+    if not user or user["role"] != "manager":
+        raise MaternityError("Only a manager can change the maternity chart.")
+
+
+def chart_bands(db, cid):
+    """The clinic's bands by reading, lowest first (an open low end first)."""
+    out = {m: [] for m in CHART_MEASURES}
+    for r in db.execute("SELECT * FROM mews_chart_bands WHERE clinic_id = ? ORDER BY id", (cid,)).fetchall():
+        out[r["measure"]].append(dict(r))
+    for rows in out.values():
+        rows.sort(key=lambda b: (b["low"] is not None, b["low"] if b["low"] is not None else 0, b["id"]))
+    return out
+
+
+def own_chart(db, cid):
+    row = db.execute("SELECT own_chart FROM mews_chart_settings WHERE clinic_id = ?", (cid,)).fetchone()
+    return bool(row and row["own_chart"])
+
+
+def _band_value(measure, text):
+    text = text.strip() if isinstance(text, str) else (None if text is not None else "")
+    if text == "":
+        return None
+    _label, low, high = CHART_MEASURES[measure]
+    if measure == "temp_tenths":
+        value = _tenths(text) if text is not None else None
+    else:
+        value = int(text) if text is not None and text.isascii() and text.isdigit() else None
+    if value is None or not low <= value <= high:
+        raise MaternityError(BAND_HELP[measure])
+    return value
+
+
+def add_chart_band(db, clinic, user, measure, low_text, high_text, points):
+    """A band of the clinic's chart: values from `low` to `high` (both included, either may be open) score `points` (1 or 2)."""
+    cid = clinic["id"]
+    _manager(user)
+    if not isinstance(measure, str) or measure not in CHART_MEASURES:
+        raise MaternityError("Pick the reading from the list.")
+    low, high = _band_value(measure, low_text), _band_value(measure, high_text)
+    if low is None and high is None:
+        raise MaternityError("Give at least one end of the band.")
+    if low is not None and high is not None and low > high:
+        raise MaternityError("The low end must not be above the high end.")
+    if points not in (1, 2) or isinstance(points, bool):
+        raise MaternityError("Pick 1 or 2 points.")
+    lo, hi = (-1 if low is None else low), (10 ** 6 if high is None else high)
+    for b in chart_bands(db, cid)[measure]:
+        blo, bhi = (-1 if b["low"] is None else b["low"]), (10 ** 6 if b["high"] is None else b["high"])
+        if lo <= bhi and blo <= hi:
+            raise MaternityError("That band overlaps a band already on the chart for this reading.")
+    _begin(db)
+    bid = db.execute("INSERT INTO mews_chart_bands(clinic_id, measure, low, high, points, created_by) VALUES (?,?,?,?,?,?)",
+                     (cid, measure, low, high, points, user["id"])).lastrowid
+    audit.log(db, cid, user["id"], "mews.chart_band", "mews_chart_band", bid, measure)
+    return bid
+
+
+def remove_chart_band(db, clinic, user, band_id):
+    cid = clinic["id"]
+    _manager(user)
+    row = db.execute("SELECT * FROM mews_chart_bands WHERE id = ? AND clinic_id = ?", (band_id, cid)).fetchone() if _is_id(band_id) else None
+    if not row:
+        raise MaternityError("That band was not found.")
+    if own_chart(db, cid) and len(chart_bands(db, cid)[row["measure"]]) == 1:
+        raise MaternityError("Every reading needs a band while the clinic's chart is in use. Add the new band first, or stop using the chart.")
+    _begin(db)
+    db.execute("DELETE FROM mews_chart_bands WHERE id = ? AND clinic_id = ?", (row["id"], cid))
+    audit.log(db, cid, user["id"], "mews.chart_band_remove", "mews_chart_band", row["id"], row["measure"])
+
+
+def set_own_chart(db, clinic, user, on, now=None):
+    """Use the clinic's own chart (on) or the built-in bands (off). On only when every reading has a band."""
+    cid = clinic["id"]
+    _manager(user)
+    if not isinstance(on, bool):
+        raise MaternityError("Say whether to use the clinic's chart.")
+    if on:
+        missing = [m for m, rows in chart_bands(db, cid).items() if not rows]
+        if missing:
+            raise MaternityError("Every reading needs at least one band before the clinic's chart can be used.")
+    now = now or now_local(clinic["timezone"])
+    _begin(db)
+    db.execute("""INSERT INTO mews_chart_settings(clinic_id, own_chart, changed_at, changed_by) VALUES (?,?,?,?)
+                  ON CONFLICT(clinic_id) DO UPDATE SET own_chart = excluded.own_chart, changed_at = excluded.changed_at, changed_by = excluded.changed_by""",
+               (cid, 1 if on else 0, to_str(now), user["id"]))
+    audit.log(db, cid, user["id"], "mews.own_chart", "clinic", cid, "on" if on else "off")
+
+
+def _chart_points(bands, value):
+    for b in bands:
+        if (b["low"] is None or value >= b["low"]) and (b["high"] is None or value <= b["high"]):
+            return b["points"]
+    return 0
+
+
+def score_on_chart(bands, pulse_bands, resp_rate, spo2, temp_tenths, pulse, systolic, diastolic):
+    """The total and the parts on the clinic's chart; `pulse_bands` is 'antenatal' or 'postnatal'."""
+    parts = {"resp_rate": _chart_points(bands["resp_rate"], resp_rate), "spo2": _chart_points(bands["spo2"], spo2),
+             "temp_tenths": _chart_points(bands["temp_tenths"], temp_tenths), "pulse": _chart_points(bands["pulse_" + pulse_bands], pulse),
+             "systolic": _chart_points(bands["systolic"], systolic), "diastolic": _chart_points(bands["diastolic"], diastolic)}
+    return sum(parts.values()), parts
+
+
+def _parts_text(parts):
+    return ",".join(f"{k}:{parts[k]}" for k in PART_WORDS)
+
+
+def _parts_from(text):
+    out = {}
+    for item in text.split(","):
+        key, _, value = item.partition(":")
+        out[key] = int(value)
+    return out
+
+
 def _time(text):
     """A time typed as 2026-12-31 14:30 (the browser's 2026-12-31T14:30 too)."""
     text = text.strip().replace("T", " ") if isinstance(text, str) else ""
@@ -96,6 +234,15 @@ def period_of(db, clinic, pid, day):
         if 0 <= (day - date.fromisoformat(d["delivered_at"][:10])).days <= CARE_DAYS:
             return "postnatal", db.execute("SELECT * FROM pregnancies WHERE id = ? AND clinic_id = ?", (d["pregnancy_id"], cid)).fetchone()
     return None, None
+
+
+def pulse_chart(db, cid, period, preg, when):
+    """The pulse bands for a set taken at `when`: the pregnancy bands in pregnancy and in the first 48 hours after the birth, the after-birth
+    bands from then on (0.212)."""
+    if period != "postnatal":
+        return "antenatal"
+    d = db.execute("SELECT delivered_at FROM deliveries WHERE clinic_id = ? AND pregnancy_id = ?", (cid, preg["id"])).fetchone()
+    return "postnatal" if d and when >= parse_dt(d["delivered_at"][:16]) + POSTNATAL_PULSE_AFTER else "antenatal"
 
 
 def record(db, clinic, user, pid, resp_rate, spo2, temp_c, pulse, systolic, diastolic, concern=False, at=None, now=None):
@@ -124,11 +271,17 @@ def record(db, clinic, user, pid, resp_rate, spo2, temp_c, pulse, systolic, dias
         raise MaternityError("Give the lower blood pressure as a whole number from 20 to 200, below the top number.")
     if not isinstance(concern, bool):
         raise MaternityError("Say yes or no for a concern.")
-    total, _ = score(period, resp_rate, spo2, tenths, pulse, systolic, diastolic)
+    chart = pulse_chart(db, cid, period, preg, when)
+    clinic_chart = own_chart(db, cid)
+    if clinic_chart:
+        total, parts = score_on_chart(chart_bands(db, cid), chart, resp_rate, spo2, tenths, pulse, systolic, diastolic)
+    else:
+        total, parts = score(chart, resp_rate, spo2, tenths, pulse, systolic, diastolic)
+    _begin(db)
     rid = db.execute("""INSERT INTO mews_readings(clinic_id, patient_id, period, pregnancy_id, taken_at, resp_rate, spo2, temp_tenths, pulse, systolic,
-                        diastolic, concern, score, recorded_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        diastolic, concern, score, recorded_by, pulse_chart, chart, parts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                      (cid, pid, period, preg["id"], to_str(when), resp_rate, spo2, tenths, pulse, systolic, diastolic, 1 if concern else 0, total,
-                      user["id"])).lastrowid
+                      user["id"], chart, "clinic" if clinic_chart else "", _parts_text(parts))).lastrowid
     audit.log(db, cid, user["id"], "mews.record", "mews_reading", rid, str(total))
     return rid
 
@@ -150,7 +303,11 @@ def strike(db, clinic, user, reading_id, reason, now=None):
 
 def _show(row):
     r = dict(row)
-    _, r["parts"] = score(r["period"], r["resp_rate"], r["spo2"], r["temp_tenths"], r["pulse"], r["systolic"], r["diastolic"])
+    r["pulse_chart"] = r.get("pulse_chart") or r["period"]                 # a set from before 0.212 was scored on its period's pulse bands
+    if r.get("parts"):                                                     # since 0.214 the points are kept as scored
+        r["parts"] = _parts_from(r["parts"])
+    else:
+        _, r["parts"] = score(r["pulse_chart"], r["resp_rate"], r["spo2"], r["temp_tenths"], r["pulse"], r["systolic"], r["diastolic"])
     r["temp"] = f"{r['temp_tenths'] // 10}.{r['temp_tenths'] % 10}"
     r["prompts"] = prompts(r["score"], bool(r["concern"]))
     return r
@@ -164,7 +321,7 @@ def for_patient(db, clinic, pid, now=None, limit=50):
                                          (cid, pid, limit))]
     period, _ = period_of(db, clinic, pid, now.date())
     kept = [r for r in rows if not r["void_reason"]]
-    return {"rows": rows, "latest": kept[0] if kept else None, "period": period}
+    return {"rows": rows, "latest": kept[0] if kept else None, "period": period, "own_chart": own_chart(db, cid)}
 
 
 def watch(db, clinic, hours=24, now=None):

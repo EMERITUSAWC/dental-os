@@ -2,7 +2,7 @@
 {% block title %}{{ _("Theatre report") }}{% endblock %}
 {% block body %}
 <h1>{{ _("Theatre report") }}</h1>
-<p class="muted small">{{ _("Every case planned from the first day to the last day, both included. A late start is an operation that began more than 15 minutes after its planned time. An overrun is an operation that took longer than planned.") }}</p>
+<p class="muted small">{{ _("Every case planned from the first day to the last day, both included. A late start is an operation that began more than %(m)s minutes after its planned time. An overrun is an operation that took longer than planned.", m=late) }}</p>
 <form method="get" action="{{ url_for('theatre.report') }}" class="row inline-form">
   <label>{{ _("From") }} <input type="date" name="start" value="{{ start }}"></label>
   <label>{{ _("To") }} <input type="date" name="end" value="{{ end }}"></label>

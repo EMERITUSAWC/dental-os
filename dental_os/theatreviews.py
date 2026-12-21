@@ -106,7 +106,7 @@ def report():
         flash(str(exc), "error")
     return render_template("theatre_report.html", r=data, start=start, end=end, priorities=T.PRIORITIES, cancel_reasons=T.CANCEL_REASONS, counted=counted,
                            checked=checked, phases=WC.PHASES, used=used, session_reasons=TS.CANCEL_REASONS, team=team, roles=TT.ROLES, recov=recov, destinations=RC.DESTINATIONS,
-                           urgency=urgency, categories=SU.CATEGORIES, moves=moves)
+                           urgency=urgency, categories=SU.CATEGORIES, moves=moves, late=T.late_minutes(get_db(), g.clinic["id"]))
 
 
 @bp.get("/theatre/patient/<int:pid>")
@@ -161,7 +161,14 @@ def step(cid, slug):
 @bp.get("/theatre/setup")
 @manager_required
 def setup():
-    return render_template("theatre_setup.html", rows=T.theatres(get_db(), g.clinic["id"]))
+    return render_template("theatre_setup.html", rows=T.theatres(get_db(), g.clinic["id"]), late=T.late_minutes(get_db(), g.clinic["id"]))
+
+
+# 0.218: the clinic's own late-start limit
+@bp.post("/theatre/setup/late")
+@manager_required
+def late_limit():
+    return _do(lambda: T.set_late_minutes(get_db(), g.clinic, g.user, request.form.get("minutes")), "The late-start limit is saved.", url_for("theatre.setup"))
 
 
 @bp.post("/theatre/setup/add")
@@ -529,7 +536,7 @@ def sessions():
         flash(str(exc), "error")
         w = TS.week(db, g.clinic, None)
     return render_template("theatre_sessions.html", w=w, theatres=[t for t in T.theatres(db, g.clinic["id"]) if t["active"]], providers=_providers(),
-                           reasons=TS.CANCEL_REASONS)
+                           reasons=TS.CANCEL_REASONS, late=T.late_minutes(db, g.clinic["id"]))
 
 
 @bp.post("/theatre/sessions/<int:sid>/cancel")

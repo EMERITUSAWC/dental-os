@@ -2,7 +2,7 @@
 contacts are recorded and struck out, and a pregnancy is ended. Clinical staff only (not front desk)."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from .auth import clinical_required
+from .auth import clinical_required, manager_required
 from .db import get_db
 from .safeurl import local_path
 from .services import childwelfare as CW, familyplanning as FP, iptp as IPTP, labour as LB, perinatal as PNR, maternity as M, mchreport as MCH, mews as MEWS, newborn as NB, patients as P, postnatal as PN
@@ -403,6 +403,37 @@ def mews_strike(rid):
         abort(404)
     return _do(lambda: MEWS.strike(get_db(), g.clinic, g.user, rid, request.form.get("reason")), "The readings are struck out.",
                url_for("maternity.mews_patient", pid=row["patient_id"]))
+
+
+# 0.214: the clinic's own maternity early warning chart
+@bp.get("/antenatal/mews/chart")
+@clinical_required
+def mews_chart():
+    db, cid = get_db(), g.clinic["id"]
+    return render_template("mews_chart.html", bands=MEWS.chart_bands(db, cid), own=MEWS.own_chart(db, cid), words=MEWS.CHART_WORDS)
+
+
+@bp.post("/antenatal/mews/chart/band")
+@manager_required
+def mews_chart_band():
+    f = request.form
+    points = {"1": 1, "2": 2}.get(f.get("points"))
+    return _do(lambda: MEWS.add_chart_band(get_db(), g.clinic, g.user, f.get("measure"), f.get("low") or "", f.get("high") or "", points),
+               "The band is added to the chart.", url_for("maternity.mews_chart"))
+
+
+@bp.post("/antenatal/mews/chart/band/<int:bid>/remove")
+@manager_required
+def mews_chart_band_remove(bid):
+    return _do(lambda: MEWS.remove_chart_band(get_db(), g.clinic, g.user, bid), "The band is removed.", url_for("maternity.mews_chart"))
+
+
+@bp.post("/antenatal/mews/chart/use")
+@manager_required
+def mews_chart_use():
+    on = request.form.get("on") == "1"
+    return _do(lambda: MEWS.set_own_chart(get_db(), g.clinic, g.user, on),
+               "The clinic's chart is in use." if on else "The built-in bands are in use.", url_for("maternity.mews_chart"))
 
 
 # ------------------------------------------------------------------------------------------------------------------- 0.143 WHO Labour Care Guide

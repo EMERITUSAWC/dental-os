@@ -11,9 +11,13 @@ place to act is one click away. It stores nothing and adds no rule of its own; e
 - Critical lab results still open and those past the clinic's time to pass them on (0.202).
 - Medicines reconciliation lists due (0.203) and antibiotic reviews due on the ward (0.200), at the times the clinic sets.
 - People in a bed with an open infection alert, and those whose room does not suit the precautions (0.193).
-- Since 0.210: last night's bed occupancy (0.204) and the open lab tests and imaging exams past the clinic's turnaround target (0.209)."""
+- Since 0.210: last night's bed occupancy (0.204) and the open lab tests and imaging exams past the clinic's turnaround target (0.209).
+- Since 0.215: women in labour and those with an alert (0.143), women with a maternity early warning score to act on in the last 24 hours and
+  those whose prompt is to contact a clinician (0.141), and children here with readings and those whose flagged readings still need a response
+  (0.191)."""
 from . import abxreview as AR, dischargeplan as DP, emergency as ED, infection as INF, labcritical as LC, medrec as MR, theatre as TH
 from . import bedstats as BS, turnaround as TA, wards as W
+from . import childobs as CO, labour as LB, mews as MEWS
 from datetime import timedelta
 
 from .timeutil import now_local
@@ -42,7 +46,13 @@ def summary(db, clinic, now=None):
     late = TA.overdue(db, clinic)
     turnaround = {"lab": sum(1 for r in late if r["kind"] == "lab"), "imaging": sum(1 for r in late if r["kind"] == "imaging"),
                   "targets": len(TA.targets(db, clinic["id"]))}
-    return {"last_night": night["share"], "turnaround": turnaround, "beds": beds, "ed": ed, "theatre": theatre, "going": going, "lab": lab,
+    labour = LB.board(db, clinic, now=now)
+    mews = MEWS.watch(db, clinic, now=now)["rows"]
+    children = CO.board(db, clinic, now=now)
+    maternity = {"labour": len(labour), "labour_attention": sum(1 for v in labour if v["attention"]), "mews": len(mews),
+                 "mews_clinician": sum(1 for r in mews if r["prompts"]["contact"] == "clinician")}
+    kids = {"here": len(children), "needs_response": sum(1 for r in children if r["needs_response"])}
+    return {"maternity": maternity, "children": kids, "last_night": night["share"], "turnaround": turnaround, "beds": beds, "ed": ed, "theatre": theatre, "going": going, "lab": lab,
             "medrec": {"inpatients": len(medrec), "due": sum(1 for r in medrec if r["due"]), "not_done": sum(1 for r in medrec if r["state"] != "done")},
             "abx": {"on_round": len(abx), "due": sum(1 for r in abx if r["due"])},
             "isolation": {"people": len(iso), "unsuited": sum(1 for r in iso if not r["suitable"])}}

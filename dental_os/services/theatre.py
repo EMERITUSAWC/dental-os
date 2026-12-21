@@ -16,6 +16,7 @@ Audit entries say what happened and never carry the words typed for a name or a 
 from datetime import timedelta
 
 from . import audit, patients as P
+from .billing import _begin
 from .timeutil import now_local, parse_date, parse_dt, to_str
 
 PRIORITIES = {"elective": "Elective", "urgent": "Urgent", "emergency": "Emergency"}
@@ -388,6 +389,35 @@ def _minutes_between(first, last):
     return int((last - first).total_seconds() // 60)
 
 
+MAX_LATE_MINUTES = 120
+
+
+def late_minutes(db, cid):
+    """The clinic's late-start limit in minutes (0.218); 15 when it has not set one."""
+    row = db.execute("SELECT late_minutes FROM theatre_settings WHERE clinic_id = ?", (cid,)).fetchone()
+    return row["late_minutes"] if row else LATE_MINUTES
+
+
+def set_late_minutes(db, clinic, user, text, now=None):
+    """Set how many minutes after the planned time a start counts as late, from 1 to 120. Blank goes back to 15."""
+    cid = clinic["id"]
+    if not user or user["role"] != "manager":
+        raise TheatreError("Only a manager can set the late-start limit.")
+    text = text.strip() if isinstance(text, str) else None
+    now = _now(clinic, now)
+    _begin(db)
+    if text == "":
+        db.execute("DELETE FROM theatre_settings WHERE clinic_id = ?", (cid,))
+        audit.log(db, cid, user["id"], "theatre.late_limit", "clinic", cid, "default")
+        return
+    if text is None or not (text.isascii() and text.isdigit()) or not 1 <= int(text) <= MAX_LATE_MINUTES:
+        raise TheatreError("Give the late-start limit as whole minutes from 1 to 120, or leave it blank for 15.")
+    db.execute("""INSERT INTO theatre_settings(clinic_id, late_minutes, changed_at, changed_by) VALUES (?,?,?,?)
+                  ON CONFLICT(clinic_id) DO UPDATE SET late_minutes = excluded.late_minutes, changed_at = excluded.changed_at,
+                  changed_by = excluded.changed_by""", (cid, int(text), to_str(now), user["id"]))
+    audit.log(db, cid, user["id"], "theatre.late_limit", "clinic", cid, text)
+
+
 def day(db, clinic, date=None, now=None):
     """The list for one day: every theatre in use (or with a case that day), and its cases in time order."""
     cid, now = clinic["id"], _now(clinic, now)
@@ -399,15 +429,17 @@ def day(db, clinic, date=None, now=None):
         raise TheatreError("Give the date as 2026-12-31.")
     rows = [dict(r) for r in db.execute(_CASES + " WHERE c.clinic_id = ? AND substr(c.planned_start, 1, 10) = ? ORDER BY c.planned_start, c.id", (cid, date)).fetchall()]
     counts = {"total": len(rows), "booked": 0, "in_progress": 0, "done": 0, "cancelled": 0}
+    limit = late_minutes(db, cid)
     for r in rows:
-        r["late"] = r["status"] == "booked" and now > parse_dt(r["planned_start"]) + timedelta(minutes=LATE_MINUTES)
+        r["late"] = r["status"] == "booked" and now > parse_dt(r["planned_start"]) + timedelta(minutes=limit)
         counts["booked" if r["status"] == "booked" else "in_progress" if r["status"] in IN_THEATRE else r["status"]] += 1
     listed = []
     for t in theatres(db, cid):
         cases = [r for r in rows if r["theatre_id"] == t["id"]]
         if t["active"] or cases:
             listed.append({"theatre": dict(t), "cases": cases})
-    return {"date": date, "previous": (chosen - timedelta(days=1)).isoformat(), "next": (chosen + timedelta(days=1)).isoformat(), "theatres": listed, "counts": counts}
+    return {"date": date, "previous": (chosen - timedelta(days=1)).isoformat(), "next": (chosen + timedelta(days=1)).isoformat(), "theatres": listed, "counts": counts,
+            "late_minutes": limit}
 
 
 def for_patient(db, cid, pid, limit=100):
@@ -422,6 +454,7 @@ def _pct(part, whole):
 def report(db, clinic, start, end):
     """Figures for every case planned from the first day to the last day, both included."""
     cid = clinic["id"]
+    limit = late_minutes(db, cid)
     first, last = _day(start), _day(end)
     if first > last:
         raise TheatreError("The first date comes after the last.")
@@ -445,7 +478,7 @@ def report(db, clinic, start, end):
             operating += actual
             planned += r["planned_minutes"]
             overruns += actual > r["planned_minutes"]
-            late += parse_dt(r["started_at"]) > parse_dt(r["planned_start"]) + timedelta(minutes=LATE_MINUTES)
+            late += parse_dt(r["started_at"]) > parse_dt(r["planned_start"]) + timedelta(minutes=limit)
             slot["done"] += 1
             slot["operating_minutes"] += actual
         else:
@@ -454,4 +487,5 @@ def report(db, clinic, start, end):
     return {"start": start, "end": end, "booked": booked, "done": done, "cancelled": cancelled, "open": still_open, "cancelled_pct": _pct(cancelled, booked),
             "cancel_reasons": reasons, "by_priority": priorities, "late_starts": late, "on_time_pct": _pct(done - late, done), "overruns": overruns,
             "overrun_pct": _pct(overruns, done), "operating_minutes": operating, "planned_minutes": planned,
-            "average_minutes": round(operating / done, 1) if done else None, "by_theatre": sorted(per.values(), key=lambda s: s["name"].lower())}
+            "average_minutes": round(operating / done, 1) if done else None, "by_theatre": sorted(per.values(), key=lambda s: s["name"].lower()),
+            "late_minutes": limit}

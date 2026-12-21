@@ -35,5 +35,11 @@
 <section class="card"><h2><a href="{{ url_for('infection.board') }}">{{ _("Isolation board") }}</a></h2>
   <p>{{ _("%(n)s people in a bed with an infection alert.", n=s.isolation.people) }}</p>
   {% if s.isolation.unsuited %}<p><span class="pill bad">{{ _("%(n)s in a room that does not suit", n=s.isolation.unsuited) }}</span></p>{% endif %}</section>
+<section class="card"><h2><a href="{{ url_for('maternity.labour_board') }}">{{ _("Maternity") }}</a></h2>
+  <p>{{ _("%(n)s women in labour.", n=s.maternity.labour) }}{% if s.maternity.labour_attention %} <span class="pill bad">{{ _("%(n)s with an alert", n=s.maternity.labour_attention) }}</span>{% endif %}</p>
+  <p><a href="{{ url_for('maternity.mews_board') }}">{{ _("%(n)s women with a maternity score to act on.", n=s.maternity.mews) }}</a>{% if s.maternity.mews_clinician %} <span class="pill bad">{{ _("%(n)s to see a clinician", n=s.maternity.mews_clinician) }}</span>{% endif %}</p></section>
+<section class="card"><h2><a href="{{ url_for('childobs.board') }}">{{ _("Children's readings") }}</a></h2>
+  <p>{{ _("%(n)s children here with readings.", n=s.children.here) }}</p>
+  {% if s.children.needs_response %}<p><span class="pill warn">{{ _("%(n)s need a response", n=s.children.needs_response) }}</span></p>{% endif %}</section>
 </div>
 {% endblock %}

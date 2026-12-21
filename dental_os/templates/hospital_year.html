@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Twelve months of hospital figures") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Twelve months of hospital figures to %(m)s", m=y.last) }}</h1>
+<p class="small no-print">{% if y.previous %}<a href="{{ url_for('wards.hospital_year', to=y.previous) }}">{{ _("A year earlier") }}</a> | {% endif %}<a href="{{ url_for('wards.hospital_year', to=y.next) }}">{{ _("One month later") }}</a> |
+  <a href="{{ url_for('wards.hospital_month', month=y.last) }}">{{ _("The month's figures") }}</a> | <a href="{{ url_for('wards.hospital_year_csv', to=y.last) }}">{{ _("Download as a spreadsheet") }}</a> |
+  <button type="button" class="link" onclick="window.print()">{{ _("Print") }}</button></p>
+<p class="muted small">{{ _("Each figure is the one the month's own page gives. A blank means there was nothing to count. Percentages are of what was counted that month.") }}</p>
+<div class="tbl-wrap"><table><tr><th>{{ _("Figure") }}</th>{% for r in y.months %}<th><a href="{{ url_for('wards.hospital_month', month=r.month) }}">{{ r.month }}</a></th>{% endfor %}</tr>
+  {% for key in y.names %}{% set ki = loop.index0 %}<tr><td>{{ _(words[key]) }}</td>{% for r in y.months %}<td>{% if r.main[ki] == '' %}-{% else %}{{ r.main[ki] }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
+</table></div>
+{% endblock %}

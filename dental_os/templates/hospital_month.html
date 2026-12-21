@@ -3,7 +3,7 @@
 {% macro v(x, unit='') %}{% if x is not none %}{{ x }}{{ unit }}{% else %}-{% endif %}{% endmacro %}
 {% block body %}
 <h1>{{ _("Hospital figures for %(m)s", m=f.month) }}</h1>
-<p class="small no-print"><a href="{{ url_for('wards.hospital_month', month=f.previous) }}">{{ _("Month before") }}</a> | <a href="{{ url_for('wards.hospital_month', month=f.next) }}">{{ _("Month after") }}</a> | <a href="{{ url_for('wards.hospital_now') }}">{{ _("Hospital at a glance") }}</a> | <button type="button" class="link" onclick="window.print()">{{ _("Print") }}</button></p>
+<p class="small no-print"><a href="{{ url_for('wards.hospital_month', month=f.previous) }}">{{ _("Month before") }}</a> | <a href="{{ url_for('wards.hospital_month', month=f.next) }}">{{ _("Month after") }}</a> | <a href="{{ url_for('wards.hospital_now') }}">{{ _("Hospital at a glance") }}</a> | <button type="button" class="link" onclick="window.print()">{{ _("Print") }}</button> | <a href="{{ url_for('wards.hospital_month_csv', month=f.month) }}">{{ _("Download as a spreadsheet") }}</a> | <a href="{{ url_for('wards.hospital_year', to=f.month) }}">{{ _("Twelve months") }}</a></p>
 <p class="muted small">{{ _("From %(s)s to %(e)s. Each figure is the one its own report gives for these days. Lab and imaging times are in UTC.", s=f.start, e=f.end) }}</p>
 <section class="card"><h2>{{ _("Beds and stays") }}</h2>
   <p>{% if f.beds.days %}{{ _("Occupancy %(p)s over %(n)s days counted.", p=v(f.beds.total.share, '%'), n=f.beds.days) }}{% else %}{{ _("No day in this range has ended yet.") }}{% endif %}</p>
@@ -18,6 +18,11 @@
 </section>
 <section class="card"><h2>{{ _("Medicines reconciliation") }}</h2>
   <p>{{ _("%(s)s inpatient stays began, %(d)s with a finished list.", s=f.medrec.stays, d=f.medrec.done) }}{% if f.medrec.in_time is not none %} {{ _("%(n)s finished within %(h)s hours.", n=f.medrec.in_time, h=f.medrec.hours) }}{% endif %}</p>
+</section>
+<section class="card"><h2><a href="{{ url_for('maternity.births', start=f.start, end=f.end) }}">{{ _("Births") }}</a></h2>
+  <p>{{ _("%(d)s deliveries, %(l)s babies born alive and %(s)s stillborn. Caesareans: %(c)s (%(cp)s).", d=f.births.deliveries, l=f.births.live, s=f.births.stillbirths, c=f.births.caesareans, cp=v(f.births.caesarean_pct, '%')) }}</p>
+  <p>{{ _("Blood loss of 500 ml or more: %(p)s. Low birth weight: %(w)s. Five-minute Apgar below 7: %(a)s.", p=f.births.pph, w=f.births.low_weight, a=f.births.low_apgar) }}
+    <a href="{{ url_for('maternity.summary', start=f.start, end=f.end) }}">{{ _("Mother and child summary") }}</a></p>
 </section>
 <section class="card"><h2>{{ _("Turnaround times") }}</h2>
   {% for key, title in (("lab", _("Lab tests")), ("imaging", _("Imaging exams"))) %}{% set t = f.turnaround[key].all %}
