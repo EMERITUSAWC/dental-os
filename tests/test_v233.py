@@ -37,14 +37,19 @@ VITALS = nd(
     obs("hr4", "8867-4", 64, when=""),
     obs("t2", "8310-5", 37.2, unit="Cel", when="2024-06-03"),
 )
+SOCIAL = nd({"resourceType": "Observation", "id": "s1", "status": "final", "subject": {"reference": "Patient/p1"},
+             "category": [{"coding": [{"code": "social-history"}]}], "code": {"coding": [{"system": L, "code": "72166-2"}]}})
 
 
 class Vitals(Move):
     def files(self):
-        return MI.files_in("export.zip", zipped({"Patient.ndjson": PATIENT, "Observation.ndjson": VITALS}))
+        return MI.files_in("export.zip", zipped({"Patient.ndjson": PATIENT, "Observation.ndjson": VITALS + SOCIAL}))
 
     def test_read_into_a_table(self):
-        rows = {f[0]: f[2] for f in self.files()}["vital signs.fhir"]
+        tables = {f[0]: f[2] for f in self.files()}
+        rows = tables["vital signs.fhir"]
+        self.assertEqual(len(rows), 10)
+        self.assertEqual(tables["other resources.fhir"], [["Observation (not a lab result)", "1"]])     # social history is not a vital sign
         self.assertEqual(rows[0], ["bp", "p1", "2024-06-01T10:15:00Z", "142", "91", "", "", "", "", ""])
         self.assertEqual(rows[2][6], "38.0")                                                           # 100.4 F is 38.0 C
         self.assertEqual(rows[3][7], "97")                                                             # the older SpO2 code is read

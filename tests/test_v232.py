@@ -16,7 +16,7 @@ def nd(*rs):
 PATIENT = nd({"resourceType": "Patient", "id": "p1", "name": [{"family": "Quaye", "given": ["Naa"]}], "birthDate": "1985-01-02"})
 OBS = nd(
     {"resourceType": "Observation", "id": "o1", "status": "final", "category": LAB, "subject": {"reference": "Patient/p1"},
-     "code": {"coding": [{"system": "http://loinc.org", "code": "718-7", "display": "Hemoglobin [Mass/volume] in Blood"}]},
+     "code": {"coding": [{"system": "urn:lab:local", "code": "HB"}, {"system": "http://loinc.org", "code": "718-7", "display": "Hemoglobin [Mass/volume] in Blood"}]},
      "valueQuantity": {"value": 9.8, "unit": "g/dL"}, "referenceRange": [{"low": {"value": 12}, "high": {"value": 16}}],
      "interpretation": [{"coding": [{"code": "L"}]}], "effectiveDateTime": "2024-03-05T08:30:00+00:00"},
     {"resourceType": "Observation", "id": "o2", "status": "amended", "category": LAB, "subject": {"reference": "Patient/p1"},
