@@ -21,6 +21,7 @@ from .stock import _begin, level
 from .timeutil import now_local, parse_dt, to_str
 
 MAX_COUNT, MAX_INTERVAL = 999999, 31
+SOURCES = {"dispense": "Dispensed", "owing": "Owed rest handed over", "theatre": "Used in theatre"}
 
 
 class CDError(Exception):
@@ -95,9 +96,30 @@ def other_items(db, cid):
 
 
 # --------------------------------------------------------------------------------------------------------------------- the lines
+_WHOM = (("dispense", """SELECT b.use_move_id AS move_id, d.patient_id, NULL AS case_id FROM dispense_batches b JOIN dispenses d ON d.id = b.dispense_id
+                         WHERE d.clinic_id = ? AND d.item_id = ?"""),
+         ("dispense", "SELECT stock_move_id AS move_id, patient_id, NULL AS case_id FROM dispenses WHERE clinic_id = ? AND item_id = ? AND stock_move_id IS NOT NULL"),
+         ("owing", """SELECT b.use_move_id AS move_id, o.patient_id, NULL AS case_id FROM owing_batches b JOIN dispense_owings o ON o.id = b.owing_id
+                      JOIN dispenses d ON d.id = o.dispense_id WHERE o.clinic_id = ? AND d.item_id = ?"""),
+         ("theatre", """SELECT b.use_move_id AS move_id, u.patient_id, u.case_id FROM theatre_use_batches b JOIN theatre_item_uses u ON u.id = b.use_id
+                        WHERE u.clinic_id = ? AND u.item_id = ?"""))
+
+
+def _whom(db, cid, item_id):
+    """For each move that supplied a person: the move id mapped to (where from, the person's id, the theatre case id)."""
+    out = {}
+    for source, sql in _WHOM:
+        for r in db.execute(sql, (cid, item_id)):
+            out.setdefault(r["move_id"], (source, r["patient_id"], r["case_id"]))
+    return out
+
+
 def lines(db, cid, item_id):
-    """Every stock move of a register item, oldest first, with the running balance, who made it and who witnessed it."""
+    """Every stock move of a register item, oldest first, with the running balance, who made it, who witnessed it and, for a move that
+    supplied a person (a dispense, an owed rest handed over, or a theatre use), who it was for."""
     _item(db, cid, item_id)
+    whom = _whom(db, cid, item_id)
+    names = {}
     out, balance = [], 0
     for r in db.execute("""SELECT m.id, m.qty, m.kind, m.moved_on, m.created_at, m.created_by, u.display_name AS made_name,
                                   w.witness_by, w.witnessed_at, wu.display_name AS witness_name
@@ -105,7 +127,11 @@ def lines(db, cid, item_id):
                            LEFT JOIN cd_witnesses w ON w.move_id = m.id LEFT JOIN users wu ON wu.id = w.witness_by
                            WHERE m.clinic_id = ? AND m.item_id = ? ORDER BY m.id""", (cid, item_id)):
         balance += r["qty"]
-        out.append({**dict(r), "balance": balance})
+        source, pid, case_id = whom.get(r["id"], (None, None, None))
+        if pid is not None and pid not in names:
+            p = db.execute("SELECT first_name, last_name FROM patients WHERE id = ? AND clinic_id = ?", (pid, cid)).fetchone()
+            names[pid] = f"{p['first_name']} {p['last_name']}" if p else ""
+        out.append({**dict(r), "balance": balance, "source": source, "patient_id": pid, "patient_name": names.get(pid, ""), "case_id": case_id})
     return out
 
 
