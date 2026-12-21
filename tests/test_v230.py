@@ -47,11 +47,23 @@ CONDITIONS = nd(
     {"resourceType": "Condition", "id": "c6", "subject": {"reference": "Patient/p1"}, "code": {"coding": [{"system": ICD, "code": "Z99"}]},
      "clinicalStatus": {"coding": [{"code": "entered-in-error"}]}},
 )
+MEDICINES = nd(
+    {"resourceType": "MedicationStatement", "id": "m1", "subject": {"reference": "Patient/p1"}, "status": "active",
+     "medicationCodeableConcept": {"coding": [{"display": "Metformin 500 mg tablet"}]}, "dosage": [{"text": "One twice a day"}]},
+    {"resourceType": "MedicationRequest", "id": "m2", "subject": {"reference": "Patient/p1"}, "status": "unknown",
+     "medicationCodeableConcept": {"text": "Amlodipine 5 mg"}, "dosageInstruction": [{"text": "One each morning"}]},
+    {"resourceType": "MedicationStatement", "id": "m3", "subject": {"reference": "Patient/p1"}, "status": "completed",
+     "medicationCodeableConcept": {"text": "Amoxicillin 500 mg"}},
+    {"resourceType": "MedicationRequest", "id": "m4", "subject": {"reference": "Patient/p1"}, "status": "draft",
+     "medicationCodeableConcept": {"text": "Ibuprofen"}},
+    {"resourceType": "MedicationStatement", "id": "m5", "subject": {"reference": "Patient/p1"}, "status": "active"},
+)
 OTHER = nd({"resourceType": "Observation", "id": "o1"}, {"resourceType": "Observation", "id": "o2"}, {"resourceType": "Encounter", "id": "e1"})
 
 
 def export():
-    return zipped({"Patient.ndjson": PATIENTS, "AllergyIntolerance.ndjson": ALLERGIES, "Condition.ndjson": CONDITIONS, "Observation.ndjson": OTHER})
+    return zipped({"Patient.ndjson": PATIENTS, "AllergyIntolerance.ndjson": ALLERGIES, "Condition.ndjson": CONDITIONS, "Observation.ndjson": OTHER,
+                   "MedicationStatement.ndjson": MEDICINES})
 
 
 class Fhir(Move):
@@ -63,16 +75,20 @@ class Fhir(Move):
 
     def test_the_export_is_read_into_tables(self):
         files = self.files()
-        self.assertEqual([f[0] for f in files], ["patients.fhir", "allergies.fhir", "diagnoses.fhir", "other resources.fhir"])
+        self.assertEqual([f[0] for f in files], ["patients.fhir", "allergies.fhir", "diagnoses.fhir", "medicines.fhir", "other resources.fhir"])
         self.assertEqual({f["name"]: f["kind"] for f in MI.describe(files)},
-                         {"patients.fhir": "patients", "allergies.fhir": "allergies", "diagnoses.fhir": "diagnoses", "other resources.fhir": None})
+                         {"patients.fhir": "patients", "allergies.fhir": "allergies", "diagnoses.fhir": "diagnoses", "medicines.fhir": "medicines",
+                          "other resources.fhir": None})
         p1 = files[0][2][0]
         self.assertEqual(p1, ["p1", "Akosua Ama", "Mensah", "1990-03-04", "Female", "0244000111", "0302123456", "akosua@example.com",
                               "12 Ring Road", "Accra", "active"])                                       # the official name, the mobile first
         self.assertEqual(files[0][2][1][-1], "deceased")
         self.assertEqual(files[1][2][0], ["a1", "p1", "Penicillin", "Hives, Wheeze", "high"])
         self.assertEqual(files[2][2][2][2], "")                                                        # no ICD-10 coding
-        self.assertEqual(files[3][2], [["Encounter", "1"], ["Observation", "2"]])
+        self.assertEqual(files[3][2][:2], [["m1", "p1", "Metformin 500 mg tablet", "One twice a day", "active"],
+                                           ["m3", "p1", "Amoxicillin 500 mg", "", "completed"]])   # statements, then requests
+        self.assertEqual(len(files[3][2]), 5)
+        self.assertEqual(files[4][2], [["Encounter", "1"], ["Observation", "2"]])
         self.assertEqual(MI.files_in("Patient.ndjson", PATIENTS.encode())[0][0], "patients.fhir")
 
     def test_a_broken_line_is_refused(self):
@@ -100,15 +116,19 @@ class Fhir(Move):
                                                          WHERE patient_id = ? ORDER BY code""", (ak["id"],))]
         self.assertEqual(probs, [("E11.9", "Type 2 diabetes mellitus without complications", "2019-05-01", "active", None),
                                  ("I10", "I10", None, "active", None), ("J18.9", "Pneumonia", None, "resolved", "2024-02-10")])
-        self.assertEqual(res["skipped"], {"Diagnoses with no ICD-10 code": 1, "Diagnoses entered in error": 1})
+        self.assertEqual(res["skipped"], {"Diagnoses with no ICD-10 code": 1, "Diagnoses entered in error": 1, "Medicines no longer taken": 1,
+                                          "Medicines entered in error or never issued": 1})
+        meds = self.conn.execute("SELECT medications FROM medical_history WHERE patient_id = ?", (ak["id"],)).fetchone()[0]
+        self.assertEqual(meds, "Metformin 500 mg tablet (One twice a day); Amlodipine 5 mg (One each morning)")
+        self.assertIn(("medicines", "A medicine with no name."), [(p["kind"], p["text"]) for p in res["problems"]])
         self.assertEqual([c for c in res["count"] if c["kind"] == "diagnoses"][0]["matched"], 1)
         self.assertEqual([(p["kind"], p["text"]) for p in res["problems"]][:2],
                          [("allergies", "An allergy with no substance named. Check it in the old system."),
                           ("allergies", "The patient is not in the patient file.")])                # allergies come first
-        self.assertEqual(res["problems"][2]["kind"], "patients")
+        self.assertEqual(res["problems"][2]["kind"], "patients")                                      # then in the order read
         self.assertEqual(res["left_files"], [{"name": "other resources.fhir", "rows": 2, "why": "unknown", "missing": []}])
         again = MI.run(self.conn, self.c(), 1, self.files(), keep=True)                                # the same export again adds nothing
-        self.assertEqual((again["counts"]["patients"], again["counts"]["allergies"], again["counts"]["diagnoses"]), (0, 0, 0))
+        self.assertEqual((again["counts"]["patients"], again["counts"]["allergies"], again["counts"]["diagnoses"], again["counts"]["medicines"]), (0, 0, 0, 0))
         self.assertEqual((again["already"]["patients"], again["already"]["allergies"], again["already"]["diagnoses"]), (2, 2, 4))
         self.assertEqual(self.conn.execute("SELECT allergies FROM medical_history WHERE patient_id = ?", (ak["id"],)).fetchone()[0], hist)
 
