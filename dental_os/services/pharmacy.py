@@ -3,7 +3,7 @@ pharmacist then dispenses one prescription item: the stock goes down, the price 
 when it is above zero, and a record says what was handed over. The quantity and price are copied onto that record, so a later price change
 never changes it. An item has one live dispense at a time. A manager can take a dispense back: the stock comes back and the charge is voided,
 and the item can then be dispensed again. A controlled medicine can only be dispensed by a manager.
-From version 0.212 the price is the clinic's price in force on the day (services/drugprices.py), not only the single price of the set-up.
+From version 0.219 the price is the clinic's price in force on the day (services/drugprices.py), not only the single price of the set-up.
 The money goes through the ordinary account, so a closed accounting period refuses a charge dated inside it.
 Audit entries say what happened and never carry words typed by anyone.
 
@@ -127,7 +127,7 @@ def dispense(db, clinic, user, item_id, qty, reason=None):
         if len(kept_reason) < REASON_MIN:
             raise PharmacyError(STOP_REASON)
     today = _today(clinic).isoformat()
-    price = drugprices.clinic_price_on(db, cid, item["drug_id"], today)      # 0.212: the clinic's price in force today
+    price = drugprices.clinic_price_on(db, cid, item["drug_id"], today)      # 0.219: the clinic's price in force today
     amount = qty * price
     if amount:
         periodlock.check(db, clinic, today, PharmacyError)

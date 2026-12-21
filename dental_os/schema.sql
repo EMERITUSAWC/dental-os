@@ -5798,7 +5798,7 @@ CREATE TABLE IF NOT EXISTS turnaround_targets (
   minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 10080),
   UNIQUE (clinic_id, kind, priority)
 );
--- 0.212 medicine prices: the clinic's price of one unit from a given day. No row before the first day: the single price of drug_stock applies.
+-- 0.219 medicine prices: the clinic's price of one unit from a given day. No row before the first day: the single price of drug_stock applies.
 CREATE TABLE IF NOT EXISTS drug_price_changes (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),
@@ -5811,7 +5811,7 @@ CREATE TABLE IF NOT EXISTS drug_price_changes (
 );
 CREATE INDEX IF NOT EXISTS idx_drug_price_changes_drug ON drug_price_changes(clinic_id, drug_id, effective_from);
 
--- 0.212 medicine prices: what a payer allows for one unit of a medicine from a given day. No row: claims use the clinic's price.
+-- 0.219 medicine prices: what a payer allows for one unit of a medicine from a given day. No row: claims use the clinic's price.
 CREATE TABLE IF NOT EXISTS payer_drug_prices (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),

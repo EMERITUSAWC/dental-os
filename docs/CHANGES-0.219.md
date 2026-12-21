@@ -1,4 +1,4 @@
-# Changes in 0.212: medicine prices by day and by payer
+# Changes in 0.219: medicine prices by day and by payer
 
 Since 0.83 a medicine has one price for a unit. It could not start on a day, so a rise on the first of the month had to be typed in at
 midnight, and a payer such as the NHIA could not have its own price for a medicine. This version adds both, using the same pattern that
@@ -28,7 +28,7 @@ treatment, bed and tariff prices already use (0.131, 0.132, 0.134, 0.196).
 - The new tables `drug_price_changes` and `payer_drug_prices` hold no patient data and are in `privacy.NOT_RECORDS`. Both have `clinic_id` and
   code filters by it.
 - A claim for ordinary treatment is untouched: it still works from the payer's price for the procedure code.
-- New French file `i18n_fr_staff212.py`. Service code: `services/drugprices.py`. `benefits.line` takes an optional `allowed_p`.
+- New French file `i18n_fr_staff219.py`. Service code: `services/drugprices.py`. `benefits.line` takes an optional `allowed_p`.
 
 ## Not in this version
 

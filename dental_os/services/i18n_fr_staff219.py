@@ -1,6 +1,6 @@
-"""French for version 0.212: medicine prices by day and by payer."""
+"""French for version 0.219: medicine prices by day and by payer."""
 
-STAFF212 = {
+STAFF219 = {
     'Prices by day and by payer': 'Prix par jour et par payeur',
     "A price that starts on a day replaces the single price from that day. A person is charged the clinic's price in force on the day the medicine is handed over, and a payer's price is used only when claiming. Before the first day, the single price above is used. Charges and claims already made never change.":
         'Un prix qui commence un jour remplace le prix unique à partir de ce jour. La personne est facturée au prix de la clinique en vigueur le jour de la remise du médicament, et le prix d’un payeur sert seulement à la demande de remboursement. Avant le premier jour, le prix unique ci-dessus est utilisé. Les facturations et les demandes déjà faites ne changent jamais.',
@@ -18,7 +18,7 @@ STAFF212 = {
     'There are no payers yet. Add one under Insurance.': 'Il n’y a pas encore de payeur. Ajoutez-en un sous Assurance.',
 }
 
-MESSAGES212 = {
+MESSAGES219 = {
     'Price saved.': 'Prix enregistré.',
     'Price removed.': 'Prix retiré.',
     'Payer price saved.': 'Prix du payeur enregistré.',

@@ -1,4 +1,4 @@
-"""v0.212: medicine prices by payer and start day. A medicine had one flat price per unit. Now a manager can give the clinic's price for a
+"""v0.219: medicine prices by payer and start day. A medicine had one flat price per unit. Now a manager can give the clinic's price for a
 medicine a start day (a rise on the first of the month), and can give a payer such as the NHIA its own price for a medicine from a day.
 A dispense is charged at the clinic's price in force on the day it is handed over, and keeps that price for ever. A claim for a dispensed
 medicine works from the payer's price in force on the day it was handed over, for the number of units handed over; with no payer price,
