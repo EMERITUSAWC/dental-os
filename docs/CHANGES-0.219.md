@@ -40,5 +40,14 @@ treatment, bed and tariff prices already use (0.131, 0.132, 0.134, 0.196).
 
 ## What was checked
 
-See the pull request for what was run and what printed. This note is written before the whole suite has been run; the pull request says what
-was and was not verified.
+All with made-up data. Nothing was run against a real clinic, a real payer or a real patient.
+
+- `tests.test_v219` (78 tests): passes on SQLite and on PostgreSQL 16.
+- Break tests: 66 deliberate breaks of the new code (price lookups, ordering, day checks, the zero price, the clinic and payer filters, audit entries,
+  the page, the schema checks). 65 are caught by a test. One is a no-op change (a stricter date pattern that the next line already enforces).
+  Seven gaps in my first tests were found this way and closed with new tests.
+- Whole suite on the tree built on main at 0.211 (200 modules, 3,965 tests): all OK on SQLite. On PostgreSQL all OK except `tests.test_v14`, the one
+  expected failure on a server without ICU.
+- After that, main moved to 0.218 and this step became 0.219. The merge was checked with `tests.test_v09`, `test_v10`, `test_v66` and the scheduling
+  tests of `test_v219`. The whole suite on the final merged tree is not part of this note: the pull request says whether it has finished.
+- Not checked: the new pharmacy set-up section in a real browser, and any clinical or price list content (none is shipped).
