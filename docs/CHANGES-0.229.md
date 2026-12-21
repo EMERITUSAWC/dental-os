@@ -6,6 +6,7 @@ Since 0.83 a controlled medicine can only be dispensed by a manager, and since 0
 
 - A manager puts a stock item on the register. The register page lists items linked to a medicine marked controlled that are not on it yet.
 - Every stock move of an item on the register is a line, whichever screen made it: received, dispensed, used in theatre, wasted, corrected or counted. Each line shows the date, what happened, the quantity, the running balance and who made it. A line that supplied a person (a dispense, an owed rest handed over, or a theatre use) shows who it was for, linked to their record.
+- Lines from before the item was put on the register are shown, with the balance, marked "Before the register", and need no witness, so an item with a long history does not fill the list of lines waiting for a witness. (Added on the 0.233 branch.)
 - A second member of the clinical staff witnesses a line, signed in as themselves. The person who made the move cannot witness it, and a line is witnessed once. The register shows how many lines wait for a witness.
 - A stock check: one person counts what is on the shelf; the book balance is kept beside it; a second person, signed in as themselves, confirms it. A difference is shown on the check. A check never changes the stock: a manager corrects the stock in the usual way, and that correction becomes a line too.
 - A manager can set how often each item should be checked (1 to 31 days). An item not confirmed within that time shows "Check due". No interval is built in.

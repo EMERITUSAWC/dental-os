@@ -74,7 +74,8 @@ class Register(Base):
         rows = CD.lines(self.conn, 1, self.item)
         self.assertEqual([(r["kind"], r["qty"], r["balance"]) for r in rows], [("receive", 20, 20), ("use", -3, 17), ("use", -2, 15)])
         self.assertEqual([r["made_name"] for r in rows], ["Mgr", "Dent", "Asst"])
-        self.assertEqual(len(CD.unwitnessed(self.conn, 1)), 3)
+        self.assertEqual([r["before_register"] for r in rows], [True, False, False])                   # the delivery came before
+        self.assertEqual(len(CD.unwitnessed(self.conn, 1)), 2)
         self.assertEqual(CD.unwitnessed(self.conn, 2), [])
         with self.assertRaises(CD.CDError):
             CD.lines(self.conn, 2, self.item)
@@ -110,14 +111,16 @@ class Register(Base):
         self.conn.commit()
         glove = self.conn.execute("SELECT id FROM stock_moves WHERE item_id = ?", (plain,)).fetchone()[0]
         self.assertIn("not found", self.no(CD.witness, self.user("asst"), glove, now=NOW))           # not on the register
+        self.assertIn("before the item was on the register", self.no(CD.witness, self.user("dent"), first, now=NOW))
+        later = self.use(1, who="asst")
         CD.witness(self.conn, self.clinic, self.user("asst"), used, now=NOW)
-        CD.witness(self.conn, self.clinic, self.user("dent"), first, now=NOW)
+        CD.witness(self.conn, self.clinic, self.user("dent"), later, now=NOW)
         self.conn.commit()
         self.assertIn("already witnessed", self.no(CD.witness, self.user("mgr"), used, now=NOW))
         rows = CD.lines(self.conn, 1, self.item)
-        self.assertEqual([(r["witness_name"], r["witnessed_at"]) for r in rows], [("Dent", "2026-12-08 10:00"), ("Asst", "2026-12-08 10:00")])
+        self.assertEqual([(r["witness_name"], r["witnessed_at"]) for r in rows], [(None, None), ("Asst", "2026-12-08 10:00"), ("Dent", "2026-12-08 10:00")])
         self.assertEqual(CD.unwitnessed(self.conn, 1), [])
-        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'cd.witness' ORDER BY id")], ["use", "receive"])
+        self.assertEqual([r[0] for r in self.conn.execute("SELECT detail FROM audit_log WHERE action = 'cd.witness' ORDER BY id")], ["use", "use"])
 
     def test_a_stock_check(self):
         self.add()
@@ -203,14 +206,18 @@ class Pages(Base):
         self.assertIn("Morphine 10 mg ampoule", page)
         self.assertNotIn("Put a stock item on the register", page)
         self.assertIn("Put a stock item on the register", self.page(mgr, "/cd"))
-        move = self.conn.execute("SELECT id FROM stock_moves WHERE item_id = ?", (self.item,)).fetchone()[0]
+        first = self.conn.execute("SELECT id FROM stock_moves WHERE item_id = ?", (self.item,)).fetchone()[0]
+        self.assertIn("Before the register", self.page(dent, f"/cd/item/{self.item}"))
+        self.assertNotIn(f"/cd/line/{first}/witness", self.page(dent, f"/cd/item/{self.item}"))
+        move = ST.move(self.conn, self.clinic, 1, self.item, "use", 1)
+        self.conn.commit()
         self.assertNotIn(f"/cd/line/{move}/witness", self.page(mgr, f"/cd/item/{self.item}"))           # the maker sees no button
         self.assertIn(f"/cd/line/{move}/witness", self.page(dent, f"/cd/item/{self.item}"))
         out = self.post(dent, f"/cd/line/{move}/witness", {"item_id": str(self.item)}, follow_redirects=True).get_data(as_text=True)
         self.assertIn("The line is witnessed.", out)
         out = self.post(dent, f"/cd/item/{self.item}/check", {"counted": "x"}, follow_redirects=True).get_data(as_text=True)
         self.assertIn("whole number from 0 to 999999", out)
-        self.post(dent, f"/cd/item/{self.item}/check", {"counted": "19"})
+        self.post(dent, f"/cd/item/{self.item}/check", {"counted": "18"})
         k = self.conn.execute("SELECT id FROM cd_checks").fetchone()[0]
         page = self.page(asst, f"/cd/item/{self.item}")
         self.assertIn("Differs by -1", page)
