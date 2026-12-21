@@ -38,12 +38,15 @@
     <label for="ad-t">{{ _("Time") }}</label><input id="ad-t" type="datetime-local" name="at" value="{{ now }}" max="{{ now }}">
     <label for="ad-d">{{ _("Drug") }}</label><input id="ad-d" name="drug" maxlength="60">
     <label for="ad-q">{{ _("Dose") }}</label><input id="ad-q" name="dose" maxlength="30">
+    {% if stock_drugs %}<label for="ad-i">{{ _("Taken from stock") }}</label><select id="ad-i" name="item_id"><option value="">{{ _("Not from stock") }}</option>
+      {% for s in stock_drugs %}<option value="{{ s.item_id }}">{{ s.name }}</option>{% endfor %}</select>
+    <label for="ad-n">{{ _("How many") }}</label><input id="ad-n" name="qty" inputmode="numeric" size="3" value="1">{% endif %}
     <button type="submit">{{ _("Record the drug") }}</button></form>{% endif %}
   {% if a.readings %}<div class="tbl-wrap"><table><tr><th>{{ _("Time") }}</th><th>SpO₂</th><th>{{ _("Heart rate") }}</th><th>{{ _("Blood pressure") }}</th><th>EtCO₂</th><th>{{ _("Temperature (°C)") }}</th></tr>
     {% for x in a.readings %}<tr><td class="nw">{{ x.at }}</td><td>{{ x.spo2 }}</td><td>{{ x.heart_rate }}</td><td>{% if x.systolic %}{{ x.systolic }}/{{ x.diastolic }}{% endif %}</td>
       <td>{{ x.etco2 if x.etco2 is not none else "" }}</td><td>{{ x.temp if x.temp is not none else "" }}</td></tr>{% endfor %}</table></div>{% endif %}
   {% if a.drugs %}<div class="tbl-wrap"><table><tr><th>{{ _("Time") }}</th><th>{{ _("Drug") }}</th><th>{{ _("Dose") }}</th></tr>
-    {% for d in a.drugs %}<tr><td class="nw">{{ d.at }}</td><td>{{ d.drug }}</td><td>{{ d.dose }}</td></tr>{% endfor %}</table></div>{% endif %}</section>
+    {% for d in a.drugs %}<tr><td class="nw">{{ d.at }}</td><td>{{ d.drug }}{% if d.stock_item %}<br><span class="muted small">{{ _("%(n)s of %(item)s from stock", n=d.stock_qty, item=d.stock_item) }}{% if d.stock_status == 'returned' %} ({{ _("taken back") }}){% endif %}</span>{% endif %}</td><td>{{ d.dose }}</td></tr>{% endfor %}</table></div>{% endif %}</section>
 <section class="card"><h2>{{ _("End and handover") }}</h2>
   {% if not r.emerged_at %}<form method="post" action="{{ url_for('theatre.an_end', cid=c.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <label for="ae-t">{{ _("Time") }}</label><input id="ae-t" type="datetime-local" name="at" value="{{ now }}" max="{{ now }}">

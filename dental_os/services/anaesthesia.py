@@ -184,7 +184,8 @@ def add_reading(db, clinic, user, case_id, spo2, heart_rate, systolic=None, dias
     return rid
 
 
-def add_drug(db, clinic, user, case_id, drug, dose, at=None, now=None):
+def add_drug(db, clinic, user, case_id, drug, dose, at=None, now=None, item_id=None, qty=None):
+    """Record a drug given. With item_id (a consumable on the theatre price list) and qty, it is also taken from stock (0.227)."""
     cid, now = clinic["id"], _now(clinic, now)
     _clinical(user)
     _case(db, cid, case_id)
@@ -194,8 +195,16 @@ def add_drug(db, clinic, user, case_id, drug, dose, at=None, now=None):
     dose = _text(dose, MAX_DOSE, "Keep the dose to 30 characters or fewer.")
     if not drug or not dose:
         raise TheatreError("Give the drug and the dose.")
-    did = db.execute("INSERT INTO anaesthetic_drugs(clinic_id, record_id, at, drug, dose, recorded_by) VALUES (?,?,?,?,?,?)",
-                     (cid, rec["id"], to_str(when), drug, dose, user["id"])).lastrowid
+    use_id = None
+    if item_id is not None:
+        from . import theatreitems as TI
+        price = db.execute("SELECT kind FROM theatre_item_prices WHERE clinic_id = ? AND item_id = ? AND active = 1", (cid, item_id)).fetchone() \
+            if _id(item_id) else None
+        if not price or price["kind"] != "consumable":
+            raise TheatreError("Pick a consumable from the theatre price list for the stock.")
+        use_id = TI.use(db, clinic, user, case_id, item_id, qty, now=now)
+    did = db.execute("INSERT INTO anaesthetic_drugs(clinic_id, record_id, at, drug, dose, recorded_by, theatre_use_id) VALUES (?,?,?,?,?,?,?)",
+                     (cid, rec["id"], to_str(when), drug, dose, user["id"], use_id)).lastrowid
     audit.log(db, cid, user["id"], "anaesthesia.drug", "theatre_case", case_id, "")
     return did
 
@@ -270,7 +279,9 @@ def for_case(db, clinic, case_id, now=None):
     if not rec:
         return {"record": None, "readings": [], "drugs": [], "gaps": [], "missing": missing(None)}
     readings = [dict(r) for r in db.execute("SELECT * FROM anaesthetic_readings WHERE clinic_id = ? AND record_id = ? ORDER BY at", (cid, rec["id"]))]
-    drugs = [dict(d) for d in db.execute("SELECT * FROM anaesthetic_drugs WHERE clinic_id = ? AND record_id = ? ORDER BY at, id", (cid, rec["id"]))]
+    drugs = [dict(d) for d in db.execute("""SELECT d.*, u.qty AS stock_qty, u.status AS stock_status, si.name AS stock_item FROM anaesthetic_drugs d
+                                             LEFT JOIN theatre_item_uses u ON u.id = d.theatre_use_id LEFT JOIN stock_items si ON si.id = u.item_id
+                                             WHERE d.clinic_id = ? AND d.record_id = ? ORDER BY d.at, d.id""", (cid, rec["id"]))]
     gaps = []
     if rec["induced_at"]:
         gaps = bp_gaps(readings, rec["induced_at"], rec["emerged_at"] or to_str(now.replace(second=0, microsecond=0)))
