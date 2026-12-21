@@ -497,6 +497,24 @@ class Pages(T83.Pages):
         self.assertIn("Not yet", html)
         self.assertRegex(html, r"Price today[^<]*:\s*[^<]*3\.00")
 
+    def test_a_price_that_starts_today_is_not_marked_as_not_yet_started(self):
+        self.linked("Amoxicillin", "2")
+        mgr = self.login("mgr")
+        self.post(mgr, "/pharmacy/prices", {"drug_id": self.drug["Amoxicillin"], "effective_from": self.day(), "unit_price": "3"})
+        self.post(mgr, "/pharmacy/payer-prices", {"payer_id": self.payer, "drug_id": self.drug["Amoxicillin"], "effective_from": self.day(), "unit_price": "1"})
+        self.assertNotIn("Not yet", self.page(mgr, "/pharmacy/setup"))
+        self.post(mgr, "/pharmacy/payer-prices", {"payer_id": self.payer, "drug_id": self.drug["Amoxicillin"], "effective_from": self.day(1), "unit_price": "1"})
+        self.assertIn("Not yet", self.page(mgr, "/pharmacy/setup"))
+
+    def test_a_payer_that_is_switched_off_is_not_offered_on_the_page(self):
+        self.linked("Amoxicillin", "2")
+        mgr = self.login("mgr")
+        INS.save_payer(self.conn, self.clinic, 1, None, "Dormant scheme", "insurer", False, None, None, None, active=False)
+        self.conn.commit()
+        html = self.page(mgr, "/pharmacy/setup")
+        self.assertIn("Test scheme", html)
+        self.assertNotIn("Dormant scheme", html)
+
     def test_staff_words_are_shown_as_plain_text(self):
         self.linked("Amoxicillin", "2")
         mgr = self.login("mgr")
