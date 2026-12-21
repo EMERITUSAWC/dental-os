@@ -87,6 +87,43 @@ class Rota(Base):
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM ward_shift_swaps").fetchone()[0], 0)
 
 
+class Edges(Rota):
+    def test_copying_edges(self):
+        n1, n2, n3 = (self.user(x)["id"] for x in ("nurse1", "nurse2", "nurse3"))
+        self.shift("nurse1", start=-60, end=660)
+        mw = S.add_shift(self.conn, self.clinic, self.user(), self.wid, n2, "midwife", t(60 * 24), t(60 * 24 + 600), now=NOW)
+        gone = self.shift("nurse3", start=60 * 48, end=60 * 48 + 600)
+        S.cancel_shift(self.conn, self.clinic, self.user(), gone, "sick", now=NOW)
+        self.shift("nurse3", start=60 * 24 * 7 - 600, end=60 * 24 * 7 - 60)                             # day 7 at 00:00 is the next week
+        self.shift("nurse1", start=60 * 24 * 7 - 600, end=60 * 24 * 7 - 60)                             # ends as the copy starts: no clash
+        self.shift("nurse1", start=60 * 24 * 7 + 660, end=60 * 24 * 7 + 1000)                            # starts as the copy ends: no clash
+        cancelled_then = self.shift("nurse2", start=60 * 24 * 8, end=60 * 24 * 8 + 600)
+        S.cancel_shift(self.conn, self.clinic, self.user(), cancelled_then, "leave", now=NOW)            # a cancelled shift is no clash
+        self.conn.commit()
+        out = self.copy(1)
+        self.assertEqual(out, {"added": 2, "clash": 0, "too_far": 0})                                    # day 7 at 00:00 is left out
+        got = self.rows()
+        self.assertIn((n2, "midwife", t(60 * 24, days=7), t(60 * 24 + 600, days=7)), got)
+        self.assertNotIn(n3, [r[0] for r in got if r[2] >= t(60 * 24 * 9)])                             # the cancelled one is not copied
+        del mw
+
+    def test_swap_edges(self):
+        other = self.ward("Ward B")
+        self.conn.commit()
+        a = self.shift("nurse1", start=60, end=600)
+        b = self.shift("nurse2", start=60, end=600, wid=other)                                          # the same hours on another ward
+        S.swap(self.conn, self.clinic, self.user(), a, b, now=NOW)
+        self.conn.commit()
+        self.assertEqual(S.get(self.conn, 1, a)["user_id"], self.user("nurse2")["id"])
+        c = self.shift("nurse3", start=60 * 24, end=60 * 24 + 600)
+        self.shift("nurse3", start=120, end=300, wid=other)                                             # nurse 3 is busy during a
+        self.assertIn("two shifts at once", self.srefused(S.swap, self.user(), a, c))
+        d = self.shift("nurse1", start=60 * 72, end=60 * 72 + 600)
+        S.cancel_shift(self.conn, self.clinic, self.user(), d, "sick", now=NOW)
+        self.conn.commit()
+        self.assertIn("cancelled shift", self.srefused(S.swap, self.user(), c, d))
+
+
 class Pages(Base):
     def test_the_page(self):
         from dental_os.services.timeutil import now_local
