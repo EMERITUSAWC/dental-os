@@ -4,8 +4,9 @@ protection against private addresses are the webhook ones; this file only does t
   render(): turn a queued webhook message into the HL7 message for it, just before it is sent.
   read_ack(): read the receiver's reply, so a reply that says "rejected" is never counted as delivered.
 
-Only what the webhook messages already carry goes out: the patient's name, date of birth, sex, phone, email and address, and for an
-appointment its time, length, kind and dentist. Never clinical notes, the reason a visit was broken, or message text."""
+Only what the webhook messages already carry goes out: the patient's name, date of birth, sex, phone, email and address, for an
+appointment its time, length, kind and dentist, and for a stay in hospital (0.220) the kind of visit, the ward and bed, the times, the doctor
+and how the person left. Never clinical notes, the reason a visit was broken, the reason for a visit, or message text."""
 import json
 import re
 
@@ -16,7 +17,11 @@ HL7_EVENTS = {
     "patient.updated": "A patient's details changed (ADT A08)",
     "appointment.booked": "An appointment was booked or moved (SIU S12)",
     "appointment.updated": "An appointment was changed, completed, missed or cancelled (SIU S14, S15 or S26)",
+    "visit.admitted": "A person was admitted: an inpatient, day case or emergency arrival (ADT A01)",
+    "visit.transferred": "A person was given a bed or moved to another bed or ward (ADT A02)",
+    "visit.discharged": "A person was sent home or left (ADT A03)",
 }
+H_STAY = {"visit.admitted": "A01", "visit.transferred": "A02", "visit.discharged": "A03"}
 MIME = "application/hl7-v2"
 SENDER_NOTE_LIMIT = 200
 
@@ -72,7 +77,17 @@ def render(db, delivery, clinic, now=None):
         else:
             sched = H.siu_status(data.get("status"), data.get("break_reason"))[1] or "S14"
         return H.siu_s12(data, patient, clinic, provider["name"] if provider else "", cid, now, event=sched)
-    raise Unsendable("This kind of event has no HL7 form. Only patient and appointment events can be sent as HL7.")
+    if event in H_STAY:
+        data = _payload(delivery)
+        patient = _patient(db, delivery["clinic_id"], data.get("patient_id"))
+        provider = db.execute("SELECT name FROM providers WHERE id = ? AND clinic_id = ?", (data.get("provider_id"), delivery["clinic_id"])).fetchone() \
+            if data.get("provider_id") else None
+        stay = dict(data, provider=provider["name"] if provider else "")
+        try:
+            return H.adt_visit(H_STAY[event], patient, clinic, stay, cid, now)
+        except ValueError as e:
+            raise Unsendable(str(e))
+    raise Unsendable("This kind of event has no HL7 form. Only patient, appointment and hospital stay events can be sent as HL7.")
 
 
 def read_ack(body):

@@ -560,6 +560,49 @@ def adt_a04(patient, clinic, control_id, now=None, event="A04", processing="P"):
     ])
 
 
+# A stay in hospital (version 0.220). ADT^A01 admit, A02 transfer (a bed or a ward), A03 discharge.
+STAY_EVENTS = {"A01": "admitted", "A02": "moved to another bed or ward", "A03": "discharged"}
+PATIENT_CLASS = {"inpatient": "I", "day_case": "I", "emergency": "E"}        # HL7 table 0004 (an outpatient visit sends nothing)
+# How the person left, in HL7 table 0112 (the UB-04 codes). Leaving without being seen or leaving early has no honest code, so it is left empty.
+DISCHARGE_CODE = {"home": "01", "referred": "05", "transferred": "02", "admitted": "09", "left_against_advice": "07",
+                  "left_without_being_seen": "", "left_early": "", "died": "20"}
+
+
+def _place(ward, bed):
+    return [ward or "", "", bed or ""] if (ward or bed) else ""
+
+
+def adt_visit(event, patient, clinic, visit, control_id, now=None, processing="P"):
+    """A person admitted (A01), moved (A02) or sent home (A03). `visit` is a dict with visit_id, visit_type, ward, bed, arrived_at, at, and for
+    a move prior_ward and prior_bed, and for a discharge ended_at and disposition. Names, places and times only: never why they came,
+    the note, the place a member of staff typed or the triage level."""
+    if event not in STAY_EVENTS:
+        raise ValueError("event must be one of " + ", ".join(STAY_EVENTS))
+    cls = PATIENT_CLASS.get(visit.get("visit_type"))
+    if not cls:
+        raise ValueError("Only an inpatient, day case or emergency visit has a stay to report.")
+    if event == "A03" and not visit.get("ended_at"):
+        raise ValueError("A discharge needs the time the person left.")
+    code = f"CLINIC{clinic['id']}"
+    at = to_hl7_ts(visit.get("at") or visit.get("arrived_at") or "")
+    left = to_hl7_ts(visit.get("ended_at") or "") if event == "A03" else ""
+    fields = {1: "1", 2: cls, 3: _place(visit.get("ward"), visit.get("bed")), 19: str(visit.get("visit_id") or ""),
+              44: to_hl7_ts(visit.get("arrived_at") or "")}
+    if visit.get("provider"):
+        fields[7] = ["", visit["provider"]]
+    if event == "A02":
+        fields[6] = _place(visit.get("prior_ward"), visit.get("prior_bed"))
+    if event == "A03":
+        fields[36] = DISCHARGE_CODE.get(visit.get("disposition") or "", "")
+        fields[45] = left
+    return join([
+        _msh(("DENTALOS", clinic["name"]), ("", ""), "ADT", event, control_id, now, processing=processing),
+        segment_at("EVN", {1: event, 2: now_ts(now), 6: left or at}),
+        _pid(patient, code),
+        segment_at("PV1", fields),
+    ])
+
+
 SIU_EVENTS = {"S12": "new booking", "S14": "changed", "S15": "cancelled", "S26": "patient did not come"}
 SIU_STATUS = {"scheduled": "Booked", "complete": "Complete", "cancelled": "Cancelled", "missed": "Noshow",
               "planned": "Pending", "unscheduled": "Pending", "asap": "Waitlist"}          # HL7 table 0278 (filler status)

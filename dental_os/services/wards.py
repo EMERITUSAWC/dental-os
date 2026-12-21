@@ -6,7 +6,7 @@ this code were bypassed), a bed or ward that is out of use cannot be given, a be
 outpatient visit does not use a bed, and a visit that finishes always releases its bed, at the minute the person left.
 Ward names are used once in a clinic and bed labels once in a ward, whatever the letter case.
 Audit entries say what happened and never carry the names that were typed."""
-from . import audit, visits as V
+from . import audit, stayhl7, visits as V
 from .timeutil import now_local, parse_dt, to_str
 
 KINDS = {"general": "General", "surgical": "Surgical", "maternity": "Maternity", "paediatric": "Paediatric", "intensive_care": "Intensive care",
@@ -222,6 +222,7 @@ def assign(db, clinic, user_id, visit_id, bed_id, now=None):
     sid = db.execute("INSERT INTO bed_stays(clinic_id, visit_id, bed_id, started_at, created_by) VALUES (?,?,?,?,?)",
                      (cid, visit_id, bed_id, stamp, user_id)).lastrowid
     audit.log(db, cid, user_id, "bed.assign", "visit", visit_id, visit["visit_type"])
+    stayhl7.emit(db, cid, "visit.transferred", visit_id, stamp, prior=("", ""))                           # 0.220: the first bed
     return sid
 
 
@@ -238,9 +239,11 @@ def move(db, clinic, user_id, visit_id, bed_id, now=None):
     stamp = to_str(now)
     if stamp < current["started_at"]:
         raise WardError("A move cannot be dated before the person went into their bed.")
+    came_from = stayhl7.place(db, cid, visit_id)                                                           # 0.220: where they were, before the move
     db.execute("UPDATE bed_stays SET ended_at = ? WHERE id = ? AND clinic_id = ?", (stamp, current["id"], cid))
     db.execute("INSERT INTO bed_stays(clinic_id, visit_id, bed_id, started_at, created_by) VALUES (?,?,?,?,?)", (cid, visit_id, bed_id, stamp, user_id))
     audit.log(db, cid, user_id, "bed.move", "visit", visit_id, visit["visit_type"])
+    stayhl7.emit(db, cid, "visit.transferred", visit_id, stamp, prior=came_from)
 
 
 def release(db, clinic, user_id, visit_id, at=None, now=None):

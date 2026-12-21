@@ -26,6 +26,9 @@ EVENTS = {
     "patient.updated": "A patient's details changed",
     "appointment.booked": "An appointment was booked or moved",
     "appointment.updated": "An appointment was confirmed, completed, missed or cancelled",
+    "visit.admitted": "A person was admitted as an inpatient, day case or emergency",
+    "visit.transferred": "A person was given a bed or moved to another bed or ward",
+    "visit.discharged": "A person was sent home or left",
     "payment.received": "A payment was recorded",
     "invoice.issued": "An invoice was issued",
     "plan.accepted": "A patient accepted a treatment plan",
@@ -83,7 +86,7 @@ def check_url(url, allow_private=False):
 
 def _events(selected, fmt="json"):
     if fmt == "hl7v2":
-        # HL7 has a form for patient and appointment events only, so it never says "everything": ticking none means all four.
+        # HL7 has a form for patient, appointment and hospital stay events only, so it never says "everything": ticking none means all seven.
         chosen = [e for e in (selected or []) if e in hl7outbound.HL7_EVENTS] or list(hl7outbound.HL7_EVENTS)
         return ",".join(sorted(set(chosen)))
     chosen = [e for e in (selected or []) if e in EVENTS]
