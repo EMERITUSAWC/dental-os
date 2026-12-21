@@ -187,6 +187,13 @@ class Scheduling(Svc):
         msg = self.refused(DP.schedule_payer_price, self.conn, self.clinic, 1, self.payer, self.drug["Amoxicillin"], "1", "2026-12-01")
         self.assertIn("link", msg.lower())
 
+    def test_a_payer_that_is_switched_off_cannot_be_given_a_price(self):
+        self.linked("Amoxicillin", "2")
+        INS.save_payer(self.conn, self.clinic, 1, self.payer2, "Other scheme", "insurer", False, None, None, None, active=False)
+        self.conn.commit()
+        msg = self.refused(DP.schedule_payer_price, self.conn, self.clinic, 1, self.payer2, self.drug["Amoxicillin"], "1", "2026-12-01")
+        self.assertIn("payer", msg.lower())
+
     def test_a_medicine_of_another_clinic_or_a_made_up_one_is_refused(self):
         self.linked("Amoxicillin", "2")
         for bad in (99999, "x", None, True):
