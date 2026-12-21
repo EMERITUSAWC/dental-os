@@ -436,11 +436,10 @@ class Claims(Svc):
         self.assertIsNone(DP.dispense_allowed(self.conn, 2, self.payer, proc, self.day()))
 
     def test_a_true_or_false_is_not_taken_for_a_medicine_number(self):
-        self.linked("Amoxicillin", "2")
-        self.conn.execute("UPDATE drugs SET id = id")      # the first medicine has the number 1
-        first = self.conn.execute("SELECT MIN(id) FROM drugs WHERE clinic_id = 1").fetchone()[0]
-        self.assertEqual(first, 1)
+        first = [name for name, rid in self.drug.items() if rid == 1][0]      # the medicine whose number is 1 is linked, so only the type check can refuse True
+        self.linked(first, "2")
         self.refused(DP.schedule_clinic_price, self.conn, self.clinic, 1, True, "3", "2026-12-01")
+        self.refused(DP.schedule_payer_price, self.conn, self.clinic, 1, self.payer, True, "1", "2026-12-01")
 
 
 class Pages(T83.Pages):
