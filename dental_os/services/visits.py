@@ -10,7 +10,7 @@ Each kind has its own reasons for leaving, and the rules here keep the record ho
 always has a triage level, a day case ends the day it began, and a visit never ends before it began or in the future.
 The triage names are those of the Manchester Triage System: immediate, very urgent, urgent, standard, non-urgent.
 Audit entries say what happened and never carry the words typed into a visit."""
-from . import audit, medrounds, nursing, patients as P
+from . import audit, medrounds, nursing, patients as P, visitevents
 from .timeutil import now_local, parse_dt, to_str
 
 TYPES = {"outpatient": "Outpatient", "day_case": "Day case", "inpatient": "Inpatient", "emergency": "Emergency"}
@@ -163,6 +163,7 @@ def arrive(db, clinic, user_id, pid, visit_type, reason="", location="", provide
                             arrived_at, created_by) VALUES (?,?,?, 'in', ?,?,?,?,?,?,?)""",
                          (cid, pid, kind, appointment_id, provider_id, reason, location, level, stamp, user_id)).lastrowid
     audit.log(db, cid, user_id, "visit.arrive", "visit", vid, kind)
+    visitevents.notify(db, cid, vid, "visit.started", stamp)                                              # 0.221: other systems hear of it
     return vid
 
 
@@ -204,6 +205,7 @@ def finish(db, clinic, user_id, vid, disposition, at=None, note="", now=None):
     nursing.end_visit(db, cid, vid, to_str(end))                                                           # 0.88: its care items end with it
     medrounds.end_visit(db, cid, vid, to_str(end))                                                         # 0.106: so do its medicine rounds
     audit.log(db, cid, user_id, "visit.finish", "visit", vid, f"{kind}, {disposition}")
+    visitevents.notify(db, cid, vid, "visit.finished", to_str(end))
 
 
 def admit_from_emergency(db, clinic, user_id, vid, location="", provider_id=None, reason=None, now=None):
@@ -227,6 +229,8 @@ def admit_from_emergency(db, clinic, user_id, vid, location="", provider_id=None
                          VALUES (?,?, 'inpatient', 'in', ?,?,?,?,?,?)""",
                       (cid, row["patient_id"], vid, provider_id or row["provider_id"], reason, location, stamp, user_id)).lastrowid
     audit.log(db, cid, user_id, "visit.admit", "visit", stay, "emergency to inpatient")
+    visitevents.notify(db, cid, vid, "visit.finished", stamp)
+    visitevents.notify(db, cid, stay, "visit.started", stamp)
     return stay
 
 

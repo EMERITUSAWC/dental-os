@@ -50,7 +50,7 @@
     <div class="grid two"><div><label for="hu">Address</label><input id="hu" name="url" maxlength="300" required placeholder="https://example.com/hooks/dental"></div>
       <div><label for="hn">Note</label><input id="hn" name="note" maxlength="100" placeholder="what it is for"></div></div>
     <div><label for="hf">Format</label><select id="hf" name="format"><option value="json">JSON (the default)</option><option value="hl7v2">HL7 v2 (for hospital and lab systems)</option></select>
-      <p class="small muted">HL7 v2 sends only patient events (ADT A04 and A08) and appointment events (SIU S12, S14, S15 and S26), with the same limited details as the API. It sends the message as the body of a web request, and reads the HL7 reply: a receiver that answers "rejected" is not counted as delivered. Ticking none sends all four.</p></div>
+      <p class="small muted">HL7 v2 sends only patient events (ADT A04 and A08), appointment events (SIU S12, S14, S15 and S26) and visit events (ADT A01 or A04 when a visit begins, A02 when a person is given a bed or moved, A03 when the visit ends), with the same limited details as the API. It sends the message as the body of a web request, and reads the HL7 reply: a receiver that answers "rejected" is not counted as delivered. Ticking none sends all of them.</p></div>
     <fieldset><legend>Tell it about</legend>
       {% for k, v in events.items() %}<label class="check"><input type="checkbox" name="events" value="{{ k }}"><span>{{ v }} <code class="small">{{ k }}</code></span></label>{% endfor %}
       <p class="small muted">Tick none to get every event.</p></fieldset>

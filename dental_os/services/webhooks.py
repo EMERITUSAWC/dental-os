@@ -30,6 +30,9 @@ EVENTS = {
     "invoice.issued": "An invoice was issued",
     "plan.accepted": "A patient accepted a treatment plan",
     "booking.requested": "Someone asked for a visit on the online booking page",
+    "visit.started": "A visit began (a person arrived, or was admitted)",
+    "visit.moved": "A person was given a bed or moved to another",
+    "visit.finished": "A visit ended",
 }
 FORMATS = {"json": "JSON", "hl7v2": "HL7 v2"}
 RETRY_MINUTES = [1, 5, 30, 120, 720]          # after attempt 1, 2, 3, 4, 5. A sixth failure ends it.
@@ -83,7 +86,7 @@ def check_url(url, allow_private=False):
 
 def _events(selected, fmt="json"):
     if fmt == "hl7v2":
-        # HL7 has a form for patient and appointment events only, so it never says "everything": ticking none means all four.
+        # HL7 has a form for patient, appointment and visit events only, so it never says "everything": ticking none means all of those.
         chosen = [e for e in (selected or []) if e in hl7outbound.HL7_EVENTS] or list(hl7outbound.HL7_EVENTS)
         return ",".join(sorted(set(chosen)))
     chosen = [e for e in (selected or []) if e in EVENTS]

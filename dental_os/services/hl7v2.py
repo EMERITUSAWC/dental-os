@@ -4,7 +4,8 @@ to each other. This module only reads and writes the text; it touches no databas
 What it does: reads any v2.3 to v2.8 message (the separators it declares are honoured, the escape sequences are undone, repeats and
 components are kept), builds messages with the escapes done for you, answers with an ACK, turns an inbound ADT message (a patient
 registered or updated) into the fields Dental OS keeps, and builds the messages Dental OS sends out: ADT^A04 for a patient,
-SIU^S12 for an appointment, and ORU^R01 for results.
+SIU^S12 for an appointment, ORU^R01 for results, and (from 0.221) ADT^A01, A02, A03 and A04 for a visit beginning, a bed move and a
+visit ending.
 
 What it does not do: it does not decide who may send a message or store anything. The caller does that. Messages from the wild
 are strange, so every limit is checked: size, number of segments, a missing MSH, an unknown version. A bad message raises
@@ -557,6 +558,32 @@ def adt_a04(patient, clinic, control_id, now=None, event="A04", processing="P"):
         segment("EVN", event, now_ts(now)),
         _pid(patient, code),
         segment("PV1", "1", "O"),
+    ])
+
+
+PATIENT_CLASS = {"inpatient": "I", "day_case": "I", "emergency": "E", "outpatient": "O"}      # HL7 table 0004; a day case is admitted care
+VISIT_EVENTS = ("A01", "A02", "A03", "A04")
+
+
+def adt_visit(patient, clinic, control_id, event, visit, now=None):
+    """A visit for another system to follow: A01 admit (inpatient or day case), A04 register (emergency or outpatient), A02 transfer (a bed
+    given or changed) or A03 discharge (the visit ended). visit is anything that answers v.get(key) for id, visit_type, at, arrived_at,
+    ended_at, ward, bed, prior_ward and prior_bed. PV1-3 and PV1-6 carry the ward and the bed (point of care, room left blank, bed)."""
+    if event not in VISIT_EVENTS:
+        raise ValueError("event must be A01, A02, A03 or A04")
+    code = f"CLINIC{clinic['id']}"
+    where = lambda ward, bed: [ward or "", "", bed or ""] if (ward or bed) else ""
+    pv1 = {1: "1", 2: PATIENT_CLASS.get(visit.get("visit_type"), "U"), 3: where(visit.get("ward"), visit.get("bed")),
+           19: [str(visit.get("id"))], 44: to_hl7_ts(visit.get("arrived_at") or "")}
+    if event == "A02":
+        pv1[6] = where(visit.get("prior_ward"), visit.get("prior_bed"))
+    if event == "A03":
+        pv1[45] = to_hl7_ts(visit.get("ended_at") or "")
+    return join([
+        _msh(("DENTALOS", clinic["name"]), ("", ""), "ADT", event, control_id, now),
+        segment_at("EVN", {1: event, 2: now_ts(now), 6: to_hl7_ts(visit.get("at") or "", seconds=True)}),
+        _pid(patient, code),
+        segment_at("PV1", pv1),
     ])
 
 
