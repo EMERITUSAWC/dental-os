@@ -622,5 +622,5 @@ def charge_clear(db, clinic, user_id, keep=False, limit=200):
 
 
 def _done(db, table, proc_id, group, dx):
-    amount = db.execute(f"SELECT amount_p FROM {table} WHERE procedure_id = ?", (proc_id,)).fetchone()[0]
+    amount = db.execute(f"SELECT SUM(amount_p) FROM {table} WHERE procedure_id = ?", (proc_id,)).fetchone()[0]     # 0.224: a split bed charge has a line per rate
     return {"code": group["code"] if group else None, "dx": dx, "amount_p": amount}

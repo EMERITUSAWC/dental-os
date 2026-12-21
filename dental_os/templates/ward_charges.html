@@ -9,7 +9,7 @@
 {% if unbilled %}<div class="tbl-wrap"><table>
   <tr><th>{{ _("Ward") }}</th><th>{{ _("Bed") }}</th><th>{{ _("In the bed since") }}</th><th>{{ _("Left") }}</th><th>{{ _("Days") }}</th><th>{{ _("Amount") }}</th><th></th></tr>
   {% for s in unbilled %}<tr><td>{{ s.ward }}</td><td>{{ s.bed }}</td><td class="nw">{{ s.started_at }}</td><td class="nw">{{ s.ended_at }}</td><td>{{ s.days }}</td>
-    <td class="nw">{% if s.amount_p is not none %}{{ s.amount_p|money }}{% else %}<span class="muted">{{ _("This ward has no daily rate yet.") }}</span>{% endif %}</td>
+    <td class="nw">{% if s.amount_p is not none %}{{ s.amount_p|money }}{% for part in s.parts %}<br><span class="muted small">{{ _("%(d)s at %(r)s", d=part.days, r=part.rate_p|money) }}</span>{% endfor %}{% else %}<span class="muted">{{ _("This ward has no daily rate yet.") }}</span>{% endif %}</td>
     <td>{% if s.amount_p is not none %}<form method="post" action="{{ url_for('wards.charge', sid=s.stay_id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
       <button class="primary" type="submit">{{ _("Charge this stay") }}</button></form>{% endif %}</td></tr>{% endfor %}
 </table></div>

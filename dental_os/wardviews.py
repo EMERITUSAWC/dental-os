@@ -108,7 +108,7 @@ def setup():
         bed_changes.setdefault(r["bed_id"], []).append(r)
     return render_template("ward_setup.html", wards=b["wards"], kinds=W.KINDS, rates=rates, today=today, today_rate=today_rate, changes=changes,
                            bed_today=bed_today, bed_changes=bed_changes, out=out, ward_out=ward_out, close_reasons=W.CLOSE_REASONS,
-                           cleaning_step=BCL.is_on(db, cid))
+                           cleaning_step=BCL.is_on(db, cid), split=BC.split_on(db, cid))
 
 
 @bp.post("/wards/setup/ward")
@@ -439,3 +439,13 @@ def transfer_decline(tid):
 @clinical_required
 def transfer_cancel(tid):
     return _do(lambda: TR.cancel(get_db(), g.clinic, g.user, tid), "The transfer is cancelled.", url_for("wards.board"))
+
+
+# 0.224: how a stay over a rate change is charged
+@bp.post("/wards/setup/bed-charges")
+@manager_required
+def bed_charge_rule():
+    on = request.form.get("split") == "on"
+    return _do(lambda: BC.set_split(get_db(), g.clinic, g.user, on),
+               "A stay over a rate change is now charged night by night." if on else "A stay is now charged at the rate on the day it ended.",
+               url_for("wards.setup"))
