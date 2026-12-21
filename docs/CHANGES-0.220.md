@@ -51,4 +51,13 @@ ADT A01 (admit), ADT A02 (transfer) and ADT A03 (discharge).
 
 ## What was checked
 
-(filled in below once the whole suite has run)
+- The new module `tests.test_v220` (49 tests, written first and watched failing: 8 failures and 22 errors before any code) passes on SQLite and
+  on PostgreSQL 16. `tests.test_v77` was changed in one place: an HL7 address that ticks nothing now gets seven events, not four.
+- The whole suite on SQLite: 208 modules, 4,046 tests, all OK. On PostgreSQL: 208 modules, 4,046 tests, every module rc=0 except
+  `tests.test_v14`, the known case-blind user name test that needs ICU in PostgreSQL.
+- The new code was broken on purpose in 61 places (patient class, each discharge code, the place and time fields, the doctor, clinic filters,
+  the emit calls, the order of the two messages for an emergency admit, the place read before a bed is let go). The first tests caught 48.
+  Twelve of the 13 that got through were closed with new tests and then caught. The last one changes nothing a user can see: the discharge
+  message holds the discharge time twice, as `at` and as `ended_at`, and the code can swap them because they are always equal.
+- Not checked: the webhook set-up page in a real browser; the messages with any HL7 engine other than our own reader; GitHub Actions, which has
+  never started a job because of the billing lock on the account.
