@@ -129,6 +129,13 @@ class Transfers(Service):
         for bad in ("", None, "busy"):
             self.assertIn("why the transfer is declined", self.no(TR.decline, dent, tid, bad, now=NOW))
         self.assertIn("Only clinical staff", self.no(TR.decline, self.user("desk"), tid, "no_bed", now=NOW))
+        self.assertIsNone(TR.get(self.conn, 2, tid))                                                     # another clinic cannot see it
+        for fn, args in ((TR.decline, ("no_bed",)), (TR.cancel, ())):
+            with self.assertRaises(TR.TransferError) as cm:
+                fn(self.conn, self.other, dent, tid, *args, now=NOW)
+            self.assertIn("not found", str(cm.exception))
+            self.conn.rollback()
+        self.assertEqual(TR.get(self.conn, 1, tid)["status"], "requested")
         TR.decline(self.conn, self.clinic, dent, tid, "no_bed", now=NOW + datetime.timedelta(minutes=5))
         self.conn.commit()
         row = TR.get(self.conn, 1, tid)

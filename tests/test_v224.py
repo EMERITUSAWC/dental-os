@@ -89,6 +89,17 @@ class Split(Service):
         self.assertEqual(BC.parts(self.conn, 1, self.b1, self.wid, f"{day(0)} 10:00", f"{day(3)} 09:00"),
                          [(1, self.p("100")), (2, self.p("300"))])
 
+    def test_a_free_night_after_a_charged_one_is_refused_as_before(self):
+        BC.set_split(self.conn, self.clinic, self.user("mgr"), True)
+        BC.schedule_rate(self.conn, self.clinic, 1, self.wid, "0", day(1))                              # a 0 rate counts as no rate, as since 0.132
+        self.conn.commit()
+        sid = self.finished_stay(3)
+        self.assertIsNone(BC.unbilled(self.conn, self.clinic, 1)[0]["amount_p"])
+        with self.assertRaises(BC.BedChargeError):
+            BC.charge(self.conn, self.clinic, 1, sid)
+        self.conn.rollback()
+        self.assertEqual(self.count("bed_stay_charges"), 0)
+
     def test_a_night_with_no_rate_cannot_be_charged(self):
         BC.set_split(self.conn, self.clinic, self.user("mgr"), True)
         other = W.add_ward(self.conn, self.clinic, 1, "Ward B", "general")
