@@ -178,6 +178,7 @@ class Pages(Svc):
         self.assertIn("not found", out)
         self.post(dent, f"/theatre/case/{urgent}/make-room", {"case_id": str(elective), "new_start": at(200).replace(" ", "T")})
         self.assertEqual(self.case(urgent)["planned_start"], at(60))
-        day = self.page(asst, "/theatre?date=" + at(200)[:10])                 # the day the moved case is now on (after 21:40, tomorrow)
+        # The moved case sits at at(200), which is the next day when the test runs late in the evening, so ask for that case's own day.
+        day = self.page(asst, "/theatre?date=" + at(200)[:10])
         self.assertIn("Moved for an urgent case", day)
-        self.assertIn("Cases moved for urgent surgery", self.page(dent, f"/theatre/report?start={at(60)[:10]}&end={at(60)[:10]}"))
+        self.assertIn("Cases moved for urgent surgery", self.page(dent, f"/theatre/report?start={at(0)[:10]}&end={at(0)[:10]}"))

@@ -295,6 +295,8 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.193: infection alerts and isolation: the clinic's own alert conditions with CDC precautions, alerts on a person, isolation rooms, an isolation board, and new alerts split into present on admission and hospital onset.
 - 0.194: lines and catheters: devices put in during a visit, reviews, removal with a reason, the clinic's own review times, a board with due marks, and days in place by kind.
 - 0.195: hand hygiene observations on the WHO form: the five moments, hand rub, hand wash or missed, and compliance by ward, category and moment.
+- 0.196: a daily rate for one bed: a manager can give a single bed its own rate from a day (a private room, a bed with a monitor), on the ward setup
+  page. A stay is charged at its bed's rate in force on the day it ended; a bed with none, or a day before its first, uses the ward's rate.
 - 0.197: surgical site infection checks: wound checks after an operation with the NHSN infection type, a follow-up window set by the clinic, and the infection rate.
 - 0.198: infections linked to lines and catheters: CLABSI and CAUTI on the device, the NHSN timing rule, and the rate per 1,000 device days.
 - 0.199: infection prevention summary by month: alerts, wound infections, CLABSI, CAUTI and hand hygiene in one table, with a spreadsheet copy.

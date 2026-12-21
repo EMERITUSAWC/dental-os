@@ -98,8 +98,12 @@ def setup():
         changes.setdefault(r["ward_id"], []).append(r)
     out = {c["bed_id"]: c for c in W.closures(db, cid) if c["reopened_at"] is None}          # 0.206
     ward_out = {c["ward_id"]: c for c in W.ward_closures(db, cid) if c["reopened_at"] is None}   # 0.207
+    bed_today = {bed["id"]: BC.bed_rate_on(db, cid, bed["id"], today) for w in b["wards"] for bed in w["beds"]}
+    bed_changes = {}
+    for r in BC.bed_rate_changes(db, cid):
+        bed_changes.setdefault(r["bed_id"], []).append(r)
     return render_template("ward_setup.html", wards=b["wards"], kinds=W.KINDS, rates=rates, today=today, today_rate=today_rate, changes=changes,
-                           out=out, ward_out=ward_out, close_reasons=W.CLOSE_REASONS)
+                           bed_today=bed_today, bed_changes=bed_changes, out=out, ward_out=ward_out, close_reasons=W.CLOSE_REASONS)
 
 
 @bp.post("/wards/setup/ward")
@@ -171,6 +175,23 @@ def remove_rate_change(rid):
     if not any(r["id"] == rid for r in BC.rate_changes(get_db(), g.clinic["id"])):
         abort(404)
     return _do(lambda: BC.remove_rate_change(get_db(), g.clinic, g.user["id"], rid), "Rate change removed.", url_for("wards.setup"))
+
+
+@bp.post("/wards/beds/<int:bid>/rates")
+@manager_required
+def add_bed_rate(bid):
+    if not W.get_bed(get_db(), g.clinic["id"], bid):
+        abort(404)
+    f = request.form
+    return _do(lambda: BC.schedule_bed_rate(get_db(), g.clinic, g.user["id"], bid, f.get("daily_rate"), f.get("effective_from")), "Bed rate saved.", url_for("wards.setup"))
+
+
+@bp.post("/wards/bed-rates/<int:rid>/remove")
+@manager_required
+def remove_bed_rate(rid):
+    if not any(r["id"] == rid for r in BC.bed_rate_changes(get_db(), g.clinic["id"])):
+        abort(404)
+    return _do(lambda: BC.remove_bed_rate_change(get_db(), g.clinic, g.user["id"], rid), "Bed rate removed.", url_for("wards.setup"))
 
 
 # ------------------------------------------------------------------------------------------------------------------- bed charges (0.82)
