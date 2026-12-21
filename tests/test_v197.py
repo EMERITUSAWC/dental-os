@@ -248,6 +248,21 @@ class Scheduling(Svc):
         self.assertEqual([r["detail"] for r in rows][:3], ["new", "changed", "new"])
         self.assertFalse(any(re.search(r"\d\.\d\d|377|378|177", " ".join(str(v) for v in r)) for r in rows))
 
+    def test_a_removal_is_logged_against_the_medicine_or_payer_and_not_the_row(self):
+        self.linked("Amoxicillin", "2")
+        self.linked("Paracetamol", "1")
+        for day in ("2026-11-01", "2026-11-05", "2026-11-09"):
+            self.clinic_change(drug="Paracetamol", on=day, amount="1")
+            self.payer_change(drug="Paracetamol", on=day, amount="1")
+        rid = self.clinic_change(on="2026-12-01", amount="3")
+        pid = self.payer_change(on="2026-12-01", amount="1")
+        self.assertNotIn(rid, (self.drug["Amoxicillin"],))
+        DP.remove_clinic_change(self.conn, self.clinic, 1, rid)
+        DP.remove_payer_change(self.conn, self.clinic, 1, pid)
+        rows = self.conn.execute("SELECT action, object_type, object_id FROM audit_log WHERE action IN ('pharmacy.price_remove', 'pharmacy.payer_price_remove') ORDER BY id").fetchall()
+        self.assertEqual([tuple(r) for r in rows], [("pharmacy.price_remove", "drug", self.drug["Amoxicillin"]),
+                                                    ("pharmacy.payer_price_remove", "payer", self.payer)])
+
     def test_the_new_tables_hold_nothing_about_a_patient(self):
         for table in ("drug_price_changes", "payer_drug_prices"):
             self.assertIn(table, privacy.NOT_RECORDS)
