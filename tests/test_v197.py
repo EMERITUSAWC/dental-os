@@ -396,6 +396,31 @@ class Claims(Svc):
         self.assertNotIn(proc, [r["id"] for r in INS.unclaimed(self.conn, 1, 1, "claim")])
 
 
+    def test_a_returned_dispense_has_no_allowed_amount(self):
+        self.payer_change(on=self.day(-1), amount="1")
+        did, proc = self.dispensed(10, "2")
+        self.assertEqual(DP.dispense_allowed(self.conn, 1, self.payer, proc, self.day()), 1000)
+        PH.return_dispense(self.conn, self.clinic, self.user("mgr"), did, "Not collected")
+        self.conn.commit()
+        self.assertIsNone(DP.dispense_allowed(self.conn, 1, self.payer, proc, self.day()))
+
+    def test_another_clinic_never_gets_an_allowed_amount_for_this_clinics_dispense(self):
+        self.payer_change(on=self.day(-1), amount="1")
+        _d, proc = self.dispensed(10, "2")
+        drug = self.drug["Amoxicillin"]
+        self.conn.execute("INSERT INTO payer_drug_prices (clinic_id, payer_id, drug_id, effective_from, unit_price_p, created_by) VALUES (2, ?, ?, ?, 50, 1)",
+                          (self.payer, drug, self.day(-2)))
+        self.conn.commit()
+        self.assertIsNone(DP.dispense_allowed(self.conn, 2, self.payer, proc, self.day()))
+
+    def test_a_true_or_false_is_not_taken_for_a_medicine_number(self):
+        self.linked("Amoxicillin", "2")
+        self.conn.execute("UPDATE drugs SET id = id")      # the first medicine has the number 1
+        first = self.conn.execute("SELECT MIN(id) FROM drugs WHERE clinic_id = 1").fetchone()[0]
+        self.assertEqual(first, 1)
+        self.refused(DP.schedule_clinic_price, self.conn, self.clinic, 1, True, "3", "2026-12-01")
+
+
 class Pages(T83.Pages):
     def setUp(self):
         super().setUp()
