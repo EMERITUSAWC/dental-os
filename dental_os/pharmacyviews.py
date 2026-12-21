@@ -4,7 +4,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import owings as OW, pharmacy as PH, stock as ST
+from .services import insurance as INS, owings as OW, pharmacy as PH, stock as ST
 
 bp = Blueprint("pharmacy", __name__)
 
@@ -79,8 +79,12 @@ def setup():
     changes = {}
     for r in PH.price_changes(db, g.clinic["id"]):
         changes.setdefault(r["drug_id"], []).append(r)
+    payer_prices = {}
+    for r in PH.payer_prices(db, g.clinic["id"]):
+        payer_prices.setdefault(r["drug_id"], []).append(r)
     today = PH._today(g.clinic).isoformat()
     return render_template("pharmacy_setup.html", rows=PH.links(db, g.clinic["id"]), items=ST.items(db, g.clinic), changes=changes, today=today,
+                           payer_prices=payer_prices, payers=INS.list_payers(db, g.clinic["id"], active_only=True),
                            today_price={r["drug_id"]: PH.price_on(db, g.clinic["id"], r["drug_id"], today) for r in PH.links(db, g.clinic["id"])})
 
 
@@ -104,3 +108,19 @@ def price_change():
 @manager_required
 def price_change_remove(change_id):
     return _do(lambda: PH.remove_price_change(get_db(), g.clinic, g.user, change_id), "The price change is removed.", url_for("pharmacy.setup"))
+
+
+# 0.220: a payer's price for a medicine from a given day
+@bp.post("/pharmacy/payer-price")
+@manager_required
+def payer_price():
+    f = request.form
+    return _do(lambda: PH.set_payer_price(get_db(), g.clinic, g.user, _whole(f.get("drug_id")), _whole(f.get("payer_id")),
+                                          f.get("effective_from") or "", f.get("unit_price") or ""),
+               "The payer's price is saved.", url_for("pharmacy.setup"))
+
+
+@bp.post("/pharmacy/payer-price/<int:price_id>/remove")
+@manager_required
+def payer_price_remove(price_id):
+    return _do(lambda: PH.remove_payer_price(get_db(), g.clinic, g.user, price_id), "The payer's price is removed.", url_for("pharmacy.setup"))

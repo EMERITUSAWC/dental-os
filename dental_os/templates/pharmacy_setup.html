@@ -19,7 +19,17 @@
           <label for="pc-from-{{ r.drug_id }}">{{ _("Starts on") }}</label><input id="pc-from-{{ r.drug_id }}" name="effective_from" type="date" required>
           <label for="pc-price-{{ r.drug_id }}">{{ _("New price") }}</label><input id="pc-price-{{ r.drug_id }}" name="unit_price" inputmode="decimal" required style="width:7em">
           <button type="submit">{{ _("Save the price change") }}</button></form>
-        <p class="muted small">{{ _("A dispense uses the latest price that started on or before its day; before the first one, the price above. The same day again changes that price.") }}</p></details>{% endif %}</td></tr>{% endfor %}
+        <p class="muted small">{{ _("A dispense uses the latest price that started on or before its day; before the first one, the price above. The same day again changes that price.") }}</p></details>
+      {% if payers %}<details><summary>{{ _("Payer prices") }}{% if payer_prices.get(r.drug_id) %} ({{ payer_prices[r.drug_id]|length }}){% endif %}</summary>
+        {% if payer_prices.get(r.drug_id) %}<ul>{% for c in payer_prices[r.drug_id] %}<li class="nw">{{ c.payer_name }}, {{ c.effective_from }}: {{ c.unit_price_p|money }}{% if c.effective_from > today %} <span class="pill">{{ _("Not yet") }}</span>{% endif %}
+          <form method="post" action="{{ url_for('pharmacy.payer_price_remove', price_id=c.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+            <button type="submit" aria-label="{{ _('Remove the price that starts on %(d)s', d=c.effective_from) }}">{{ _("Remove") }}</button></form></li>{% endfor %}</ul>{% endif %}
+        <form method="post" action="{{ url_for('pharmacy.payer_price') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="drug_id" value="{{ r.drug_id }}">
+          <label for="pp-payer-{{ r.drug_id }}">{{ _("Payer") }}</label><select id="pp-payer-{{ r.drug_id }}" name="payer_id" required>{% for p in payers %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select>
+          <label for="pp-from-{{ r.drug_id }}">{{ _("Starts on") }}</label><input id="pp-from-{{ r.drug_id }}" name="effective_from" type="date" value="{{ today }}" required>
+          <label for="pp-price-{{ r.drug_id }}">{{ _("Price for one") }}</label><input id="pp-price-{{ r.drug_id }}" name="unit_price" inputmode="decimal" required style="width:7em">
+          <button type="submit">{{ _("Save the payer's price") }}</button></form>
+        <p class="muted small">{{ _("On a claim to this payer, the medicine is allowed at the payer's price for one, times the quantity handed over, from the day it starts. The person's account is still charged the clinic's own price.") }}</p></details>{% endif %}{% endif %}</td></tr>{% endfor %}
 </table></div>
 {% else %}<p class="muted">{{ _("There are no medicines on the clinic's list yet.") }}</p>{% endif %}
 </section>

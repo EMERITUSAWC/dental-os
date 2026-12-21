@@ -51,8 +51,11 @@ class Dated(Base):
         self.assertIn("Only a manager", self.no_change(None, self.amox, self.day(1), "3"))
         self.assertIn("Link the medicine", self.no_change(mgr, self.drug["Paracetamol"], self.day(1), "3"))
         self.assertIn("Link the medicine", self.no_change(mgr, None, self.day(1), "3"))
+        first = self.conn.execute("SELECT id, name FROM drugs WHERE id = 1").fetchone()                  # True would read as medicine 1
+        if first["id"] != self.amox:
+            self.linked(drug=first["name"])
         self.assertIn("Link the medicine", self.no_change(mgr, True, self.day(1), "3"))
-        for bad in ("", "2026-13-01", "2026-2-1", "1999-12-31", "tomorrow", None, " ", "2026-02-30"):
+        for bad in ("", "2026-13-01", "2026-2-1", "20261231", "1999-12-31", "tomorrow", None, " ", "2026-02-30"):
             self.assertIn("2026-12-31", self.no_change(mgr, self.amox, bad, "3"), bad)
         for bad in ("", "abc", "-1"):
             self.no_change(mgr, self.amox, self.day(1), bad)

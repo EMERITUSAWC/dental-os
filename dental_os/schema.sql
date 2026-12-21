@@ -5850,3 +5850,15 @@ CREATE TABLE IF NOT EXISTS drug_price_changes (
   UNIQUE (drug_id, effective_from)
 );
 CREATE INDEX IF NOT EXISTS idx_drug_price_changes_lookup ON drug_price_changes(clinic_id, drug_id, effective_from);
+CREATE TABLE IF NOT EXISTS drug_payer_prices (          -- 0.220: what one payer allows for one unit of a medicine, from a day
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  drug_id INTEGER NOT NULL REFERENCES drugs(id),
+  payer_id INTEGER NOT NULL REFERENCES payers(id),
+  effective_from TEXT NOT NULL,
+  unit_price_p INTEGER NOT NULL CHECK (unit_price_p >= 0),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (drug_id, payer_id, effective_from)
+);
+CREATE INDEX IF NOT EXISTS idx_drug_payer_prices_lookup ON drug_payer_prices(clinic_id, drug_id, payer_id, effective_from);

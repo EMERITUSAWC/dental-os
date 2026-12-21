@@ -13,7 +13,12 @@ the dispense. The checks are a safety net, not a replacement for clinical judgem
 
 From version 0.219 a manager can give a medicine a new price from a given day. A dispense uses the latest price that started on or before its
 day; before the first one, or with none, the price on the link. The price is still copied onto the dispense, so a later change never alters
-one already made."""
+one already made.
+
+From version 0.220 a manager can also give a medicine a price per unit for one payer (an insurer, a company scheme or the NHIS), from a given
+day. On a claim to that payer, a medicine line is allowed at the payer's price in force on the day it was handed over, times the quantity,
+in place of the payer's single price for "Medicine". The person's account is still charged the clinic's own price; a contracted payer's
+difference is written off as for any treatment."""
 import datetime
 
 from . import audit, money, periodlock, permissions, prescriptions as rx, stock, treatment
@@ -83,13 +88,7 @@ def schedule_price(db, clinic, user, drug_id, day_text, price_text):
         raise PharmacyError("Only a manager can change a medicine's price.")
     if isinstance(drug_id, bool) or not get_link(db, cid, drug_id):
         raise PharmacyError("Link the medicine to a stock item first.")
-    day_text = day_text.strip() if isinstance(day_text, str) else ""
-    try:
-        day = datetime.date.fromisoformat(day_text)
-    except ValueError:
-        raise PharmacyError("Give the day the price starts as 2026-12-31.")
-    if day.isoformat() != day_text or day.year < 2000:
-        raise PharmacyError("Give the day the price starts as 2026-12-31.")
+    day_text = _day_text(day_text)
     try:
         price = money.parse_money(price_text, clinic["currency"], allow_zero=True)
     except ValueError as exc:
@@ -117,6 +116,90 @@ def remove_price_change(db, clinic, user, change_id):
     _begin(db)
     db.execute("DELETE FROM drug_price_changes WHERE id = ?", (row["id"],))
     audit.log(db, cid, user["id"], "pharmacy.price_change_remove", "drug", row["drug_id"], row["effective_from"])
+
+
+def payer_price_on(db, cid, drug_id, payer_id, day):
+    """What a payer allows for one unit on a day: its latest dated price that started on or before it. None when it has none."""
+    row = db.execute("""SELECT unit_price_p FROM drug_payer_prices WHERE clinic_id = ? AND drug_id = ? AND payer_id = ? AND effective_from <= ?
+                        ORDER BY effective_from DESC LIMIT 1""", (cid, drug_id, payer_id, str(day)[:10])).fetchone()
+    return row["unit_price_p"] if row else None
+
+
+def payer_prices(db, cid, drug_id=None):
+    """Every payer's dated prices, by medicine, payer and day (one medicine's, or every medicine's)."""
+    sql = ("SELECT pp.*, p.name AS payer_name FROM drug_payer_prices pp JOIN payers p ON p.id = pp.payer_id WHERE pp.clinic_id = ?"
+           + (" AND pp.drug_id = ?" if drug_id is not None else "") + " ORDER BY pp.drug_id, p.name, pp.payer_id, pp.effective_from")
+    return db.execute(sql, (cid,) + ((drug_id,) if drug_id is not None else ())).fetchall()
+
+
+def _day_text(day_text):
+    day_text = day_text.strip() if isinstance(day_text, str) else ""
+    try:
+        day = datetime.date.fromisoformat(day_text)
+    except ValueError:
+        raise PharmacyError("Give the day the price starts as 2026-12-31.")
+    if day.isoformat() != day_text or day.year < 2000:
+        raise PharmacyError("Give the day the price starts as 2026-12-31.")
+    return day_text
+
+
+def set_payer_price(db, clinic, user, drug_id, payer_id, day_text, price_text):
+    """One payer's price for one unit of a medicine from a given day. The same payer and day again changes that price."""
+    cid = clinic["id"]
+    if not user or user["role"] != "manager":
+        raise PharmacyError("Only a manager can change a medicine's price.")
+    if isinstance(drug_id, bool) or not get_link(db, cid, drug_id):
+        raise PharmacyError("Link the medicine to a stock item first.")
+    payer = db.execute("SELECT id FROM payers WHERE id = ? AND clinic_id = ? AND active = 1", (payer_id, cid)).fetchone() \
+        if isinstance(payer_id, int) and not isinstance(payer_id, bool) else None
+    if not payer:
+        raise PharmacyError("Pick a payer from the list.")
+    day_text = _day_text(day_text)
+    try:
+        price = money.parse_money(price_text, clinic["currency"], allow_zero=True)
+    except ValueError as exc:
+        raise PharmacyError(str(exc))
+    _begin(db)
+    row = db.execute("SELECT id FROM drug_payer_prices WHERE clinic_id = ? AND drug_id = ? AND payer_id = ? AND effective_from = ?",
+                     (cid, drug_id, payer_id, day_text)).fetchone()
+    if row:
+        db.execute("UPDATE drug_payer_prices SET unit_price_p = ?, created_by = ? WHERE id = ?", (price, user["id"], row["id"]))
+        pid = row["id"]
+    else:
+        pid = db.execute("""INSERT INTO drug_payer_prices(clinic_id, drug_id, payer_id, effective_from, unit_price_p, created_by)
+                            VALUES (?,?,?,?,?,?)""", (cid, drug_id, payer_id, day_text, price, user["id"])).lastrowid
+    audit.log(db, cid, user["id"], "pharmacy.payer_price", "drug", drug_id, f"payer {payer_id} from {day_text}")
+    return pid
+
+
+def remove_payer_price(db, clinic, user, price_id):
+    cid = clinic["id"]
+    if not user or user["role"] != "manager":
+        raise PharmacyError("Only a manager can change a medicine's price.")
+    row = db.execute("SELECT * FROM drug_payer_prices WHERE id = ? AND clinic_id = ?", (price_id, cid)).fetchone() \
+        if isinstance(price_id, int) and not isinstance(price_id, bool) else None
+    if not row:
+        raise PharmacyError("That price change was not found.")
+    _begin(db)
+    db.execute("DELETE FROM drug_payer_prices WHERE id = ?", (row["id"],))
+    audit.log(db, cid, user["id"], "pharmacy.payer_price_remove", "drug", row["drug_id"], f"payer {row['payer_id']} from {row['effective_from']}")
+
+
+def payer_allowed(db, cid, payer_id, procedure_id, day):
+    """What a payer allows for a medicine charge (a dispense, or the rest of one handed over later): the quantity times the payer's price
+    for that medicine on the day. None when the charge is not a medicine or the payer has no price for it, so the usual price applies."""
+    row = db.execute("""SELECT d.qty - COALESCE((SELECT SUM(o.owed_qty) FROM dispense_owings o WHERE o.dispense_id = d.id AND o.status = 'supplied'), 0)
+                               AS qty, i.drug_id
+                        FROM dispenses d JOIN prescription_items i ON i.id = d.prescription_item_id
+                        WHERE d.clinic_id = ? AND d.procedure_id = ?""", (cid, procedure_id)).fetchone()     # the rest handed over later has its own charge
+    if not row:
+        row = db.execute("""SELECT o.owed_qty AS qty, i.drug_id FROM dispense_owings o JOIN dispenses d ON d.id = o.dispense_id
+                            JOIN prescription_items i ON i.id = d.prescription_item_id
+                            WHERE o.clinic_id = ? AND o.procedure_id = ?""", (cid, procedure_id)).fetchone()
+    if not row or row["drug_id"] is None:
+        return None
+    price = payer_price_on(db, cid, row["drug_id"], payer_id, day)
+    return None if price is None else row["qty"] * price
 
 
 def links(db, cid):

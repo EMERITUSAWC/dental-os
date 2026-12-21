@@ -295,6 +295,12 @@ def unclaimed(db, cid, pid, kind, cover_id=None):
            ORDER BY pr.id""", args).fetchall()
 
 
+def _medicine_allowed(db, cid, payer_id, proc_id, day):
+    """0.220: a medicine charge is allowed at the payer's own price for that medicine, when it has one."""
+    from . import pharmacy
+    return pharmacy.payer_allowed(db, cid, payer_id, proc_id, day)
+
+
 def _first_payer_share(db, clinic, pid, cover, proc, day):
     """For a second payer: what the main payer is expected to pay on this line, and what the patient then owes."""
     cid = clinic["id"]
@@ -309,7 +315,8 @@ def _first_payer_share(db, clinic, pid, cover, proc, day):
     if not main:
         return None
     code = db.execute("SELECT * FROM procedure_codes WHERE id = ?", (proc["code_id"],)).fetchone()
-    return BEN.line(db, clinic, main[0], code, proc["fee_p"], day, BEN.pools(db, cid, main[0], day), pid, exclude=(proc["id"],))
+    return BEN.line(db, clinic, main[0], code, proc["fee_p"], day, BEN.pools(db, cid, main[0], day), pid, exclude=(proc["id"],),
+                    allowed_p=_medicine_allowed(db, cid, main[0]["payer_id"], proc["id"], day))
 
 
 def create_claim(db, clinic, user_id, pid, cover_id, procedure_ids, kind="claim"):
@@ -341,7 +348,8 @@ def create_claim(db, clinic, user_id, pid, cover_id, procedure_ids, kind="claim"
     for r in rows:
         code = db.execute("SELECT * FROM procedure_codes WHERE id = ?", (r["code_id"],)).fetchone()
         day = BEN.parse_date(r["done_on"]) if (kind == "claim" and r["done_on"]) else today
-        est = BEN.line(db, clinic, cover, code, r["fee_p"], day, pool, pid, exclude=others, rules=rules, lims=lims)
+        est = BEN.line(db, clinic, cover, code, r["fee_p"], day, pool, pid, exclude=others, rules=rules, lims=lims,
+                       allowed_p=_medicine_allowed(db, cid, cover["payer_id"], r["id"], day))
         if cover["cover_rank"] > 1:
             first = _first_payer_share(db, clinic, pid, cover, r, day)
             if first is not None:
