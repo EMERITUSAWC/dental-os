@@ -5944,3 +5944,41 @@ CREATE TABLE IF NOT EXISTS ward_shift_swaps (            -- 0.228: two shifts wh
   CHECK (shift_a != shift_b AND user_a != user_b)
 );
 CREATE INDEX IF NOT EXISTS idx_ward_shift_swaps ON ward_shift_swaps(clinic_id, made_at);
+
+-- 0.229: the controlled drugs register. Each stock move of an item on the register is a line; a second member of the clinical staff
+-- witnesses it once, and never the person who made it. A stock check is confirmed by a second person. No typed words are kept here.
+CREATE TABLE IF NOT EXISTS cd_items (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  added_by INTEGER NOT NULL REFERENCES users(id),
+  added_at TEXT NOT NULL,
+  UNIQUE (clinic_id, item_id)
+);
+CREATE TABLE IF NOT EXISTS cd_witnesses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  move_id INTEGER NOT NULL UNIQUE REFERENCES stock_moves(id),
+  witness_by INTEGER NOT NULL REFERENCES users(id),
+  witnessed_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cd_witnesses ON cd_witnesses(clinic_id, witnessed_at);
+CREATE TABLE IF NOT EXISTS cd_checks (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  book_qty INTEGER NOT NULL,
+  counted_qty INTEGER NOT NULL CHECK (counted_qty >= 0),
+  checked_by INTEGER NOT NULL REFERENCES users(id),
+  checked_at TEXT NOT NULL,
+  confirmed_by INTEGER REFERENCES users(id),
+  confirmed_at TEXT,
+  CHECK ((confirmed_by IS NULL) = (confirmed_at IS NULL)),
+  CHECK (confirmed_by IS NULL OR confirmed_by != checked_by)
+);
+CREATE INDEX IF NOT EXISTS idx_cd_checks_item ON cd_checks(clinic_id, item_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_cd_check ON cd_checks(item_id) WHERE confirmed_by IS NULL;
+CREATE TABLE IF NOT EXISTS cd_settings (
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  check_every_days INTEGER CHECK (check_every_days IS NULL OR check_every_days BETWEEN 1 AND 31)
+);

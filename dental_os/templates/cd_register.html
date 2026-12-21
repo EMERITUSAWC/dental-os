@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Controlled drugs register") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Controlled drugs register") }}</h1>
+<p class="small"><a href="{{ url_for('pharmacy.queue') }}">{{ _("Pharmacy") }}</a></p>
+<p class="muted small">{{ _("Every stock move of an item on the register is a line, with the running balance. A second member of the clinical staff witnesses each line, signed in as themselves. A stock check is confirmed by a second person.") }}</p>
+<section class="card"><h2>{{ _("Items on the register") }}</h2>
+{% if items %}<div class="tbl-wrap"><table><tr><th>{{ _("Item") }}</th><th>{{ _("Balance") }}</th><th>{{ _("Waiting for a witness") }}</th><th>{{ _("Last confirmed check") }}</th></tr>
+  {% for x in items %}<tr><td><a href="{{ url_for('cd.item', item_id=x.id) }}">{{ x.name }}</a></td><td>{{ x.balance }} {{ x.unit }}</td>
+    <td>{% if x.unwitnessed %}<span class="badge warn">{{ x.unwitnessed }}</span>{% else %}0{% endif %}</td>
+    <td>{% if x.last_check %}{{ x.last_check.confirmed_at }}{% if x.last_check.book_qty != x.last_check.counted_qty %} <span class="badge bad">{{ _("Differed") }}</span>{% endif %}{% else %}{{ _("None yet") }}{% endif %}
+      {% if x.check_due %} <span class="badge warn">{{ _("Check due") }}</span>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No items are on the register yet.") }}</p>{% endif %}
+{% if waiting %}<p class="small">{{ _("%(n)s line(s) wait for a witness.", n=waiting|length) }}</p>{% endif %}
+</section>
+{% if should %}<section class="card"><h2>{{ _("Linked to a controlled medicine but not on the register") }}</h2>
+  <ul>{% for s in should %}<li>{{ s.name }}</li>{% endfor %}</ul></section>{% endif %}
+{% if user.role == 'manager' %}<section class="card"><h2>{{ _("Set up") }}</h2>
+  {% if others %}<form method="post" action="{{ url_for('cd.add') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="cd-item">{{ _("Put a stock item on the register") }}</label><select id="cd-item" name="item_id">{% for o in others %}<option value="{{ o.id }}">{{ o.name }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Add") }}</button></form>{% endif %}
+  <form method="post" action="{{ url_for('cd.setting') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="cd-days">{{ _("Check each item every (days)") }}</label><input id="cd-days" name="days" value="{{ every or '' }}" inputmode="numeric" style="width:80px">
+    <button type="submit">{{ _("Save") }}</button></form>
+  <p class="muted small">{{ _("No interval is built in. NICE NG46 (recommendation 1.1.12) says stock checks should be at least once a week for most organisations, more or less often depending on circumstances, with two people present if possible. Leave it blank for no reminder.") }}</p>
+</section>{% endif %}
+{% endblock %}
