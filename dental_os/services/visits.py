@@ -205,6 +205,8 @@ def finish(db, clinic, user_id, vid, disposition, at=None, note="", now=None):
                   WHERE clinic_id = ? AND visit_id = ? AND ended_at IS NULL""", (to_str(end), to_str(end), cid, vid))   # 0.81: the bed is let go
     bedclean.freed(db, cid, beds, to_str(end))                                                             # 0.222
     nursing.end_visit(db, cid, vid, to_str(end))                                                           # 0.88: its care items end with it
+    from . import transfers
+    transfers.end_visit(db, cid, vid, to_str(end))                                                         # 0.223: a waiting transfer closes
     medrounds.end_visit(db, cid, vid, to_str(end))                                                         # 0.106: so do its medicine rounds
     audit.log(db, cid, user_id, "visit.finish", "visit", vid, f"{kind}, {disposition}")
     visitevents.notify(db, cid, vid, "visit.finished", to_str(end))
@@ -228,6 +230,8 @@ def admit_from_emergency(db, clinic, user_id, vid, location="", provider_id=None
                   WHERE clinic_id = ? AND visit_id = ? AND ended_at IS NULL""", (stamp, stamp, cid, vid))   # 0.81: the emergency bay is let go
     bedclean.freed(db, cid, beds, stamp)                                                                   # 0.222
     nursing.end_visit(db, cid, vid, stamp)                                                                 # 0.88: its care items end with it
+    from . import transfers
+    transfers.end_visit(db, cid, vid, stamp)                                                               # 0.223
     medrounds.end_visit(db, cid, vid, stamp)                                                               # 0.106: so do its medicine rounds
     stay = db.execute("""INSERT INTO visits(clinic_id, patient_id, visit_type, status, from_visit_id, provider_id, reason, location, arrived_at, created_by)
                          VALUES (?,?, 'inpatient', 'in', ?,?,?,?,?,?)""",

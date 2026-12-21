@@ -4,7 +4,7 @@ from flask import Blueprint, Response, abort, flash, g, redirect, render_templat
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .services import bedcharges as BC, dischargeplan as D, visits as V, wards as W, wardstaff as WS, infection as INF
-from .services import bedclean as BCL
+from .services import bedclean as BCL, transfers as TR
 from .services.timeutil import now_local
 
 bp = Blueprint("wards", __name__)
@@ -38,7 +38,7 @@ def _do(work, done, back):
         work()
         db.commit()
         flash(done, "ok")
-    except (W.WardError, D.PlanError, WS.StaffError, BCL.CleaningError) as exc:
+    except (W.WardError, D.PlanError, WS.StaffError, BCL.CleaningError, TR.TransferError) as exc:
         db.rollback()
         flash(str(exc), "error")
     return redirect(back)
@@ -50,8 +50,11 @@ def board():
     b = W.board(get_db(), g.clinic)
     ids = [bed["occupant"]["visit_id"] for w in b["wards"] for bed in w["beds"] if bed["occupant"]]
     pids = [bed["occupant"]["patient_id"] for w in b["wards"] for bed in w["beds"] if bed["occupant"]]
+    transfers = TR.waiting(get_db(), g.clinic)                                                            # 0.223
     return render_template("ward_board.html", b=b, kinds=W.KINDS, types=V.TYPES, edd=D.days_for_visits(get_db(), g.clinic["id"], ids),   # 0.190
-                           infection=INF.open_for(get_db(), g.clinic["id"], pids))   # 0.193
+                           infection=INF.open_for(get_db(), g.clinic["id"], pids),   # 0.193
+                           transfers=transfers, moving={t["visit_id"] for t in transfers}, transfer_reasons=TR.REASONS,
+                           decline_reasons=TR.DECLINE_REASONS, active_wards=[w for w in b["wards"] if w["active"]])
 
 
 @bp.post("/wards/assign")
@@ -405,3 +408,34 @@ def cleaning_step():
     on = request.form.get("cleaning_step") == "on"
     return _do(lambda: BCL.set_on(get_db(), g.clinic, g.user, on),
                "Beds must now be marked clean before they are given again." if on else "Beds no longer need to be marked clean.", url_for("wards.setup"))
+
+
+# 0.223: transfer requests between wards
+def _num(name):
+    text = (request.form.get(name) or "").strip()
+    return int(text) if text.isascii() and text.isdigit() and len(text) < 10 else None
+
+
+@bp.post("/wards/transfers")
+@clinical_required
+def transfer_request():
+    return _do(lambda: TR.request(get_db(), g.clinic, g.user, _num("visit_id"), _num("ward_id"), request.form.get("reason")),
+               "The transfer is asked for.", url_for("wards.board"))
+
+
+@bp.post("/wards/transfers/<int:tid>/accept")
+@clinical_required
+def transfer_accept(tid):
+    return _do(lambda: TR.accept(get_db(), g.clinic, g.user, tid, _num("bed_id")), "The person is moved.", url_for("wards.board"))
+
+
+@bp.post("/wards/transfers/<int:tid>/decline")
+@clinical_required
+def transfer_decline(tid):
+    return _do(lambda: TR.decline(get_db(), g.clinic, g.user, tid, request.form.get("reason")), "The transfer is declined.", url_for("wards.board"))
+
+
+@bp.post("/wards/transfers/<int:tid>/cancel")
+@clinical_required
+def transfer_cancel(tid):
+    return _do(lambda: TR.cancel(get_db(), g.clinic, g.user, tid), "The transfer is cancelled.", url_for("wards.board"))

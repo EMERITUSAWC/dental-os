@@ -326,7 +326,7 @@ def board(db, clinic, now=None):
             else:
                 w["free"] += 1
                 if w["active"]:
-                    free_beds.append({"id": b["id"], "label": b["label"], "ward_name": w["name"]})
+                    free_beds.append({"id": b["id"], "label": b["label"], "ward_name": w["name"], "ward_id": w["id"]})
     free_beds.sort(key=lambda x: (x["ward_name"].lower(), x["id"]))
     waiting = []
     for r in db.execute("""SELECT v.id AS visit_id, v.patient_id, v.arrived_at, p.first_name, p.last_name FROM visits v
