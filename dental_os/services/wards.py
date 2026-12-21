@@ -6,7 +6,7 @@ this code were bypassed), a bed or ward that is out of use cannot be given, a be
 outpatient visit does not use a bed, and a visit that finishes always releases its bed, at the minute the person left.
 Ward names are used once in a clinic and bed labels once in a ward, whatever the letter case.
 Audit entries say what happened and never carry the names that were typed."""
-from . import audit, visits as V
+from . import audit, visitevents, visits as V
 from .timeutil import now_local, parse_dt, to_str
 
 KINDS = {"general": "General", "surgical": "Surgical", "maternity": "Maternity", "paediatric": "Paediatric", "intensive_care": "Intensive care",
@@ -222,6 +222,7 @@ def assign(db, clinic, user_id, visit_id, bed_id, now=None):
     sid = db.execute("INSERT INTO bed_stays(clinic_id, visit_id, bed_id, started_at, created_by) VALUES (?,?,?,?,?)",
                      (cid, visit_id, bed_id, stamp, user_id)).lastrowid
     audit.log(db, cid, user_id, "bed.assign", "visit", visit_id, visit["visit_type"])
+    visitevents.notify(db, cid, visit_id, "visit.moved", stamp)                                          # 0.221: ADT A02 with no bed before
     return sid
 
 
@@ -241,6 +242,8 @@ def move(db, clinic, user_id, visit_id, bed_id, now=None):
     db.execute("UPDATE bed_stays SET ended_at = ? WHERE id = ? AND clinic_id = ?", (stamp, current["id"], cid))
     db.execute("INSERT INTO bed_stays(clinic_id, visit_id, bed_id, started_at, created_by) VALUES (?,?,?,?,?)", (cid, visit_id, bed_id, stamp, user_id))
     audit.log(db, cid, user_id, "bed.move", "visit", visit_id, visit["visit_type"])
+    was = db.execute("SELECT w.name, b.label FROM beds b JOIN wards w ON w.id = b.ward_id WHERE b.id = ?", (current["bed_id"],)).fetchone()
+    visitevents.notify(db, cid, visit_id, "visit.moved", stamp, prior=(was["name"], was["label"]))
 
 
 def release(db, clinic, user_id, visit_id, at=None, now=None):

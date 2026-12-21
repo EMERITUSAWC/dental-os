@@ -5,7 +5,8 @@ protection against private addresses are the webhook ones; this file only does t
   read_ack(): read the receiver's reply, so a reply that says "rejected" is never counted as delivered.
 
 Only what the webhook messages already carry goes out: the patient's name, date of birth, sex, phone, email and address, and for an
-appointment its time, length, kind and dentist. Never clinical notes, the reason a visit was broken, or message text."""
+appointment its time, length, kind and dentist, and for a visit (0.221) its kind, ward, bed and times. Never clinical notes, the reason
+for a visit or why one was broken, or message text."""
 import json
 import re
 
@@ -16,6 +17,9 @@ HL7_EVENTS = {
     "patient.updated": "A patient's details changed (ADT A08)",
     "appointment.booked": "An appointment was booked or moved (SIU S12)",
     "appointment.updated": "An appointment was changed, completed, missed or cancelled (SIU S14, S15 or S26)",
+    "visit.started": "A visit began (ADT A01 for an inpatient or day case, A04 for an emergency or outpatient)",
+    "visit.moved": "A person was given a bed or moved to another (ADT A02)",
+    "visit.finished": "A visit ended (ADT A03)",
 }
 MIME = "application/hl7-v2"
 SENDER_NOTE_LIMIT = 200
@@ -72,7 +76,17 @@ def render(db, delivery, clinic, now=None):
         else:
             sched = H.siu_status(data.get("status"), data.get("break_reason"))[1] or "S14"
         return H.siu_s12(data, patient, clinic, provider["name"] if provider else "", cid, now, event=sched)
-    raise Unsendable("This kind of event has no HL7 form. Only patient and appointment events can be sent as HL7.")
+    if event in ("visit.started", "visit.moved", "visit.finished"):
+        data = _payload(delivery)
+        if not data.get("id"):
+            raise Unsendable("The visit details are incomplete.")
+        patient = _patient(db, delivery["clinic_id"], data.get("patient_id"))
+        if event == "visit.started":
+            adt = "A01" if H.PATIENT_CLASS.get(data.get("visit_type")) == "I" else "A04"
+        else:
+            adt = "A02" if event == "visit.moved" else "A03"
+        return H.adt_visit(patient, clinic, cid, adt, data, now)
+    raise Unsendable("This kind of event has no HL7 form. Only patient, appointment and visit events can be sent as HL7.")
 
 
 def read_ack(body):

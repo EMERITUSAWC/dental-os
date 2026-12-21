@@ -109,6 +109,15 @@ class Claims(Base):
         self.assertEqual(self.claim(cover, [proc]), [(self.price("20"), self.price("15"), self.price("12"))])
         self.assertEqual(self.balance(), self.price("20"))                                                # the account is unchanged
 
+    def test_the_price_on_the_day_it_was_handed_over_counts(self):
+        cover = self.cover(self.a, 100)
+        self.set(self.a, -5, "1")
+        self.set(self.a, 0, "3")
+        proc = self.dispensed(10)
+        self.conn.execute("UPDATE procedures SET done_on = ? WHERE id = ?", (self.day(-1), proc))          # handed over yesterday
+        self.conn.commit()
+        self.assertEqual(self.claim(cover, [proc]), [(self.price("20"), self.price("10"), self.price("10"))])
+
     def test_no_payer_price_keeps_the_usual_allowed_amount(self):
         cover = self.cover(self.a, 80)
         self.set(self.b, 0, "1")                                                                          # another payer's price does not count
