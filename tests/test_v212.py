@@ -30,7 +30,7 @@ class PulseBands(Svc):
         rows = {r["id"]: r for r in MW.for_patient(self.conn, self.clinic, 1, now=day())["rows"]}
         self.assertEqual((rows[early]["pulse_chart"], rows[early]["parts"]["pulse"]), ("antenatal", 2))
         self.assertEqual((rows[late]["pulse_chart"], rows[late]["parts"]["pulse"]), ("postnatal", 0))
-        self.conn.execute("UPDATE mews_readings SET pulse_chart = '' WHERE id = ?", (early,))          # a set from before 0.212
+        self.conn.execute("UPDATE mews_readings SET pulse_chart = '', parts = '' WHERE id = ?", (early,))   # a set from before 0.212 (no parts kept before 0.214)
         rows = {r["id"]: r for r in MW.for_patient(self.conn, self.clinic, 1, now=day())["rows"]}
         self.assertEqual((rows[early]["pulse_chart"], rows[early]["parts"]["pulse"]), ("postnatal", 0))
 

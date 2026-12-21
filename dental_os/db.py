@@ -69,6 +69,8 @@ def ensure_column(conn, table, column, ddl):
 
 # New columns on tables that already existed in an earlier version: (table, column, definition).
 COLUMN_UPGRADES = [
+    ("mews_readings", "chart", "TEXT NOT NULL DEFAULT ''"),                # 0.214: the chart a maternity score was taken on
+    ("mews_readings", "parts", "TEXT NOT NULL DEFAULT ''"),                # 0.214: its points per reading, as scored
     ("mews_readings", "pulse_chart", "TEXT NOT NULL DEFAULT ''"),          # 0.212: the pulse bands a maternity score was taken on
     ("drugs", "aware", "TEXT NOT NULL DEFAULT ''"),                       # 0.163: WHO AWaRe group of an antibiotic
     ("transfusions", "procedure_id", "INTEGER REFERENCES procedures(id)"),   # 0.156: the charge for a unit given
