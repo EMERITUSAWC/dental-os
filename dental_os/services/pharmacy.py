@@ -9,7 +9,11 @@ Audit entries say what happened and never carry words typed by anyone.
 From version 0.88 each medicine is checked again at the moment it is handed over, against the person's allergies and medicines as they are
 now, with the same checks used when a prescription is written. An allergy recorded after the prescription was written is caught here. A stop
 warning blocks the dispense unless a dentist or a manager writes why it is right to go ahead. The number of stops and that reason are kept on
-the dispense. The checks are a safety net, not a replacement for clinical judgement: they look for plain words in the record."""
+the dispense. The checks are a safety net, not a replacement for clinical judgement: they look for plain words in the record.
+
+From version 0.219 a manager can give a medicine a new price from a given day. A dispense uses the latest price that started on or before its
+day; before the first one, or with none, the price on the link. The price is still copied onto the dispense, so a later change never alters
+one already made."""
 import datetime
 
 from . import audit, money, periodlock, permissions, prescriptions as rx, stock, treatment
@@ -54,6 +58,65 @@ def link(db, clinic, user_id, drug_id, item_id, price_text):
                   ON CONFLICT(drug_id) DO UPDATE SET item_id = excluded.item_id, unit_price_p = excluded.unit_price_p, updated_at = datetime('now')""",
                (cid, drug_id, item_id, price))
     audit.log(db, cid, user_id, "pharmacy.link", "drug", drug_id)
+
+
+def price_on(db, cid, drug_id, day):
+    """The price of one unit on a day: the latest dated price that started on or before it, else the price on the link. None when unlinked."""
+    lk = get_link(db, cid, drug_id)
+    if not lk:
+        return None
+    dated = db.execute("""SELECT unit_price_p FROM drug_price_changes WHERE clinic_id = ? AND drug_id = ? AND effective_from <= ?
+                          ORDER BY effective_from DESC LIMIT 1""", (cid, drug_id, str(day)[:10])).fetchone()
+    return dated["unit_price_p"] if dated else lk["unit_price_p"]
+
+
+def price_changes(db, cid, drug_id=None):
+    """The dated prices, by medicine and day (one medicine's, or every medicine's)."""
+    sql = "SELECT * FROM drug_price_changes WHERE clinic_id = ?" + (" AND drug_id = ?" if drug_id is not None else "") + " ORDER BY drug_id, effective_from"
+    return db.execute(sql, (cid,) + ((drug_id,) if drug_id is not None else ())).fetchall()
+
+
+def schedule_price(db, clinic, user, drug_id, day_text, price_text):
+    """A new price for one unit from a given day. The same day again changes that price."""
+    cid = clinic["id"]
+    if not user or user["role"] != "manager":
+        raise PharmacyError("Only a manager can change a medicine's price.")
+    if isinstance(drug_id, bool) or not get_link(db, cid, drug_id):
+        raise PharmacyError("Link the medicine to a stock item first.")
+    day_text = day_text.strip() if isinstance(day_text, str) else ""
+    try:
+        day = datetime.date.fromisoformat(day_text)
+    except ValueError:
+        raise PharmacyError("Give the day the price starts as 2026-12-31.")
+    if day.isoformat() != day_text or day.year < 2000:
+        raise PharmacyError("Give the day the price starts as 2026-12-31.")
+    try:
+        price = money.parse_money(price_text, clinic["currency"], allow_zero=True)
+    except ValueError as exc:
+        raise PharmacyError(str(exc))
+    _begin(db)
+    row = db.execute("SELECT id FROM drug_price_changes WHERE clinic_id = ? AND drug_id = ? AND effective_from = ?", (cid, drug_id, day_text)).fetchone()
+    if row:
+        db.execute("UPDATE drug_price_changes SET unit_price_p = ?, created_by = ? WHERE id = ?", (price, user["id"], row["id"]))
+        pid = row["id"]
+    else:
+        pid = db.execute("""INSERT INTO drug_price_changes(clinic_id, drug_id, effective_from, unit_price_p, created_by) VALUES (?,?,?,?,?)""",
+                         (cid, drug_id, day_text, price, user["id"])).lastrowid
+    audit.log(db, cid, user["id"], "pharmacy.price_change", "drug", drug_id, day_text)
+    return pid
+
+
+def remove_price_change(db, clinic, user, change_id):
+    cid = clinic["id"]
+    if not user or user["role"] != "manager":
+        raise PharmacyError("Only a manager can change a medicine's price.")
+    row = db.execute("SELECT * FROM drug_price_changes WHERE id = ? AND clinic_id = ?", (change_id, cid)).fetchone() \
+        if isinstance(change_id, int) and not isinstance(change_id, bool) else None
+    if not row:
+        raise PharmacyError("That price change was not found.")
+    _begin(db)
+    db.execute("DELETE FROM drug_price_changes WHERE id = ?", (row["id"],))
+    audit.log(db, cid, user["id"], "pharmacy.price_change_remove", "drug", row["drug_id"], row["effective_from"])
 
 
 def links(db, cid):
@@ -125,9 +188,9 @@ def dispense(db, clinic, user, item_id, qty, reason=None):
         kept_reason = reason.strip()[:REASON_MAX] if isinstance(reason, str) else ""
         if len(kept_reason) < REASON_MIN:
             raise PharmacyError(STOP_REASON)
-    price = lk["unit_price_p"]
-    amount = qty * price
     today = _today(clinic).isoformat()
+    price = price_on(db, cid, item["drug_id"], today)                     # 0.219: the price in force today
+    amount = qty * price
     if amount:
         periodlock.check(db, clinic, today, PharmacyError)
     try:
@@ -208,7 +271,7 @@ def waiting(db, clinic):
         out.append({"item_id": r["item_id"], "rx_id": r["rx_id"], "patient_id": r["patient_id"], "patient": f"{r['first_name']} {r['last_name']}",
                     "issued_on": r["issued_on"], "name": r["name"], "strength": r["strength"], "form": r["form"], "dose": r["dose"],
                     "quantity": r["quantity"], "controlled": r["controlled"], "linked": linked, "unit": r["unit"],
-                    "unit_price_p": r["unit_price_p"] if linked else None,
+                    "unit_price_p": price_on(db, cid, r["drug_id"], _today(clinic)) if linked else None,
                     "in_stock": stock.level(db, cid, r["stock_item_id"]) if linked else None,
                     "in_date": sum(b["qty"] for b in stock.usable(db, clinic, r["stock_item_id"])) if linked else None,
                     "warnings": warnings, "stop": any(w["level"] == "stop" for w in warnings)})

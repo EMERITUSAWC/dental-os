@@ -5835,3 +5835,18 @@ CREATE TABLE IF NOT EXISTS theatre_settings (
   changed_at TEXT,
   changed_by INTEGER REFERENCES users(id)
 );
+
+-- 0.219: a medicine's price per unit from a given day. A manager can set a new price ahead (a supplier's price rise, a new price list).
+-- A dispense uses the latest price that started on or before its day; before the first one, or with none, the price on the link (0.83).
+-- Clinic settings, not patient data.
+CREATE TABLE IF NOT EXISTS drug_price_changes (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  drug_id INTEGER NOT NULL REFERENCES drugs(id),
+  effective_from TEXT NOT NULL,
+  unit_price_p INTEGER NOT NULL CHECK (unit_price_p >= 0),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (drug_id, effective_from)
+);
+CREATE INDEX IF NOT EXISTS idx_drug_price_changes_lookup ON drug_price_changes(clinic_id, drug_id, effective_from);

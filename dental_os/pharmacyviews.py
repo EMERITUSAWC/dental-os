@@ -76,7 +76,12 @@ def return_dispense(did):
 @manager_required
 def setup():
     db = get_db()
-    return render_template("pharmacy_setup.html", rows=PH.links(db, g.clinic["id"]), items=ST.items(db, g.clinic))
+    changes = {}
+    for r in PH.price_changes(db, g.clinic["id"]):
+        changes.setdefault(r["drug_id"], []).append(r)
+    today = PH._today(g.clinic).isoformat()
+    return render_template("pharmacy_setup.html", rows=PH.links(db, g.clinic["id"]), items=ST.items(db, g.clinic), changes=changes, today=today,
+                           today_price={r["drug_id"]: PH.price_on(db, g.clinic["id"], r["drug_id"], today) for r in PH.links(db, g.clinic["id"])})
 
 
 @bp.post("/pharmacy/link")
@@ -84,3 +89,18 @@ def setup():
 def link():
     return _do(lambda: PH.link(get_db(), g.clinic, g.user["id"], _whole(request.form.get("drug_id")), _whole(request.form.get("item_id")),
                                request.form.get("unit_price")), "Saved.", url_for("pharmacy.setup"))
+
+
+# 0.219: a medicine's price from a given day
+@bp.post("/pharmacy/price")
+@manager_required
+def price_change():
+    f = request.form
+    return _do(lambda: PH.schedule_price(get_db(), g.clinic, g.user, _whole(f.get("drug_id")), f.get("effective_from") or "", f.get("unit_price") or ""),
+               "The price change is saved.", url_for("pharmacy.setup"))
+
+
+@bp.post("/pharmacy/price/<int:change_id>/remove")
+@manager_required
+def price_change_remove(change_id):
+    return _do(lambda: PH.remove_price_change(get_db(), g.clinic, g.user, change_id), "The price change is removed.", url_for("pharmacy.setup"))
