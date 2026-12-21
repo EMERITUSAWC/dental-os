@@ -2926,6 +2926,7 @@ CREATE TABLE IF NOT EXISTS beds (
   label TEXT NOT NULL,
   active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  needs_cleaning INTEGER NOT NULL DEFAULT 0,             -- 0.222: let go and waiting to be cleaned (only when the clinic uses the step)
   UNIQUE (ward_id, label)
 );
 CREATE INDEX IF NOT EXISTS idx_beds_ward ON beds(clinic_id, ward_id);
@@ -5860,4 +5861,21 @@ CREATE TABLE IF NOT EXISTS payer_drug_prices (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (payer_id, drug_id, effective_from)
 );
-CREATE INDEX IF NOT EXISTS idx_payer_drug_prices_lookup ON payer_drug_prices(clinic_id, payer_id, drug_id, effective_from);
+CREATE INDEX IF NOT EXISTS idx_drug_payer_prices_lookup ON drug_payer_prices(clinic_id, drug_id, payer_id, effective_from);
+CREATE TABLE IF NOT EXISTS bed_settings (                -- 0.222: whether a bed that is let go must be marked clean before it is given again
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  cleaning_step INTEGER NOT NULL DEFAULT 0 CHECK (cleaning_step IN (0,1)),
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS bed_cleanings (               -- 0.222: each time a bed was let go and then marked clean
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  bed_id INTEGER NOT NULL REFERENCES beds(id),
+  freed_at TEXT NOT NULL,
+  cleaned_at TEXT,
+  cleaned_by INTEGER REFERENCES users(id),
+  CHECK (cleaned_at IS NULL OR cleaned_at >= freed_at)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_cleaning_per_bed ON bed_cleanings(bed_id) WHERE cleaned_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_bed_cleanings_clinic ON bed_cleanings(clinic_id, freed_at);
