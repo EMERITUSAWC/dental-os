@@ -5880,3 +5880,26 @@ CREATE TABLE IF NOT EXISTS bed_cleanings (               -- 0.222: each time a b
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_cleaning_per_bed ON bed_cleanings(bed_id) WHERE cleaned_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_bed_cleanings_clinic ON bed_cleanings(clinic_id, freed_at);
+CREATE TABLE IF NOT EXISTS ward_transfers (              -- 0.223: a request for a person to go to another ward, and how it ended
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  from_ward_id INTEGER REFERENCES wards(id),
+  to_ward_id INTEGER NOT NULL REFERENCES wards(id),
+  reason TEXT NOT NULL CHECK (reason IN ('step_up','step_down','specialty','isolation','capacity','other')),
+  status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested','done','declined','cancelled')),
+  requested_by INTEGER NOT NULL REFERENCES users(id),
+  requested_at TEXT NOT NULL,
+  closed_by INTEGER REFERENCES users(id),
+  closed_at TEXT,
+  decline_reason TEXT CHECK (decline_reason IS NULL OR decline_reason IN ('no_bed','not_suitable','staffing','other')),
+  bed_id INTEGER REFERENCES beds(id),
+  CHECK ((status = 'requested') = (closed_at IS NULL)),
+  CHECK ((status = 'declined') = (decline_reason IS NOT NULL)),
+  CHECK ((status = 'done') = (bed_id IS NOT NULL)),
+  CHECK (closed_at IS NULL OR closed_at >= requested_at),
+  CHECK (from_ward_id IS NULL OR from_ward_id != to_ward_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_transfer_per_visit ON ward_transfers(visit_id) WHERE status = 'requested';
+CREATE INDEX IF NOT EXISTS idx_ward_transfers_open ON ward_transfers(clinic_id, status, requested_at);
