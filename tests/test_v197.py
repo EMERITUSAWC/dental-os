@@ -355,6 +355,13 @@ class Claims(Svc):
         _d, proc = self.dispensed(10, "2")
         self.assertEqual(self.claim_item(proc)["allowed_p"], 2000)
 
+    def test_a_claim_uses_the_payer_price_on_the_day_the_work_was_done(self):
+        self.payer_change(on=self.day(-5), amount="1")
+        _d, proc = self.dispensed(10, "2")
+        self.conn.execute("UPDATE procedures SET done_on = ? WHERE id = ?", (self.day(-10), proc))
+        self.conn.commit()
+        self.assertEqual(self.claim_item(proc)["allowed_p"], 2000)
+
     def test_a_payer_price_of_zero_is_used(self):
         self.payer_change(on=self.day(-1), amount="0")
         _d, proc = self.dispensed(10, "2")
