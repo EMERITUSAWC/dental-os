@@ -67,7 +67,8 @@ def _back(default):
 
 
 def _words():
-    return {"priorities": T.PRIORITIES, "cancel_reasons": T.CANCEL_REASONS, "status_words": T.STATUS_WORDS, "step_words": T.STEP_WORDS, "next_step": T.next_step}
+    return {"priorities": T.PRIORITIES, "cancel_reasons": T.CANCEL_REASONS, "status_words": T.STATUS_WORDS, "step_words": T.STEP_WORDS, "next_step": T.next_step,
+            "checklist_required": T.checklist_required(get_db(), g.clinic["id"])}
 
 
 @bp.get("/theatre")
@@ -161,7 +162,8 @@ def step(cid, slug):
 @bp.get("/theatre/setup")
 @manager_required
 def setup():
-    return render_template("theatre_setup.html", rows=T.theatres(get_db(), g.clinic["id"]), late=T.late_minutes(get_db(), g.clinic["id"]))
+    return render_template("theatre_setup.html", rows=T.theatres(get_db(), g.clinic["id"]), late=T.late_minutes(get_db(), g.clinic["id"]),
+                           checklist_required=T.checklist_required(get_db(), g.clinic["id"]))
 
 
 # 0.218: the clinic's own late-start limit
@@ -169,6 +171,16 @@ def setup():
 @manager_required
 def late_limit():
     return _do(lambda: T.set_late_minutes(get_db(), g.clinic, g.user, request.form.get("minutes")), "The late-start limit is saved.", url_for("theatre.setup"))
+
+
+# 0.225: the WHO checklist questions at every step that has them
+@bp.post("/theatre/setup/checklist")
+@manager_required
+def checklist_rule():
+    on = request.form.get("required") == "on"
+    return _do(lambda: T.set_checklist_required(get_db(), g.clinic, g.user, on),
+               "The checklist questions are now needed at sign in, time out and sign out." if on else "The checklist questions are now optional.",
+               url_for("theatre.setup"))
 
 
 @bp.post("/theatre/setup/add")

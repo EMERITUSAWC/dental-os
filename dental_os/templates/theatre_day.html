@@ -22,7 +22,7 @@
     <td class="small">{{ c.surgeon }}{% if c.anaesthetist %}<br>{{ c.anaesthetist }}{% endif %}</td>
     <td>{{ _(status_words[c.status]) }}{% if c.late %} <span class="badge">{{ _("Late") }}</span>{% endif %}{% if c.status == 'cancelled' %}<br><span class="muted small">{{ _(cancel_reasons[c.cancel_reason]) }}</span>{% endif %}
       {% if c.started_at %}<br><span class="muted small">{{ _("Started") }} {{ c.started_at[11:] }}</span>{% endif %}</td>
-    <td>{{ actions(c, back, theatres, step_words, cancel_reasons, next_step) }}</td></tr>{% endfor %}
+    <td>{{ actions(c, back, theatres, step_words, cancel_reasons, next_step, checklist_required) }}</td></tr>{% endfor %}
   </table></div>
 {% else %}<p class="muted">{{ _("No cases booked.") }}</p>{% endif %}
 </section>

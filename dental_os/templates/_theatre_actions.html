@@ -1,7 +1,9 @@
 {# What can be done to one theatre case, as small forms. c is a case row, back is where to return to afterwards. #}
-{% macro actions(c, back, theatres, step_words, cancel_reasons, next_step) %}
+{% macro actions(c, back, theatres, step_words, cancel_reasons, next_step, required=False) %}
 {% set ns = next_step(c) %}
-{% if ns %}
+{% if ns and required and ns in ('sign_in', 'time_out', 'sign_out') %}
+<a class="small" href="{{ url_for('theatre.checklist', cid=c.id) }}">{{ _("%(step)s: answer the checklist", step=_(step_words[ns])) }}</a>
+{% elif ns %}
 <form method="post" action="{{ url_for('theatre.step', cid=c.id, slug=ns|replace('_', '-') if ns != 'patient_out' else 'out') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><input type="hidden" name="back" value="{{ back }}">
   <label class="small">{{ _("Time (blank for now)") }} <input type="datetime-local" name="at" aria-label="{{ _('Time of the step for case %(n)s', n=c.id) }}"></label>
   <button class="primary" type="submit">{{ _(step_words[ns]) }}</button></form>

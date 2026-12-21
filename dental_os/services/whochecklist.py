@@ -19,7 +19,8 @@ Here a clinician answers a phase's questions and does the step in one go. The qu
 is put right. The yes or no questions (allergy, airway, blood loss, equipment problems) are kept as answered. An antibiotic given needs its
 time, within the 60 minutes before the time out. At the sign out, when surgical counts (0.180) were started on the system they must be
 correct or resolved and the answer is yes; when none were started (counts kept on paper, or none needed) yes or not applicable are taken. The steps can still be done without the questions, as before; the theatre report
-counts the steps done without them. The audit trail carries no answers."""
+counts the steps done without them. From 0.225 a clinic can require the questions: then sign in, time out and sign out are done only here.
+The audit trail carries no answers."""
 from . import audit, permissions, surgicalcounts, theatre as T
 from .theatre import TheatreError, _now, _time
 from .timeutil import parse_dt, to_str
@@ -106,7 +107,7 @@ def answer(db, clinic, user, case_id, phase, answers, antibiotic_at=None, at=Non
             raise TheatreError("The surgical counts are complete. Answer yes.")
     if db.execute("SELECT 1 FROM theatre_checklists WHERE clinic_id = ? AND case_id = ? AND phase = ?", (cid, case_id, phase)).fetchone():
         raise TheatreError("This part of the checklist is already answered.")
-    getattr(T, phase)(db, clinic, user, case_id, at=at, now=now)
+    getattr(T, phase)(db, clinic, user, case_id, at=at, now=now, checked=True)
     chk = db.execute("""INSERT INTO theatre_checklists(clinic_id, case_id, patient_id, phase, antibiotic_at, answered_by) VALUES (?,?,?,?,?,?)""",
                      (cid, case_id, case["patient_id"], phase, to_str(given) if given else None, user["id"])).lastrowid
     for key, a in clean.items():
