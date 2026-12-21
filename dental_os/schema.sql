@@ -5982,3 +5982,16 @@ CREATE TABLE IF NOT EXISTS cd_settings (
   clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
   check_every_days INTEGER CHECK (check_every_days IS NULL OR check_every_days BETWEEN 1 AND 31)
 );
+
+-- 0.231: a person's numbers from outside the clinic (Ghana Card, NHIS, passport, other). A number belongs to one person in a clinic.
+CREATE TABLE IF NOT EXISTS patient_identifiers (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  kind TEXT NOT NULL CHECK (kind IN ('ghana_card','nhis','passport','other')),
+  value TEXT NOT NULL CHECK (length(value) BETWEEN 3 AND 40),
+  added_by INTEGER REFERENCES users(id),
+  added_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, kind, value)
+);
+CREATE INDEX IF NOT EXISTS idx_patient_identifiers_patient ON patient_identifiers(clinic_id, patient_id);

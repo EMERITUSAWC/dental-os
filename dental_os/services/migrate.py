@@ -45,7 +45,7 @@ import xml.etree.ElementTree as ET
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from . import audit, medical, phone, teeth
+from . import audit, identifiers, medical, phone, teeth
 from .money import currency_digits
 from .timeutil import now_local
 
@@ -68,7 +68,9 @@ FIELDS = {
                  "email": {"email", "e mail", "email address"}, "address": {"address", "street", "address1"},
                  "address2": {"address2", "address 2"}, "city": {"city", "town"},
                  "notes": {"notes", "note", "comments"}, "medical_alert": {"medical alert", "medical note", "medurgnote", "alert"},
-                 "family_head": {"family head", "guarantor", "guarantor id", "head of household"}, "status": {"status", "patstatus"}},
+                 "family_head": {"family head", "guarantor", "guarantor id", "head of household"}, "status": {"status", "patstatus"},
+                 "ghana_card": {"ghana card", "ghana card number", "ghanacard", "national id", "nia pin", "ghana card pin"},
+                 "nhis": {"nhis", "nhis number", "nhis membership number", "nhia number", "nhis no"}},
     "providers": {"id": {"id", "provider id", "provnum", "provider number"}, "name": {"name", "provider", "dentist", "full name"},
                   "first_name": {"first name", "fname"}, "last_name": {"last name", "lname"}, "abbr": {"abbr", "short name", "initials"}},
     "chairs": {"id": {"id", "chair id", "operatorynum", "op"}, "name": {"name", "chair", "opname", "operatory", "room"}},
@@ -443,7 +445,8 @@ def _sql_dump(raw, label):
 # and Condition are read; each becomes a table in our own layout, so the preview, the links to the old system's numbers and the
 # matching to people already here work as for any other file. Any other kind of resource is listed as a file that was not read.
 FHIR_TABLES = {
-    "Patient": ("patients.fhir", ["id", "first_name", "last_name", "dob", "gender", "phone", "phone2", "email", "address", "city", "status"]),
+    "Patient": ("patients.fhir", ["id", "first_name", "last_name", "dob", "gender", "phone", "phone2", "email", "address", "city", "status",
+                                  "ghana_card", "nhis"]),
     "AllergyIntolerance": ("allergies.fhir", ["id", "patient_id", "allergy", "reaction", "criticality"]),
     "Condition": ("diagnoses.fhir", ["id", "patient_id", "code", "title", "onset", "status", "resolved_on"]),
     "MedicationStatement": ("medicines.fhir", ["id", "patient_id", "medicine", "dose", "status"]),
@@ -490,9 +493,17 @@ def _fhir_patient(r):
     addr = next((a for a in r.get("address") or [] if isinstance(a, dict)), {})
     dead = r.get("deceasedBoolean") is True or bool(r.get("deceasedDateTime"))
     status = "deceased" if dead else ("inactive" if r.get("active") is False else "active")
+    numbers = {"ghana_card": "", "nhis": ""}
+    for ident in r.get("identifier") or []:
+        if not isinstance(ident, dict) or not _txt(ident.get("value")):
+            continue
+        label = " ".join([_txt(ident.get("system")), _concept(ident.get("type"))] + [_txt(c.get("code")) for c in _codings(ident.get("type"))]).lower()
+        kind = "nhis" if ("nhis" in label or "nhia" in label) else "ghana_card" if ("ghana" in label or "nia.gov.gh" in label) else None
+        if kind and not numbers[kind]:
+            numbers[kind] = _txt(ident["value"])
     return [_txt(r.get("id")), given, _txt(name.get("family")), _txt(r.get("birthDate")), {"male": "Male", "female": "Female"}.get(r.get("gender"), ""),
             _txt(phones[0]["value"]) if phones else "", _txt(phones[1]["value"]) if len(phones) > 1 else "", email,
-            ", ".join(_txt(x) for x in addr.get("line") or [] if _txt(x)), _txt(addr.get("city")), status]
+            ", ".join(_txt(x) for x in addr.get("line") or [] if _txt(x)), _txt(addr.get("city")), status, numbers["ghana_card"], numbers["nhis"]]
 
 
 def _fhir_allergy(r):
@@ -820,9 +831,20 @@ class _Run:
             dob = _date(r.get("dob"), self.order)
             if dob and (dob > datetime.date.today().isoformat() or dob < "1900-01-01"):
                 dob = None
+            numbers = {k: identifiers.normalise(r.get(k)) for k in ("ghana_card", "nhis") if r.get(k)}
+            owners = {identifiers.find(self.db, self.cid, k, v) for k, v in numbers.items() if v} - {None}
+            if owners:                                   # 0.231: a Ghana Card or NHIS number already here decides who this is
+                owner = self.db.execute("SELECT id, first_name, last_name FROM patients WHERE id = ?", (min(owners),)).fetchone()
+                if len(owners) > 1 or (owner["first_name"].casefold(), owner["last_name"].casefold()) != (first.casefold(), last.casefold()):
+                    self.problem(f["name"], line, "This Ghana Card or NHIS number is on a different person already here, so this person was not brought in. Check both records.")
+                    continue
+                self.remember("patients", sid, owner["id"])
+                self.tally["patients"]["matched"] += 1
+                continue
             same, maybe = self._match(first, last, dob, tel)
             if same:
                 self._alert(same, r.get("medical_alert"))
+                self._numbers(same, numbers)
                 self.remember("patients", sid, same)
                 self.tally["patients"]["matched"] += 1
                 continue
@@ -831,6 +853,7 @@ class _Run:
                                   (self.cid, first, last, dob, _gender(r.get("gender")), tel, email or None, address,
                                    (r.get("notes") or "").strip()[:4000] or None, status)).lastrowid
             self._alert(pid, r.get("medical_alert"))
+            self._numbers(pid, numbers)
             for other in maybe:
                 if len(self.possible) < PROBLEM_CAP:
                     self.possible.append({"new": pid, "here": other, "file": f["name"], "line": line})
@@ -842,6 +865,18 @@ class _Run:
             head = self.link("patients", head_sid)
             if head and head != pid:
                 self.db.execute("UPDATE patients SET guarantor_id = ? WHERE id = ?", (head, pid))
+
+    def _numbers(self, pid, numbers):
+        """Keep the Ghana Card and NHIS numbers that can be kept on this person; a number that cannot be read or would clash is left off."""
+        for kind, value in numbers.items():
+            if not value:
+                continue
+            try:
+                value = identifiers.check(self.db, self.cid, pid, kind, value)
+            except identifiers.IdentifierError:
+                continue
+            self.db.execute("INSERT INTO patient_identifiers(clinic_id, patient_id, kind, value, added_by) VALUES (?,?,?,?,?)",
+                            (self.cid, pid, kind, value, self.user_id))
 
     def _match(self, first, last, dob, tel):
         """(record to link to, [possible duplicates]). Linked only when one record already here has the same first name,
