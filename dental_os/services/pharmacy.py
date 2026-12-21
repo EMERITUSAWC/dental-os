@@ -3,6 +3,7 @@ pharmacist then dispenses one prescription item: the stock goes down, the price 
 when it is above zero, and a record says what was handed over. The quantity and price are copied onto that record, so a later price change
 never changes it. An item has one live dispense at a time. A manager can take a dispense back: the stock comes back and the charge is voided,
 and the item can then be dispensed again. A controlled medicine can only be dispensed by a manager.
+From version 0.197 the price is the clinic's price in force on the day (services/drugprices.py), not only the single price of the set-up.
 The money goes through the ordinary account, so a closed accounting period refuses a charge dated inside it.
 Audit entries say what happened and never carry words typed by anyone.
 
@@ -12,7 +13,7 @@ warning blocks the dispense unless a dentist or a manager writes why it is right
 the dispense. The checks are a safety net, not a replacement for clinical judgement: they look for plain words in the record."""
 import datetime
 
-from . import audit, money, periodlock, permissions, prescriptions as rx, stock, treatment
+from . import audit, drugprices, money, periodlock, permissions, prescriptions as rx, stock, treatment
 from .billing import _begin
 from .timeutil import now_local
 
@@ -125,9 +126,9 @@ def dispense(db, clinic, user, item_id, qty, reason=None):
         kept_reason = reason.strip()[:REASON_MAX] if isinstance(reason, str) else ""
         if len(kept_reason) < REASON_MIN:
             raise PharmacyError(STOP_REASON)
-    price = lk["unit_price_p"]
-    amount = qty * price
     today = _today(clinic).isoformat()
+    price = drugprices.clinic_price_on(db, cid, item["drug_id"], today)      # 0.197: the clinic's price in force today
+    amount = qty * price
     if amount:
         periodlock.check(db, clinic, today, PharmacyError)
     try:
@@ -192,6 +193,7 @@ def return_dispense(db, clinic, user, dispense_id, reason):
 def waiting(db, clinic):
     """Items on issued prescriptions (last 30 days) with no live dispense, oldest first."""
     cid = clinic["id"]
+    today = _today(clinic).isoformat()
     since = (_today(clinic) - datetime.timedelta(days=WAITING_DAYS)).isoformat()
     rows = db.execute(
         """SELECT i.id AS item_id, i.drug_id, i.name, i.strength, i.form, i.dose, i.quantity, i.controlled, r.id AS rx_id, r.issued_on, r.patient_id,
@@ -208,7 +210,7 @@ def waiting(db, clinic):
         out.append({"item_id": r["item_id"], "rx_id": r["rx_id"], "patient_id": r["patient_id"], "patient": f"{r['first_name']} {r['last_name']}",
                     "issued_on": r["issued_on"], "name": r["name"], "strength": r["strength"], "form": r["form"], "dose": r["dose"],
                     "quantity": r["quantity"], "controlled": r["controlled"], "linked": linked, "unit": r["unit"],
-                    "unit_price_p": r["unit_price_p"] if linked else None,
+                    "unit_price_p": drugprices.clinic_price_on(db, cid, r["drug_id"], today) if linked else None,
                     "in_stock": stock.level(db, cid, r["stock_item_id"]) if linked else None,
                     "in_date": sum(b["qty"] for b in stock.usable(db, clinic, r["stock_item_id"])) if linked else None,
                     "warnings": warnings, "stop": any(w["level"] == "stop" for w in warnings)})
