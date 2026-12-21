@@ -270,6 +270,14 @@ class Scheduling(Svc):
         self.assertEqual([tuple(r) for r in rows], [("pharmacy.price_remove", "drug", self.drug["Amoxicillin"]),
                                                     ("pharmacy.payer_price_remove", "payer", self.payer)])
 
+    def test_the_database_itself_refuses_a_negative_price(self):
+        self.linked("Amoxicillin", "2")
+        for sql, args in (("INSERT INTO drug_price_changes (clinic_id, drug_id, effective_from, unit_price_p) VALUES (1, ?, '2026-12-01', -1)", (self.drug["Amoxicillin"],)),
+                          ("INSERT INTO payer_drug_prices (clinic_id, payer_id, drug_id, effective_from, unit_price_p) VALUES (1, ?, ?, '2026-12-01', -1)", (self.payer, self.drug["Amoxicillin"]))):
+            with self.assertRaises(Exception):
+                self.conn.execute(sql, args)
+            self.conn.rollback()
+
     def test_the_new_tables_hold_nothing_about_a_patient(self):
         for table in ("drug_price_changes", "payer_drug_prices"):
             self.assertIn(table, privacy.NOT_RECORDS)
@@ -504,6 +512,11 @@ class Pages(T83.Pages):
         self.assertNotIn("Not yet", self.page(mgr, "/pharmacy/setup"))
         self.post(mgr, "/pharmacy/payer-prices", {"payer_id": self.payer, "drug_id": self.drug["Amoxicillin"], "effective_from": self.day(1), "unit_price": "1"})
         self.assertIn("Not yet", self.page(mgr, "/pharmacy/setup"))
+
+    def test_the_payer_price_form_is_on_the_page_when_there_is_a_payer(self):
+        self.linked("Amoxicillin", "2")
+        html = self.page(self.login("mgr"), "/pharmacy/setup")
+        self.assertIn("Save the payer price", html)
 
     def test_a_payer_that_is_switched_off_is_not_offered_on_the_page(self):
         self.linked("Amoxicillin", "2")
