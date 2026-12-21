@@ -96,6 +96,10 @@ class Numbers(Move):
         self.assertTrue(any("different person already here" in p["text"] for p in res["problems"]))
         ama = self.conn.execute("SELECT id FROM patients WHERE first_name = 'Ama' AND last_name = 'Badu'").fetchone()[0]
         self.assertEqual(I.for_patient(self.conn, 1, ama), [])                                         # a number that cannot be read is left off
+        here = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, dob, phone) VALUES (1, 'Abla', 'Kudjo', '1990-01-01', '')").lastrowid
+        self.conn.commit()
+        MI.run(self.conn, self.c(), 1, MI.files_in("patients more.csv", b"ID,First name,Last name,Date of birth,NHIS number\n50,Abla,Kudjo,1990-01-01,NH-777\n"), keep=True)
+        self.assertEqual(I.find(self.conn, 1, "nhis", "NH-777"), here)                               # matched by name and birth date: the number is added
         again = MI.files_in("patients again.csv", b"ID,First name,Last name,Phone,Ghana Card\n77,esi,OWUSU,0200000000,GHA-000000001-1\n")
         res = MI.run(self.conn, self.c(), 1, again, keep=True)
         self.assertEqual((res["counts"]["patients"], res["matched"]), (0, 1))                         # the card decides, not the phone

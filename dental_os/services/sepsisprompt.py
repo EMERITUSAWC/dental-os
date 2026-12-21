@@ -37,13 +37,13 @@ def set_threshold(db, clinic, user, text):
         raise PromptError("Only a manager can set when a sepsis screen is prompted.")
     text = text.strip() if isinstance(text, str) else None
     if text is None:
-        raise PromptError(f"Give the NEWS2 score as a whole number from 1 to {MAX_SCORE}, or leave it blank for no prompt.")
+        raise PromptError("Give the NEWS2 score as a whole number from 1 to 20, or leave it blank for no prompt.")
     if text == "":
         db.execute("DELETE FROM sepsis_prompt_settings WHERE clinic_id = ?", (cid,))
         audit.log(db, cid, user["id"], "sepsis.prompt_rule", "clinic", cid, "off")
         return
     if not (text.isascii() and text.isdigit() and 1 <= int(text) <= MAX_SCORE):
-        raise PromptError(f"Give the NEWS2 score as a whole number from 1 to {MAX_SCORE}, or leave it blank for no prompt.")
+        raise PromptError("Give the NEWS2 score as a whole number from 1 to 20, or leave it blank for no prompt.")
     n = int(text)
     if db.execute("SELECT 1 FROM sepsis_prompt_settings WHERE clinic_id = ?", (cid,)).fetchone():
         db.execute("UPDATE sepsis_prompt_settings SET news2_from = ?, changed_by = ?, changed_at = datetime('now') WHERE clinic_id = ?", (n, user["id"], cid))
