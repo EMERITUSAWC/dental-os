@@ -312,6 +312,13 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.209: turnaround targets set by the clinic, the share within them, and the open orders past them.
 - 0.210: last night's occupancy and late results on the hospital at a glance, and a button to it on the home page.
 - 0.211: the month's hospital figures on one printable page.
+- 0.212: the maternity score uses the after-birth pulse bands only from 48 hours after the birth, as the national chart says.
+- 0.213: the month's hospital figures as a spreadsheet.
+- 0.214: the clinic's own maternity early warning chart, copied from its printed chart.
+- 0.215: maternity and children's readings on the hospital at a glance.
+- 0.216: births on the month's hospital figures and in its spreadsheet.
+- 0.217: twelve months of hospital figures side by side, with a spreadsheet.
+- 0.218: the clinic's own late-start limit in theatre.
 - 0.219: medicine prices by day and by payer: a manager can give the clinic's price for a medicine a start day, and give a payer its own price for a
   medicine from a day, on the pharmacy set-up page. A person is charged the clinic's price on the day it is handed over; a claim uses the payer's price.
 

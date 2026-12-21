@@ -4120,6 +4120,9 @@ CREATE TABLE IF NOT EXISTS mews_readings (
   concern INTEGER NOT NULL DEFAULT 0 CHECK (concern IN (0,1)),
   score INTEGER NOT NULL CHECK (score BETWEEN 0 AND 12),
   recorded_by INTEGER REFERENCES users(id),
+  pulse_chart TEXT NOT NULL DEFAULT '' CHECK (pulse_chart IN ('','antenatal','postnatal')),   -- 0.212: the pulse bands it was scored on ('' before 0.212)
+  chart TEXT NOT NULL DEFAULT '' CHECK (chart IN ('','clinic')),   -- 0.214: '' the built-in bands, 'clinic' the clinic's own chart
+  parts TEXT NOT NULL DEFAULT '',   -- 0.214: the points of each reading as scored, such as resp_rate:0,spo2:1,...
   void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_value','duplicate','other')),
   voided_at TEXT,
   voided_by INTEGER REFERENCES users(id),
@@ -5797,6 +5800,40 @@ CREATE TABLE IF NOT EXISTS turnaround_targets (
   priority TEXT NOT NULL CHECK (priority IN ('routine','urgent')),
   minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 10080),
   UNIQUE (clinic_id, kind, priority)
+);
+
+-- 0.214: the clinic's own maternity early warning chart. A manager copies the bands from the printed chart the clinic uses (for example the
+-- national MEWS chart for England): for each reading, the values from low to high (either end open) that score 1 or 2 points. Values outside
+-- every band score 0. The clinic's chart is used only once it is switched on, and it can be switched on only when every reading has a band;
+-- until then the bands of the BMJ Medicine 2024 paper (0.141) are used. Clinic settings, not patient data.
+CREATE TABLE IF NOT EXISTS mews_chart_bands (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  measure TEXT NOT NULL CHECK (measure IN ('resp_rate','spo2','temp_tenths','pulse_antenatal','pulse_postnatal','systolic','diastolic')),
+  low INTEGER,
+  high INTEGER,
+  points INTEGER NOT NULL CHECK (points IN (1,2)),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (low IS NOT NULL OR high IS NOT NULL),
+  CHECK (low IS NULL OR high IS NULL OR low <= high)
+);
+CREATE INDEX IF NOT EXISTS idx_mews_chart_bands_clinic ON mews_chart_bands(clinic_id, measure);
+
+CREATE TABLE IF NOT EXISTS mews_chart_settings (
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  own_chart INTEGER NOT NULL DEFAULT 0 CHECK (own_chart IN (0,1)),
+  changed_at TEXT,
+  changed_by INTEGER REFERENCES users(id)
+);
+
+-- 0.218: the clinic's own limit for a late start in theatre, in minutes (the theatre list, the theatre report and the session use). No row
+-- means the 15 minutes used since 0.87. Clinic settings, not patient data.
+CREATE TABLE IF NOT EXISTS theatre_settings (
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  late_minutes INTEGER NOT NULL CHECK (late_minutes BETWEEN 1 AND 120),
+  changed_at TEXT,
+  changed_by INTEGER REFERENCES users(id)
 );
 -- 0.219 medicine prices: the clinic's price of one unit from a given day. No row before the first day: the single price of drug_stock applies.
 CREATE TABLE IF NOT EXISTS drug_price_changes (

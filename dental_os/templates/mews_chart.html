@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ _("The maternity early warning chart") }}{% endblock %}
+{% block body %}
+<h1>{{ _("The maternity early warning chart") }}</h1>
+<p class="muted small">{{ _("Copy the bands from the printed chart your clinic uses, such as the national MEWS chart for England. For each reading, give the values that score 1 or 2 points; a value outside every band scores 0. Temperature is in degrees Celsius. Leave one end empty for an open band, such as 25 and above.") }}
+  <a href="{{ url_for('maternity.mews_board') }}">{{ _("Women with a score to act on") }}</a></p>
+<section class="card">
+  {% if own %}<p><span class="pill ok">{{ _("The clinic's chart is in use.") }}</span></p>
+  {% else %}<p>{{ _("The built-in bands (BMJ Medicine, 2024) are in use until the clinic's chart is switched on. It can be switched on once every reading has a band.") }}</p>{% endif %}
+  {% if g.user.role == 'manager' %}<form method="post" action="{{ url_for('maternity.mews_chart_use') }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="on" value="{{ 0 if own else 1 }}"><button type="submit">{{ _("Use the built-in bands") if own else _("Use the clinic's chart") }}</button></form>{% endif %}
+  <p class="muted small">{{ _("Each set of readings keeps the chart and the points it was scored with, so a change here never changes a score already taken.") }}</p>
+</section>
+{% for m, label in words.items() %}<section class="card"><h2>{{ _(label) }}</h2>
+  {% if bands[m] %}<div class="tbl-wrap"><table><tr><th>{{ _("From") }}</th><th>{{ _("To") }}</th><th>{{ _("Points") }}</th>{% if g.user.role == 'manager' %}<th></th>{% endif %}</tr>
+    {% for b in bands[m] %}<tr><td>{% if b.low is none %}-{% elif m == 'temp_tenths' %}{{ '%.1f'|format(b.low / 10) }}{% else %}{{ b.low }}{% endif %}</td>
+      <td>{% if b.high is none %}-{% elif m == 'temp_tenths' %}{{ '%.1f'|format(b.high / 10) }}{% else %}{{ b.high }}{% endif %}</td><td>{{ b.points }}</td>
+      {% if g.user.role == 'manager' %}<td><form method="post" action="{{ url_for('maternity.mews_chart_band_remove', bid=b.id) }}" class="inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <button type="submit">{{ _("Remove") }}</button></form></td>{% endif %}</tr>{% endfor %}</table></div>
+  {% else %}<p class="muted">{{ _("No band yet.") }}</p>{% endif %}
+  {% if g.user.role == 'manager' %}<form method="post" action="{{ url_for('maternity.mews_chart_band') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="measure" value="{{ m }}">
+    <label for="lo-{{ m }}">{{ _("From") }}</label><input id="lo-{{ m }}" name="low" inputmode="decimal" size="6">
+    <label for="hi-{{ m }}">{{ _("To") }}</label><input id="hi-{{ m }}" name="high" inputmode="decimal" size="6">
+    <label for="pt-{{ m }}">{{ _("Points") }}</label><select id="pt-{{ m }}" name="points"><option value="1">1</option><option value="2">2</option></select>
+    <button type="submit">{{ _("Add the band") }}</button></form>{% endif %}
+</section>{% endfor %}
+{% endblock %}

@@ -4,8 +4,9 @@
 {% block body %}
 <h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("maternity early warning score") }}</h1>
 {{ tabs(p, 'maternity') }}
-<p class="muted small">{{ _("Six readings each score 0, 1 or 2 and are added up (0 to 12), on the bands of the national maternity early warning score for England (BMJ Medicine, 2024). Pulse has its own bands after birth. The prompts are shown for the team; the response is theirs.") }}
-  <a href="{{ url_for('maternity.patient', pid=p.id) }}">{{ _("Pregnancy") }}</a> <a href="{{ url_for('maternity.mews_board') }}">{{ _("Women with a score to act on") }}</a></p>
+<p class="muted small">{% if m.own_chart %}{{ _("Six readings each score 0, 1 or 2 and are added up, on this clinic's own chart.") }}{% else %}{{ _("Six readings each score 0, 1 or 2 and are added up (0 to 12), on the bands of the national maternity early warning score for England (BMJ Medicine, 2024). Pulse has its own bands after birth. The prompts are shown for the team; the response is theirs.") }}{% endif %}
+  {{ _("As the national chart says, the after-birth pulse bands are used only from 48 hours after the birth; before then the pregnancy bands are used.") }}
+  <a href="{{ url_for('maternity.patient', pid=p.id) }}">{{ _("Pregnancy") }}</a> <a href="{{ url_for('maternity.mews_board') }}">{{ _("Women with a score to act on") }}</a> <a href="{{ url_for('maternity.mews_chart') }}">{{ _("The maternity early warning chart") }}</a></p>
 {% if m.latest %}{% set l = m.latest %}<section class="card"><h2>{{ _("Latest score") }}: {{ l.score }}</h2>
   <p>{{ l.taken_at }} ({{ _(periods[l.period]) }}){% if l.concern %} <span class="pill warn">{{ _("Concern") }}</span>{% endif %}</p>
   {% if l.prompts.contact %}<p><span class="pill {{ 'bad' if l.prompts.contact == 'clinician' else 'warn' }}">{{ _(contact_words[l.prompts.contact]) }}</span>
@@ -25,7 +26,7 @@
 {% else %}<p class="muted">{{ _("The maternity score is for a pregnancy going on, or up to 42 days after a birth recorded here.") }}</p>{% endif %}
 <section class="card"><h2>{{ _("Scores") }}</h2>
 {% if m.rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Time") }}</th><th>{{ _("Score") }}</th><th>{{ _("Readings") }}</th><th>{{ _("Prompt") }}</th><th>{{ _("Actions") }}</th></tr>
-  {% for r in m.rows %}<tr {% if r.void_reason %}class="muted"{% endif %}><td class="nw">{{ r.taken_at }}<div class="small">{{ _(periods[r.period]) }}</div></td>
+  {% for r in m.rows %}<tr {% if r.void_reason %}class="muted"{% endif %}><td class="nw">{{ r.taken_at }}<div class="small">{{ _(periods[r.period]) }}{% if r.period == 'postnatal' and r.pulse_chart == 'antenatal' %}: {{ _("pregnancy pulse bands") }}{% endif %}{% if r.chart == 'clinic' %}; {{ _("clinic's chart") }}{% endif %}</div></td>
     <td><strong>{{ r.score }}</strong>{% if r.concern %} <span class="pill warn">{{ _("Concern") }}</span>{% endif %}</td>
     <td class="small">{{ r.resp_rate }} / {{ r.spo2 }}% / {{ r.temp }} C / {{ r.pulse }} / {{ r.systolic }}/{{ r.diastolic }}
       <div>{% for k, n in r.parts.items() %}{% if n %}<span class="pill warn">{{ _(mews_parts[k]) }} {{ n }}</span> {% endif %}{% endfor %}</div></td>

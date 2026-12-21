@@ -1,5 +1,5 @@
 """Ward and bed screens (version 0.81): the board of wards, beds and who is in them (clinical staff), and the set-up of wards and beds (managers)."""
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
 
 from .auth import clinical_required, manager_required
 from .db import get_db
@@ -342,3 +342,49 @@ def hospital_month():
         flash(str(exc), "error")
         return redirect(url_for("wards.hospital_month"))
     return render_template("hospital_month.html", f=f)
+
+
+# 0.213: the month's hospital figures as a spreadsheet
+@bp.get("/hospital/month.csv")
+@clinical_required
+def hospital_month_csv():
+    from .services import hospitalmonth as HM
+    month = (request.args.get("month") or now_local(g.clinic["timezone"]).strftime("%Y-%m")).strip()
+    try:
+        f = HM.figures(get_db(), g.clinic, month)
+    except HM.MonthError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("wards.hospital_month"))
+    return Response(HM.as_csv(f), mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="hospital-figures-{f["month"]}.csv"'})
+
+
+# 0.217: twelve months of the hospital figures side by side
+def _year():
+    from .services import hospitalmonth as HM
+    last = (request.args.get("to") or now_local(g.clinic["timezone"]).strftime("%Y-%m")).strip()
+    return HM, HM.year(get_db(), g.clinic, last)
+
+
+@bp.get("/hospital/year")
+@clinical_required
+def hospital_year():
+    from .services import hospitalmonth as HM
+    try:
+        _hm, y = _year()
+    except HM.MonthError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("wards.hospital_year"))
+    return render_template("hospital_year.html", y=y, words=HM.YEAR_WORDS)
+
+
+@bp.get("/hospital/year.csv")
+@clinical_required
+def hospital_year_csv():
+    from .services import hospitalmonth as HM
+    try:
+        _hm, y = _year()
+    except HM.MonthError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("wards.hospital_year"))
+    return Response(HM.year_csv(y), mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="hospital-figures-12-months-to-{y["last"]}.csv"'})
+

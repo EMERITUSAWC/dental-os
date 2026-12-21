@@ -3,8 +3,6 @@
 STAFF134 = {
     '%(n)s of %(m)s min': '%(n)s sur %(m)s min',
     'Capped use': 'Utilisation plafonnée',
-    "Capped use counts the time a person was in the theatre only inside the session, as a share of the session's planned time, so an overrun does not make a list look fuller. A late start is a first person brought in more than 15 minutes after the session began; an early finish is a last person out more than 15 minutes before it ended.":
-        'L’utilisation plafonnée ne compte le temps passé par une personne au bloc qu’à l’intérieur de la vacation, en part du temps prévu, pour qu’un dépassement ne fasse pas paraître la liste plus remplie. Un début tardif est une première personne entrée plus de 15 minutes après le début de la vacation ; une fin anticipée est une dernière personne sortie plus de 15 minutes avant sa fin.',
     'Early finish': 'Fin anticipée',
     'Early finishes': 'Fins anticipées',
     'Late start': 'Début tardif',
