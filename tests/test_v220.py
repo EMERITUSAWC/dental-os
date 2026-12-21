@@ -6,7 +6,7 @@ import datetime
 import json
 import unittest
 
-from dental_os.services import hl7outbound as OUT, hl7v2 as H, visits as V, wards as W, webhooks as WH
+from dental_os.services import hl7outbound as OUT, hl7v2 as H, stayhl7 as SH, visits as V, wards as W, webhooks as WH
 from tests.test_v81 import Service as Base81, NOW, at
 
 CLINIC = {"id": 1, "name": "KnightSmile Dental Centre"}
@@ -53,13 +53,14 @@ class Builders(unittest.TestCase):
 
     def test_a_person_with_no_bed_yet_has_an_empty_place(self):
         pv1 = self.msg("A01", ward="", bed="").first("PV1")
-        self.assertEqual((pv1.get(3, 1), pv1.get(3, 3)), ("", ""))
+        self.assertEqual((pv1.get(3, 1), pv1.get(3, 3), pv1.raw(3)), ("", "", ""))
 
     def test_a_transfer_names_where_they_were_and_when(self):
         m = self.msg("A02", ward="Ward B", bed="B4", prior_ward="Ward A", prior_bed="B1", at="2026-12-08 12:15")
         pv1 = m.first("PV1")
         self.assertEqual([pv1.get(3, 1), pv1.get(3, 3), pv1.get(6, 1), pv1.get(6, 3)], ["Ward B", "B4", "Ward A", "B1"])
         self.assertEqual(m.first("EVN").get(6), "202612081215")
+        self.assertEqual(pv1.get(44), "202612081000")          # PV1-44 stays the time they were admitted, not the time of the move
 
     def test_the_first_bed_is_a_transfer_with_no_place_before(self):
         pv1 = self.msg("A02", prior_ward="", prior_bed="").first("PV1")
@@ -69,6 +70,19 @@ class Builders(unittest.TestCase):
         m = self.msg("A03", ended_at="2026-12-08 16:45", at="2026-12-08 16:45", disposition="home")
         pv1 = m.first("PV1")
         self.assertEqual((pv1.get(36), pv1.get(45), m.first("EVN").get(6)), ("01", "202612081645", "202612081645"))
+        self.assertEqual(pv1.get(44), "202612081000")
+
+    def test_a_discharge_is_dated_by_when_they_left(self):
+        m = self.msg("A03", ended_at="2026-12-08 16:45", at="2026-12-08 17:00", disposition="home")
+        self.assertEqual((m.first("EVN").get(6), m.first("PV1").get(45)), ("202612081645", "202612081645"))
+
+    def test_an_admission_and_a_discharge_carry_only_what_belongs_to_them(self):
+        a01 = self.msg("A01", disposition="home", ended_at="2026-12-08 16:45", prior_ward="Ward Z", prior_bed="Z9").first("PV1")
+        self.assertEqual((a01.get(36), a01.get(45), a01.raw(6)), ("", "", ""))
+        a03 = self.msg("A03", disposition="home", ended_at="2026-12-08 16:45", prior_ward="Ward Z", prior_bed="Z9").first("PV1")
+        self.assertEqual(a03.raw(6), "")
+        a02 = self.msg("A02", disposition="home", ended_at="2026-12-08 16:45", prior_ward="Ward Z", prior_bed="Z9").first("PV1")
+        self.assertEqual((a02.get(36), a02.get(45), a02.get(6, 1)), ("", "", "Ward Z"))
 
     def test_how_they_left_in_the_codes_of_hl7_table_0112(self):
         got = {d: self.msg("A03", ended_at="2026-12-08 16:45", disposition=d).first("PV1").get(36) for d in V.DISPOSITIONS}
@@ -161,10 +175,30 @@ class Sending(Base81):
         self.assertIn(name, self.rendered(self.queued()[0]).first("PV1").raw(7))
         self.assertIsNotNone(self.data(self.queued()[0])["provider_id"])
 
+    def test_a_doctor_of_another_clinic_is_never_named(self):
+        self.hook()
+        self.stay(1)
+        theirs = self.conn.execute("INSERT INTO providers(clinic_id, name) VALUES (2, 'Dr Other Clinic')").lastrowid
+        row = self.queued()[0]
+        self.conn.execute("UPDATE webhook_deliveries SET payload = ? WHERE id = ?",
+                          (json.dumps({"event": "visit.admitted", "data": dict(self.data(row), provider_id=theirs)}), row["id"]))
+        self.assertNotIn("Other Clinic", OUT.render(self.conn, self.queued()[0], self.clinic, LATER))
+
     def test_a_visit_with_no_doctor_has_an_empty_doctor_field(self):
         self.hook()
         self.stay(1)
         self.assertEqual(self.rendered(self.queued()[0]).first("PV1").raw(7), "")
+
+    def test_the_discharge_from_the_emergency_department_names_the_bay_they_left(self):
+        self.hook()
+        ed = self.stay(1, "emergency")
+        self.assign(ed, self.bed(self.ward("Emergency", "emergency"), "Bay 3"))
+        self.clear()
+        V.admit_from_emergency(self.conn, self.clinic, 1, ed, now=LATER)
+        a03 = self.rendered(self.queued("visit.discharged")[0])
+        self.assertEqual([a03.first("PV1").get(3, 1), a03.first("PV1").get(3, 3), a03.first("PV1").get(2)], ["Emergency", "Bay 3", "E"])
+        a01 = self.rendered(self.queued("visit.admitted")[0])
+        self.assertEqual((a01.first("PV1").get(2), a01.first("PV1").raw(3)), ("I", ""))          # not in a ward bed yet
 
     # ---------------------------------------------------------------- beds
     def test_the_first_bed_is_reported_as_a_transfer_from_nowhere(self):
@@ -190,6 +224,7 @@ class Sending(Base81):
         W.move(self.conn, self.clinic, 1, vid, b, now=LATER)
         d = self.data(self.queued("visit.transferred")[0])
         self.assertEqual((d["ward"], d["bed"], d["prior_ward"], d["prior_bed"], d["at"]), ("Ward B", "B4", "Ward A", "B1", at("14:30")))
+        self.assertEqual(d["arrived_at"], at("10:00"))          # the time they were admitted, not the time of the move
 
     def test_a_refused_move_sends_nothing(self):
         self.hook()
@@ -267,6 +302,11 @@ class Sending(Base81):
         V.finish(self.conn, self.clinic, 1, vid, "home", now=LATER)
         self.assertEqual(self.events(), ["visit.discharged"])
 
+    def test_each_stay_event_can_be_picked_alone_for_a_json_address(self):
+        for n, event in enumerate(("visit.admitted", "visit.transferred", "visit.discharged")):
+            ep = self.hook(fmt="json", events=[event], url=f"https://j{n}.example.com/x")
+            self.assertEqual(self.conn.execute("SELECT events FROM webhook_endpoints WHERE id = ?", (ep,)).fetchone()[0], event)
+
     def test_a_json_address_asking_for_everything_gets_them_as_json(self):
         self.hook(fmt="json")
         self.stay(1)
@@ -299,6 +339,21 @@ class Sending(Base81):
         self.hook()
         self.stay(1, "emergency")
         self.assertNotIn("triage", self.queued()[0]["payload"])
+
+    def test_a_stay_of_another_clinic_is_not_reported_to_this_clinic(self):
+        vid = self.stay(1)
+        self.hook(clinic=self.other)
+        self.clear()
+        SH.emit(self.conn, 2, "visit.admitted", vid, at("10:00"))
+        self.assertEqual(self.queued(), [])
+
+    def test_only_a_stay_event_can_be_queued(self):
+        vid = self.stay(1)
+        self.hook()
+        for bad in ("patient.created", "visit.arrived", "", None):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                SH.emit(self.conn, 1, bad, vid, at("10:00"))
+        self.assertEqual(self.queued(), [])
 
     def test_the_audit_trail_is_unchanged_by_the_messages(self):
         self.hook()
