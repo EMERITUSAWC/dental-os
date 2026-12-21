@@ -2,9 +2,9 @@
 made on the visit going on and its steps are recorded. Clinical staff only."""
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from .auth import clinical_required
+from .auth import clinical_required, manager_required
 from .db import get_db
-from .services import sepsis as S
+from .services import sepsis as S, sepsisprompt as SP
 from .services.timeutil import now_local
 
 bp = Blueprint("sepsis", __name__)
@@ -17,7 +17,7 @@ def _do(work, done, back):
         work()
         db.commit()
         flash(done, "ok")
-    except S.SepsisError as exc:
+    except (S.SepsisError, SP.PromptError) as exc:
         db.rollback()
         flash(str(exc), "error")
     return redirect(back)
@@ -57,7 +57,8 @@ def board():
         data = S.report(db, g.clinic, start, end)
     except S.SepsisError as exc:
         flash(str(exc), "error")
-    return render_template("sepsis.html", rows=S.board(db, g.clinic), r=data, start=start, end=end, **_words())
+    return render_template("sepsis.html", rows=S.board(db, g.clinic), r=data, start=start, end=end, prompts=SP.prompts(db, g.clinic),
+                           prompt_from=SP.threshold(db, g.clinic["id"]), dismiss_reasons=SP.DISMISS_REASONS, **_words())
 
 
 @bp.get("/sepsis/patient/<int:pid>")
@@ -98,3 +99,18 @@ def close(sid):
     row = _screen(sid)
     return _do(lambda: S.close(get_db(), g.clinic, g.user, sid, request.form.get("outcome") or "", request.form.get("at")), "The sepsis screen is closed.",
                url_for("sepsis.patient", pid=row["patient_id"]))
+
+
+# 0.226: a prompt to consider a screen from a high NEWS2
+@bp.post("/sepsis/prompt/setting")
+@manager_required
+def prompt_setting():
+    return _do(lambda: SP.set_threshold(get_db(), g.clinic, g.user, request.form.get("news2_from") or ""), "The prompt setting is saved.",
+               url_for("sepsis.board"))
+
+
+@bp.post("/sepsis/prompt/<int:oid>/dismiss")
+@clinical_required
+def prompt_dismiss(oid):
+    return _do(lambda: SP.dismiss(get_db(), g.clinic, g.user, oid, request.form.get("reason")), "The set is marked as not needing a screen.",
+               url_for("sepsis.board"))
