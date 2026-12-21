@@ -5627,3 +5627,174 @@ CREATE TABLE IF NOT EXISTS hh_opportunities (
   CHECK (action = 'missed' OR gloves = 0)
 );
 CREATE INDEX IF NOT EXISTS idx_hh_opportunities_session ON hh_opportunities(session_id);
+
+-- 0.197: surgical site infection checks. Wound checks after an operation, each with the CDC NHSN type of surgical site infection found (or
+-- none), and how many days after the operation the clinic follows each case (no number is built in).
+CREATE TABLE IF NOT EXISTS ssi_checks (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  case_id INTEGER NOT NULL REFERENCES theatre_cases(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  checked_on TEXT NOT NULL,                               -- YYYY-MM-DD
+  how TEXT NOT NULL CHECK (how IN ('ward','clinic','phone')),
+  ssi_type TEXT NOT NULL CHECK (ssi_type IN ('none','superficial','deep','organ_space')),
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  recorded_at TEXT NOT NULL,
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_case','entered_in_error')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_ssi_checks_patient ON ssi_checks(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_ssi_checks_case ON ssi_checks(case_id);
+
+CREATE TABLE IF NOT EXISTS ssi_settings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
+  follow_days INTEGER NOT NULL CHECK (follow_days BETWEEN 1 AND 90)
+);
+
+-- 0.198: infections linked to lines and catheters (CLABSI on a central or PICC line, CAUTI on a urinary catheter), one live record per
+-- device, with the date of the event. The timing rule (in more than two days, still in that day or the day before) is checked in the code.
+CREATE TABLE IF NOT EXISTS device_infections (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  device_id INTEGER NOT NULL REFERENCES invasive_devices(id),
+  event TEXT NOT NULL CHECK (event IN ('clabsi','cauti')),
+  event_on TEXT NOT NULL,                                 -- YYYY-MM-DD
+  recorded_by INTEGER NOT NULL REFERENCES users(id),
+  recorded_at TEXT NOT NULL,
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_device','entered_in_error','not_confirmed')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_device_infections_patient ON device_infections(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_device_infections_live ON device_infections(device_id) WHERE void_reason = '';
+
+-- 0.200: antibiotic reviews on the ward (a time-out): the decision on an antibiotic on the ward round, and after how many hours the clinic
+-- wants one (no number is built in).
+CREATE TABLE IF NOT EXISTS abx_reviews (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  order_id INTEGER NOT NULL REFERENCES ward_med_orders(id),
+  decision TEXT NOT NULL CHECK (decision IN ('continue','narrow','iv_to_oral','stop')),
+  reviewed_at TEXT NOT NULL,                              -- YYYY-MM-DD HH:MM, clinic time
+  reviewed_by INTEGER NOT NULL REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','wrong_medicine','entered_in_error')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_abx_reviews_patient ON abx_reviews(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_abx_reviews_order ON abx_reviews(order_id, reviewed_at);
+
+CREATE TABLE IF NOT EXISTS abx_review_settings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
+  hours INTEGER NOT NULL CHECK (hours BETWEEN 1 AND 168)
+);
+
+-- 0.201: outbreak watch. The clinic's rule: so many new alerts of one condition on one ward within so many days. No numbers are built in.
+CREATE TABLE IF NOT EXISTS outbreak_rules (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
+  cases INTEGER NOT NULL CHECK (cases BETWEEN 2 AND 50),
+  days INTEGER NOT NULL CHECK (days BETWEEN 1 AND 90)
+);
+
+-- 0.202: how many minutes a critical lab result may stay open before it is passed on (set by the clinic; none built in).
+CREATE TABLE IF NOT EXISTS lab_critical_settings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
+  minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 1440)
+);
+
+-- 0.203: medicines reconciliation on admission (NICE QS120 statement 4, from NG5): the medicines a person took before an inpatient stay, from
+-- the sources ticked, each with what is to happen to it in hospital, and within how many hours of admission the clinic wants the list (none
+-- built in). Medicine names, doses and how often are typed by staff.
+CREATE TABLE IF NOT EXISTS med_reconciliations (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  sources TEXT NOT NULL DEFAULT '',                       -- keys from services/medrec.py SOURCES, joined by commas
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done')),
+  no_medicines INTEGER NOT NULL DEFAULT 0 CHECK (no_medicines IN (0,1)),
+  started_at TEXT NOT NULL,                               -- YYYY-MM-DD HH:MM, clinic time
+  started_by INTEGER NOT NULL REFERENCES users(id),
+  done_at TEXT,
+  done_by INTEGER REFERENCES users(id),
+  void_reason TEXT NOT NULL DEFAULT '' CHECK (void_reason IN ('','wrong_person','entered_in_error')),
+  voided_at TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  CHECK (status = 'open' OR (done_at IS NOT NULL AND done_by IS NOT NULL AND sources != '')),
+  CHECK (status = 'done' OR (done_at IS NULL AND no_medicines = 0))
+);
+CREATE INDEX IF NOT EXISTS idx_med_reconciliations_patient ON med_reconciliations(clinic_id, patient_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_med_reconciliations_live ON med_reconciliations(visit_id) WHERE void_reason = '';
+
+CREATE TABLE IF NOT EXISTS med_rec_items (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  reconciliation_id INTEGER NOT NULL REFERENCES med_reconciliations(id),
+  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 120),
+  dose TEXT NOT NULL DEFAULT '' CHECK (length(dose) <= 60),
+  frequency TEXT NOT NULL DEFAULT '' CHECK (length(frequency) <= 60),
+  route TEXT NOT NULL CHECK (route IN ('oral','sublingual','inhaled','nasal','eye','ear','skin','rectal','vaginal','subcutaneous',
+                                        'intramuscular','intravenous','other')),
+  action TEXT NOT NULL CHECK (action IN ('continue','change','hold','stop')),
+  difference INTEGER NOT NULL DEFAULT 0 CHECK (difference IN (0,1)),
+  added_at TEXT NOT NULL,
+  added_by INTEGER NOT NULL REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_med_rec_items_patient ON med_rec_items(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_med_rec_items_rec ON med_rec_items(reconciliation_id);
+
+CREATE TABLE IF NOT EXISTS med_rec_settings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
+  hours INTEGER NOT NULL CHECK (hours BETWEEN 1 AND 168)
+);
+
+-- 0.206: when a bed was out of use and why. One row per time out of use, from when it was taken out until it was put back (open while it
+-- is still out). Bed data, not patient data. Used by the bed occupancy report (0.204) so that a past day counts the beds in use that day.
+CREATE TABLE IF NOT EXISTS bed_closures (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  bed_id INTEGER NOT NULL REFERENCES beds(id),
+  reason TEXT NOT NULL CHECK (reason IN ('repair','cleaning','infection','staffing','other')),
+  closed_at TEXT NOT NULL,                                -- YYYY-MM-DD HH:MM, clinic time
+  closed_by INTEGER REFERENCES users(id),
+  reopened_at TEXT,
+  reopened_by INTEGER REFERENCES users(id),
+  CHECK (reopened_at IS NULL OR reopened_at >= closed_at)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_bed_closures_open ON bed_closures(bed_id) WHERE reopened_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_bed_closures_bed ON bed_closures(clinic_id, bed_id, closed_at);
+
+-- 0.207: when a ward was out of use and why, kept like bed_closures (0.206). Ward data, not patient data.
+CREATE TABLE IF NOT EXISTS ward_closures (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  ward_id INTEGER NOT NULL REFERENCES wards(id),
+  reason TEXT NOT NULL CHECK (reason IN ('repair','cleaning','infection','staffing','other')),
+  closed_at TEXT NOT NULL,                                -- YYYY-MM-DD HH:MM, clinic time
+  closed_by INTEGER REFERENCES users(id),
+  reopened_at TEXT,
+  reopened_by INTEGER REFERENCES users(id),
+  CHECK (reopened_at IS NULL OR reopened_at >= closed_at)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ward_closures_open ON ward_closures(ward_id) WHERE reopened_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_ward_closures_ward ON ward_closures(clinic_id, ward_id, closed_at);
+
+-- 0.209: the clinic's own targets for the time from order to checked result, for lab tests and imaging exams, routine and urgent apart
+-- (minutes, 1 to 7 days). No number is built in.
+CREATE TABLE IF NOT EXISTS turnaround_targets (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  kind TEXT NOT NULL CHECK (kind IN ('lab','imaging')),
+  priority TEXT NOT NULL CHECK (priority IN ('routine','urgent')),
+  minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 10080),
+  UNIQUE (clinic_id, kind, priority)
+);

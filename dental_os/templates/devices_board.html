@@ -27,4 +27,9 @@
   {% if rep.removed %}<p class="small">{{ _("Removed") }}: {% for k, n in rep.removed.items() %}{{ _(removal_reasons[k]) }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
   <p class="muted small">{{ _("A day counts when the device was in for any part of it. A device still in counts up to the last day of the range.") }}</p>{% endif %}
 </section>
+{% if rates %}<section class="card"><h2>{{ _("Infections linked to lines and catheters") }}</h2>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Infection") }}</th><th>{{ _("Infections") }}</th><th>{{ _("Device days") }}</th><th>{{ _("Per 1,000 device days") }}</th></tr>
+  {% for k, l in events.items() %}<tr><td>{{ _(l) }}</td><td>{{ rates.rows[k].infections }}</td><td>{{ rates.rows[k].device_days }}</td><td>{{ rates.rows[k].rate if rates.rows[k].rate is not none else "" }}</td></tr>{% endfor %}</table></div>
+  <p class="muted small">{{ _("Same dates as above. Central lines and PICC lines are counted together. The rate is infections times 1,000 divided by device days, as NHSN counts it.") }}</p>
+</section>{% endif %}
 {% endblock %}

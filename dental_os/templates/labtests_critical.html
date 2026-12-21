@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Critical results: time to pass on") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Critical results: time to pass on") }}</h1>
+<p class="small"><a href="{{ url_for('labtests.worklist') }}">{{ _("Lab tests") }}</a></p>
+<p class="muted small">{{ _("A critical result stays open until someone records who was told. Times here are in UTC, as the alert times are kept.") }}</p>
+<section class="card"><h2>{{ _("Open now") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Person") }}</th><th>{{ _("Test") }}</th><th>{{ _("Result") }}</th><th>{{ _("Raised") }}</th><th>{{ _("Minutes open") }}</th></tr>
+  {% for a in rows %}<tr><td><a href="{{ url_for('labtests.patient', pid=a.patient_id) }}">{{ a.first_name }} {{ a.last_name }}</a></td><td>{{ a.test_name }}</td>
+    <td><strong>{{ a.value }}</strong> {{ a.result_unit or '' }}</td><td class="nw">{{ a.raised_at }}</td>
+    <td>{{ a.minutes_open }}{% if a.overdue %} <span class="pill bad">{{ _("Past the clinic's time") }}</span>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No critical results are open.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("The clinic's time") }}</h2>
+  <p class="muted small">{{ _("No time is built in. Set it from your hospital's policy, in minutes from the result to someone being told. Without a time, nothing is marked late.") }}</p>
+  <p>{{ _("%(n)s minutes", n=limit) if limit else _("Not set") }}</p>
+  {% if user.role == 'manager' %}<form method="post" action="{{ url_for('labtests.critical_minutes') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input name="minutes" inputmode="numeric" value="{{ limit or '' }}" aria-label="{{ _('Minutes') }}" style="width:80px"> <button type="submit">{{ _("Save") }}</button></form>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Report") }}</h2>
+  <form method="get" class="row inline-form"><label for="start">{{ _("From") }}</label><input id="start" name="start" value="{{ start }}" style="width:120px">
+    <label for="end">{{ _("To") }}</label><input id="end" name="end" value="{{ end }}" style="width:120px"><button type="submit">{{ _("Show") }}</button></form>
+  {% if rep %}<p>{{ _("%(r)s critical results, %(p)s passed on, %(o)s still open.", r=rep.raised, p=rep.passed_on, o=rep.open) }}
+    {% if rep.median_minutes is not none %}{{ _("Median %(m)s minutes to pass one on.", m=rep.median_minutes) }}{% endif %}
+    {% if rep.in_time is not none %}{{ _("%(n)s within %(t)s minutes.", n=rep.in_time, t=rep.minutes) }}{% if rep.in_time_share is not none %} ({{ rep.in_time_share }}%){% endif %}{% endif %}</p>{% endif %}
+</section>
+{% endblock %}

@@ -96,12 +96,14 @@ def setup():
     changes = {}
     for r in BC.rate_changes(db, cid):
         changes.setdefault(r["ward_id"], []).append(r)
+    out = {c["bed_id"]: c for c in W.closures(db, cid) if c["reopened_at"] is None}          # 0.206
+    ward_out = {c["ward_id"]: c for c in W.ward_closures(db, cid) if c["reopened_at"] is None}   # 0.207
     bed_today = {bed["id"]: BC.bed_rate_on(db, cid, bed["id"], today) for w in b["wards"] for bed in w["beds"]}
     bed_changes = {}
     for r in BC.bed_rate_changes(db, cid):
         bed_changes.setdefault(r["bed_id"], []).append(r)
     return render_template("ward_setup.html", wards=b["wards"], kinds=W.KINDS, rates=rates, today=today, today_rate=today_rate, changes=changes,
-                           bed_today=bed_today, bed_changes=bed_changes)
+                           bed_today=bed_today, bed_changes=bed_changes, out=out, ward_out=ward_out, close_reasons=W.CLOSE_REASONS)
 
 
 @bp.post("/wards/setup/ward")
@@ -124,7 +126,8 @@ def update_ward(wid):
 def ward_active(wid):
     _ward(wid)
     on = request.form.get("active") == "1"
-    return _do(lambda: W.set_ward_active(get_db(), g.clinic, g.user["id"], wid, on), "Ward back in use." if on else "Ward taken out of use.", url_for("wards.setup"))
+    return _do(lambda: W.set_ward_active(get_db(), g.clinic, g.user["id"], wid, on, reason=request.form.get("reason") or "other"),
+               "Ward back in use." if on else "Ward taken out of use.", url_for("wards.setup"))
 
 
 @bp.post("/wards/<int:wid>/bed")
@@ -147,7 +150,8 @@ def add_beds(wid):
 def bed_active(bid):
     _bed(bid)
     on = request.form.get("active") == "1"
-    return _do(lambda: W.set_bed_active(get_db(), g.clinic, g.user["id"], bid, on), "Bed back in use." if on else "Bed taken out of use.", url_for("wards.setup"))
+    return _do(lambda: W.set_bed_active(get_db(), g.clinic, g.user["id"], bid, on, reason=request.form.get("reason") or "other"),
+               "Bed back in use." if on else "Bed taken out of use.", url_for("wards.setup"))
 
 
 @bp.post("/wards/<int:wid>/rate")
@@ -300,3 +304,41 @@ def staffing_targets(wid):
     f = request.form
     return _do(lambda: WS.set_targets(get_db(), g.clinic, g.user, wid, f.get("max_patients", ""), f.get("min_registered", "")),
                "The targets are saved.", url_for("wards.staffing"))
+
+
+# 0.204: bed occupancy and length of stay
+@bp.get("/wards/occupancy")
+@clinical_required
+def occupancy():
+    from .services import bedstats as BS
+    today = now_local(g.clinic["timezone"]).date()
+    start = (request.args.get("start") or today.replace(day=1).isoformat()).strip()
+    end = (request.args.get("end") or today.isoformat()).strip()
+    r = None
+    try:
+        r = BS.report(get_db(), g.clinic, start, end)
+    except BS.StatsError as exc:
+        flash(str(exc), "error")
+    return render_template("ward_occupancy.html", r=r, start=start, end=end, kinds=W.KINDS)
+
+
+# 0.205: the hospital at a glance
+@bp.get("/hospital/now")
+@clinical_required
+def hospital_now():
+    from .services import hospitalnow as HN
+    return render_template("hospital_now.html", s=HN.summary(get_db(), g.clinic))
+
+
+# 0.211: the month's hospital figures
+@bp.get("/hospital/month")
+@clinical_required
+def hospital_month():
+    from .services import hospitalmonth as HM
+    month = (request.args.get("month") or now_local(g.clinic["timezone"]).strftime("%Y-%m")).strip()
+    try:
+        f = HM.figures(get_db(), g.clinic, month)
+    except HM.MonthError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("wards.hospital_month"))
+    return render_template("hospital_month.html", f=f)

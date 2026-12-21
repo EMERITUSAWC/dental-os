@@ -11,6 +11,8 @@ from .timeutil import now_local, parse_dt, to_str
 
 KINDS = {"general": "General", "surgical": "Surgical", "maternity": "Maternity", "paediatric": "Paediatric", "intensive_care": "Intensive care",
          "day_unit": "Day unit", "emergency": "Emergency"}
+CLOSE_REASONS = {"repair": "Repair or maintenance", "cleaning": "Deep cleaning", "infection": "Infection control",
+                 "staffing": "Not enough staff", "other": "Another reason"}             # 0.206: why a bed is out of use
 BED_TYPES = ("inpatient", "day_case", "emergency")          # outpatients are seen and go home, so they do not use a bed
 MAX_NAME, MAX_LABEL, MAX_BEDS_AT_ONCE = 60, 20, 100
 
@@ -101,14 +103,29 @@ def _occupied_in(db, where, arg):
     return db.execute(f"""SELECT COUNT(*) FROM bed_stays s JOIN beds b ON b.id = s.bed_id WHERE s.ended_at IS NULL AND {where}""", (arg,)).fetchone()[0]
 
 
-def set_ward_active(db, clinic, user_id, wid, active):
+def set_ward_active(db, clinic, user_id, wid, active, reason="other", now=None):
+    """Take a ward out of use or put it back. Since 0.207 each time out of use is kept with its reason, from when to when."""
     cid = clinic["id"]
-    _ward(db, clinic, wid)
+    ward = _ward(db, clinic, wid)
     active = 1 if active else 0
     if not active and _occupied_in(db, "b.ward_id = ?", wid):
         raise WardError("Somebody is still in a bed on this ward. Move or release them first.")
+    if not active and (not isinstance(reason, str) or reason not in CLOSE_REASONS):
+        raise WardError("Pick the reason the ward is out of use, from the list.")
+    stamp = to_str(_now(clinic, now).replace(second=0, microsecond=0))
     db.execute("UPDATE wards SET active = ? WHERE id = ? AND clinic_id = ?", (active, wid, cid))
+    if not active and ward["active"]:
+        db.execute("INSERT INTO ward_closures(clinic_id, ward_id, reason, closed_at, closed_by) VALUES (?,?,?,?,?)", (cid, wid, reason, stamp, user_id))
+    if active and not ward["active"]:
+        db.execute("""UPDATE ward_closures SET reopened_at = CASE WHEN closed_at > ? THEN closed_at ELSE ? END, reopened_by = ?
+                      WHERE clinic_id = ? AND ward_id = ? AND reopened_at IS NULL""", (stamp, stamp, user_id, cid, wid))
     audit.log(db, cid, user_id, "ward.active", "ward", wid, "on" if active else "off")
+
+
+def ward_closures(db, cid, wid=None):
+    """0.207: the times wards were out of use, newest first (one ward's, or every ward's)."""
+    sql = "SELECT * FROM ward_closures WHERE clinic_id = ?" + (" AND ward_id = ?" if wid is not None else "") + " ORDER BY closed_at DESC, id DESC"
+    return [dict(r) for r in db.execute(sql, (cid, wid) if wid is not None else (cid,)).fetchall()]
 
 
 def add_bed(db, clinic, user_id, wid, label):
@@ -142,14 +159,29 @@ def add_beds(db, clinic, user_id, wid, prefix, count):
     return ids
 
 
-def set_bed_active(db, clinic, user_id, bid, active):
+def set_bed_active(db, clinic, user_id, bid, active, reason="other", now=None):
+    """Take a bed out of use or put it back. Since 0.206 each time out of use is kept with its reason, from when to when."""
     cid = clinic["id"]
-    _bed(db, clinic, bid)
+    bed = _bed(db, clinic, bid)
     active = 1 if active else 0
     if not active and _occupied_in(db, "s.bed_id = ?", bid):
         raise WardError("Somebody is in this bed. Move or release them first.")
+    if not active and (not isinstance(reason, str) or reason not in CLOSE_REASONS):
+        raise WardError("Pick the reason the bed is out of use, from the list.")
+    stamp = to_str(_now(clinic, now).replace(second=0, microsecond=0))
     db.execute("UPDATE beds SET active = ? WHERE id = ? AND clinic_id = ?", (active, bid, cid))
+    if not active and bed["active"]:
+        db.execute("INSERT INTO bed_closures(clinic_id, bed_id, reason, closed_at, closed_by) VALUES (?,?,?,?,?)", (cid, bid, reason, stamp, user_id))
+    if active and not bed["active"]:
+        db.execute("""UPDATE bed_closures SET reopened_at = CASE WHEN closed_at > ? THEN closed_at ELSE ? END, reopened_by = ?
+                      WHERE clinic_id = ? AND bed_id = ? AND reopened_at IS NULL""", (stamp, stamp, user_id, cid, bid))
     audit.log(db, cid, user_id, "bed.active", "bed", bid, "on" if active else "off")
+
+
+def closures(db, cid, bid=None):
+    """0.206: the times beds were out of use, newest first (one bed's, or every bed's)."""
+    sql = "SELECT * FROM bed_closures WHERE clinic_id = ?" + (" AND bed_id = ?" if bid is not None else "") + " ORDER BY closed_at DESC, id DESC"
+    return [dict(r) for r in db.execute(sql, (cid, bid) if bid is not None else (cid,)).fetchall()]
 
 
 # ------------------------------------------------------------------------------------------------------------------ the people in the beds

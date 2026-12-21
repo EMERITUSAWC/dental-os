@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Wound checks") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Wound checks") }}: {{ p.first_name }} {{ p.last_name }}</h1>
+<p class="small">{{ case.procedure_name }}, {{ case.started_at }} | <a href="{{ url_for('theatre.ssi_board') }}">{{ _("Wound checks after surgery") }}</a></p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Day") }}</th><th>{{ _("How") }}</th><th>{{ _("Found") }}</th><th>{{ _("By") }}</th><th></th></tr>
+  {% for r in rows %}<tr><td class="nw">{{ r.checked_on|date }}</td><td>{{ _(ssi_how[r.how]) }}</td>
+    <td>{% if r.void_reason %}<s>{{ _(ssi_types[r.ssi_type]) }}</s> {{ _(ssi_strike[r.void_reason]) }}{% else %}{{ _(ssi_types[r.ssi_type]) }}{% endif %}</td><td>{{ r.display_name }}</td>
+    <td>{% if not r.void_reason and user.role in ('manager', 'dentist') %}<form method="post" action="{{ url_for('theatre.ssi_strike', kid=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <select name="reason" aria-label="{{ _('Reason for striking out') }}">{% for k, l in ssi_strike.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select> <button type="submit">{{ _("Strike out") }}</button></form>{% endif %}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No wound checks recorded yet.") }}</p>{% endif %}
+</section>
+{% if case.status == 'done' %}<section class="card"><h2>{{ _("Record a wound check") }}</h2>
+  <form method="post"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="grid two">
+      <div><label for="checked_on">{{ _("Day") }}</label><input id="checked_on" name="checked_on" value="{{ today }}" style="width:120px"></div>
+      <div><label for="how">{{ _("How") }}</label><select id="how" name="how">{% for k, l in ssi_how.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select></div>
+      <div><label for="ssi_type">{{ _("Found") }}</label><select id="ssi_type" name="ssi_type">{% for k, l in ssi_types.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select></div>
+    </div>
+    <p class="muted small">{{ _("Types as the US National Healthcare Safety Network names them: superficial incisional (skin and tissue under the skin), deep incisional (the deeper soft tissue of the cut), and organ or space (any part deeper than the cut that was opened or handled).") }}</p>
+    <p class="row"><button class="primary" type="submit">{{ _("Record the check") }}</button></p></form>
+</section>{% endif %}
+{% endblock %}

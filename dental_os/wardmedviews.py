@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from .auth import clinical_required
 from .db import get_db
 from .safeurl import local_path
-from .services import medrounds as M, patients as P
+from .services import medrec as MR, medrounds as M, patients as P
 
 bp = Blueprint("wardmed", __name__)
 
@@ -130,3 +130,120 @@ def strike(did):
     row = _owned("ward_med_doses", did)
     return _do(lambda: M.strike(get_db(), g.clinic, g.user, did, request.form.get("reason")), "The dose is struck out.",
                _back(url_for("wardmed.patient", pid=row["patient_id"])))
+
+
+# 0.203: medicines reconciliation on admission
+def _rec_words():
+    return {"sources": MR.SOURCES, "routes": MR.ROUTES, "actions": MR.ACTIONS, "rec_strikes": MR.STRIKE_REASONS, "states": MR.STATES}
+
+
+def _rec_do(work, done, back):
+    db = get_db()
+    try:
+        work()
+        db.commit()
+        flash(done, "ok")
+    except MR.RecError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(back)
+
+
+def _rec(rid):
+    rec = MR.get(get_db(), g.clinic["id"], rid)
+    if not rec:
+        abort(404)
+    return rec
+
+
+@bp.get("/ward-medicines/reconciliation")
+@clinical_required
+def rec_board():
+    from .services.timeutil import now_local
+    db = get_db()
+    today = now_local(g.clinic["timezone"]).date()
+    start = (request.args.get("start") or today.replace(day=1).isoformat()).strip()
+    end = (request.args.get("end") or today.isoformat()).strip()
+    try:
+        rep = MR.report(db, g.clinic, start, end)
+    except MR.RecError as exc:
+        flash(str(exc), "error")
+        rep = None
+    return render_template("wardmed_reconcile.html", rows=MR.board(db, g.clinic), rep=rep, start=start, end=end,
+                           hours=MR.hours(db, g.clinic["id"]), **_rec_words())
+
+
+@bp.get("/ward-medicines/reconciliation/visit/<int:vid>")
+@clinical_required
+def rec_visit(vid):
+    db = get_db()
+    v = MR.stay(db, g.clinic["id"], vid)
+    if not v:
+        abort(404)
+    rec = MR.live(db, g.clinic["id"], vid)
+    return render_template("wardmed_reconcile_visit.html", v=v, rec=rec, chosen=MR.sources(rec) if rec else [],
+                           lines=MR.items(db, g.clinic["id"], rec["id"]) if rec else [], past=MR.history(db, g.clinic["id"], vid),
+                           **_rec_words())
+
+
+@bp.post("/ward-medicines/reconciliation/visit/<int:vid>/start")
+@clinical_required
+def rec_start(vid):
+    if not MR.stay(get_db(), g.clinic["id"], vid):
+        abort(404)
+    return _rec_do(lambda: MR.start(get_db(), g.clinic, g.user, vid), "The medicines reconciliation is started.",
+                   url_for("wardmed.rec_visit", vid=vid))
+
+
+@bp.post("/ward-medicines/reconciliation/<int:rid>/sources")
+@clinical_required
+def rec_sources(rid):
+    rec = _rec(rid)
+    return _rec_do(lambda: MR.set_sources(get_db(), g.clinic, g.user, rid, request.form.getlist("source")), "The sources are saved.",
+                   url_for("wardmed.rec_visit", vid=rec["visit_id"]))
+
+
+@bp.post("/ward-medicines/reconciliation/<int:rid>/item")
+@clinical_required
+def rec_item(rid):
+    rec = _rec(rid)
+    f = request.form
+    return _rec_do(lambda: MR.add_item(get_db(), g.clinic, g.user, rid, f.get("name"), f.get("dose"), f.get("frequency"), f.get("route"),
+                                       f.get("action"), difference=f.get("difference") == "1"),
+                   "The medicine is on the list.", url_for("wardmed.rec_visit", vid=rec["visit_id"]))
+
+
+@bp.post("/ward-medicines/reconciliation/item/<int:iid>/remove")
+@clinical_required
+def rec_remove(iid):
+    row = MR.item(get_db(), g.clinic["id"], iid)
+    if not row:
+        abort(404)
+    rec = _rec(row["reconciliation_id"])
+    return _rec_do(lambda: MR.remove_item(get_db(), g.clinic, g.user, iid), "The medicine is off the list.",
+                   url_for("wardmed.rec_visit", vid=rec["visit_id"]))
+
+
+@bp.post("/ward-medicines/reconciliation/<int:rid>/finish")
+@clinical_required
+def rec_finish(rid):
+    rec = _rec(rid)
+    f = request.form
+    return _rec_do(lambda: MR.finish(get_db(), g.clinic, g.user, rid, no_medicines=f.get("no_medicines") == "1",
+                                     at=(f.get("at") or "").strip() or None),
+                   "The medicines reconciliation is finished.", url_for("wardmed.rec_visit", vid=rec["visit_id"]))
+
+
+@bp.post("/ward-medicines/reconciliation/<int:rid>/strike")
+@clinical_required
+def rec_strike(rid):
+    rec = _rec(rid)
+    return _rec_do(lambda: MR.strike(get_db(), g.clinic, g.user, rid, request.form.get("reason")), "The medicines reconciliation is struck out.",
+                   url_for("wardmed.rec_visit", vid=rec["visit_id"]))
+
+
+@bp.post("/ward-medicines/reconciliation/hours")
+@clinical_required
+def rec_hours():
+    return _rec_do(lambda: MR.set_hours(get_db(), g.clinic, g.user, request.form.get("hours", "")), "The time is saved.",
+                   url_for("wardmed.rec_board"))

@@ -2,7 +2,7 @@
 {% block title %}{{ _("Wards") }}{% endblock %}
 {% block body %}
 <h1>{{ _("Wards and beds") }}</h1>
-<p class="small"><a href="{{ url_for('wards.discharges') }}">{{ _("Expected discharges") }}</a> | <a href="{{ url_for('wards.staffing') }}">{{ _("Ward staffing") }}</a> | <a href="{{ url_for('infection.board') }}">{{ _("Isolation board") }}</a></p>
+<p class="small"><a href="{{ url_for('wards.discharges') }}">{{ _("Expected discharges") }}</a> | <a href="{{ url_for('wards.staffing') }}">{{ _("Ward staffing") }}</a> | <a href="{{ url_for('infection.board') }}">{{ _("Isolation board") }}</a> | <a href="{{ url_for('wards.occupancy') }}">{{ _("Bed occupancy") }}</a> | <a href="{{ url_for('wards.hospital_now') }}">{{ _("Hospital at a glance") }}</a></p>
 <p class="muted small">{{ _("Each ward shows its beds and who is in them. Put people in a bed from the lists below. A bed is let go when the person leaves or their visit is finished.") }}
   {% if user.role == 'manager' %}<a href="{{ url_for('wards.setup') }}">{{ _("Set up wards and beds") }}</a>{% endif %} <a href="{{ url_for('vte.worklist') }}">{{ _("VTE assessments") }}</a> <a href="{{ url_for('pressure.board') }}">{{ _("Pressure ulcer care") }}</a> <a href="{{ url_for('handover.index') }}">{{ _("Shift handover") }}</a> <a href="{{ url_for('falls.board') }}">{{ _("Falls in hospital") }}</a> <a href="{{ url_for('nutrition.board') }}">{{ _("Nutrition screening") }}</a> <a href="{{ url_for('delirium.board') }}">{{ _("Delirium screening") }}</a> <a href="{{ url_for('safety.board') }}">{{ _("Ward safety board") }}</a></p>
 {% macro bed_picker(name, beds, label) %}

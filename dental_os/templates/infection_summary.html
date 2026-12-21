@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Infection prevention summary") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Infection prevention summary") }}</h1>
+<p class="small"><a href="{{ url_for('infection.board') }}">{{ _("Isolation board") }}</a> | <a href="{{ url_for('devices.board') }}">{{ _("Lines and catheters") }}</a> | <a href="{{ url_for('theatre.ssi_board') }}">{{ _("Wound checks") }}</a> | <a href="{{ url_for('handhygiene.board') }}">{{ _("Hand hygiene") }}</a></p>
+<p class="muted small">{{ _("Each figure comes from its own page for the same dates, so the numbers match. Up to twelve months. No person is named.") }}</p>
+<section class="card">
+  <form method="get" class="row inline-form"><label for="first">{{ _("From") }}</label><input id="first" name="first" value="{{ first }}" placeholder="2026-01" style="width:100px">
+    <label for="last">{{ _("To") }}</label><input id="last" name="last" value="{{ last }}" placeholder="2026-12" style="width:100px"><button type="submit">{{ _("Show") }}</button>
+    {% if result %}<a href="{{ url_for('infection.summary_csv', first=result.first, last=result.last) }}">{{ _("Download as a spreadsheet") }}</a>{% endif %}</form>
+{% if result %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Month") }}</th><th>{{ _("New alerts") }}</th><th>{{ _("Began in hospital") }}</th><th>{{ _("Operations") }}</th><th>{{ _("Wound infections") }}</th><th>{{ _("Per 100 operations") }}</th>
+    <th>{{ _("Line days") }}</th><th>{{ _("CLABSI") }}</th><th>{{ _("Per 1,000 line days") }}</th><th>{{ _("Catheter days") }}</th><th>{{ _("CAUTI") }}</th><th>{{ _("Per 1,000 catheter days") }}</th>
+    <th>{{ _("Hand hygiene opportunities") }}</th><th>{{ _("Compliance (%)") }}</th></tr>
+  {% for r in result.months + [result.total] %}<tr{% if loop.last %} class="strong"{% endif %}><td class="nw">{{ r.month if not loop.last else _("All") }}</td>
+    <td>{{ r.alerts }}</td><td>{{ r.hospital_onset }}</td><td>{{ r.operations }}</td><td>{{ r.ssi }}</td><td>{{ r.ssi_rate if r.ssi_rate is not none else "" }}</td>
+    <td>{{ r.line_days }}</td><td>{{ r.clabsi }}</td><td>{{ r.clabsi_rate if r.clabsi_rate is not none else "" }}</td>
+    <td>{{ r.catheter_days }}</td><td>{{ r.cauti }}</td><td>{{ r.cauti_rate if r.cauti_rate is not none else "" }}</td>
+    <td>{{ r.hh_opportunities }}</td><td>{{ r.hh_compliance if r.hh_compliance is not none else "" }}</td></tr>{% endfor %}
+</table></div>
+<p class="muted small">{{ _("CLABSI: bloodstream infections linked to central and PICC lines. CAUTI: urinary tract infections linked to catheters. A blank rate has nothing to divide by.") }}</p>{% endif %}
+</section>
+{% endblock %}

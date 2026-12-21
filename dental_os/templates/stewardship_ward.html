@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Antibiotics on the ward") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Antibiotics on the ward") }}</h1>
+<p class="small"><a href="{{ url_for('stewardship.page') }}">{{ _("Antibiotic stewardship") }}</a> | <a href="{{ url_for('wardmed.round_list') }}">{{ _("Ward medicine round") }}</a></p>
+<p class="muted small">{{ _("Every antibiotic on the ward round for people who are here. Review each one once the first results are back: continue, narrow, change from a drip to tablets, or stop. The change itself is made on the ward medicines page.") }}</p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table>
+  <tr><th>{{ _("Patient") }}</th><th>{{ _("Medicine") }}</th><th>{{ _("Group") }}</th><th>{{ _("Started") }}</th><th>{{ _("Hours on it") }}</th><th>{{ _("Last review") }}</th><th>{{ _("Review") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('wardmed.patient', pid=r.patient_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td>
+    <td>{{ r.name }} {{ r.strength }}</td><td>{{ _(groups[r.aware]) }}</td><td class="nw">{{ r.starts_at }}</td><td>{{ r.hours_on }}</td>
+    <td class="nw">{% if r.last_review %}{{ r.last_review }}: {{ _(decisions[r.last_decision]) }}{% endif %}{% if r.due %} <span class="pill warn">{{ _("Review due") }}</span>{% endif %}
+      {% for v in r.reviews if v.void_reason == '' and user.role in ('manager', 'dentist') %}<form method="post" action="{{ url_for('stewardship.ward_strike', rid=v.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <span class="small">{{ v.reviewed_at }}</span> <select name="reason" aria-label="{{ _('Reason for striking out') }}">{% for k, l in strike_reasons.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select> <button type="submit">{{ _("Strike out") }}</button></form>{% endfor %}</td>
+    <td><form method="post" action="{{ url_for('stewardship.ward_review', oid=r.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <select name="decision" aria-label="{{ _('Decision') }}">{% for k, l in decisions.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+      <input name="at" placeholder="{{ _('Now') }}" aria-label="{{ _('Time') }}" style="width:140px"> <button type="submit">{{ _("Record the review") }}</button></form></td></tr>{% endfor %}
+</table></div>{% else %}<p class="muted">{{ _("No antibiotics are on the ward round.") }}</p>{% endif %}
+</section>
+<section class="card"><h2>{{ _("When a review is due") }}</h2>
+  <p class="muted small">{{ _("No time is built in. Set it from your hospital's policy, in hours after the antibiotic started or was last reviewed. The CDC suggests 48 to 72 hours. Without a time, no review is marked due.") }}</p>
+  <p>{{ _("After %(h)s hours", h=hours) if hours else _("Not set") }}</p>
+  {% if user.role == 'manager' %}<form method="post" action="{{ url_for('stewardship.ward_hours') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input name="hours" inputmode="numeric" value="{{ hours or '' }}" aria-label="{{ _('Hours') }}" style="width:80px"> <button type="submit">{{ _("Save") }}</button></form>{% endif %}
+</section>
+<section class="card"><h2>{{ _("Reviews") }}</h2>
+  <form method="get" class="row inline-form"><label for="start">{{ _("From") }}</label><input id="start" name="start" value="{{ start }}" style="width:120px">
+    <label for="end">{{ _("To") }}</label><input id="end" name="end" value="{{ end }}" style="width:120px"><button type="submit">{{ _("Show") }}</button></form>
+  {% if rep %}<p>{{ _("%(s)s antibiotics started on the ward, %(r)s reviewed.", s=rep.started, r=rep.reviewed) }}{% if rep.in_time is not none %} {{ _("%(n)s reviewed within %(h)s hours.", n=rep.in_time, h=rep.hours) }}{% if rep.in_time_share is not none %} ({{ rep.in_time_share }}%){% endif %}{% endif %}</p>
+  {% if rep.decisions %}<p class="small">{% for k, l in decisions.items() %}{% if k in rep.decisions %}{{ _(l) }}: {{ rep.decisions[k] }}{% if not loop.last %}; {% endif %}{% endif %}{% endfor %}</p>{% endif %}{% endif %}
+</section>
+{% endblock %}
