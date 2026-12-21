@@ -330,7 +330,7 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.227: anaesthetic drugs taken from stock.
 - 0.228: ward rotas: copy a week of shifts ahead, and swap two shifts.
 - 0.229: the controlled drugs register: a line for each stock move with the running balance, a second-person witness, and confirmed stock checks.
-- 0.230: bringing a hospital's records in from a FHIR R4 bulk export: people, allergies and ICD-10 diagnoses.
+- 0.230: bringing a hospital's records in from a FHIR R4 bulk export: people, allergies, current medicines and ICD-10 diagnoses.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

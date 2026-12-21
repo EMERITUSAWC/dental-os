@@ -53,9 +53,9 @@ MAX_BYTES = 100 * 1024 * 1024
 KINDS = {"patients": "Patients", "providers": "Dentists and hygienists", "codes": "Treatment list", "chairs": "Chairs (operatories)",
          "treatment": "Treatment, done and planned", "appointments": "Appointments", "payments": "Payments", "adjustments": "Adjustments",
          "balances": "Opening balances", "recalls": "Recalls", "notes": "Notes and contact history", "allergies": "Allergies",
-         "diagnoses": "Diagnoses (problem list)"}
+         "diagnoses": "Diagnoses (problem list)", "medicines": "Current medicines"}
 ORDER = ("providers", "chairs", "codes", "patients", "appointments", "treatment", "payments", "adjustments", "balances", "recalls", "notes",
-         "allergies", "diagnoses")
+         "allergies", "diagnoses", "medicines")
 
 # Plain column names for our own layout, and the other names people use for them.
 FIELDS = {
@@ -99,6 +99,9 @@ FIELDS = {
     "allergies": {"id": {"id", "allergy id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
                   "allergy": {"allergy", "allergen", "substance", "allergic to"}, "reaction": {"reaction", "manifestation"},
                   "criticality": {"criticality", "severity"}},
+    "medicines": {"id": {"id", "medication id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
+                  "medicine": {"medicine", "medication", "drug", "drug name"}, "dose": {"dose", "dosage", "directions", "sig"},
+                  "status": {"status"}},
     "diagnoses": {"id": {"id", "condition id", "diagnosis id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
                  "code": {"code", "icd10", "icd 10", "icd-10", "icd code", "diagnosis code"}, "title": {"title", "diagnosis", "description", "name"},
                  "onset": {"onset", "onset date", "start", "since"}, "status": {"status", "clinical status"},
@@ -107,7 +110,7 @@ FIELDS = {
 NEEDED = {"patients": ("id", "first_name", "last_name"), "providers": ("id",), "chairs": ("id", "name"), "codes": ("id", "code"),
           "treatment": ("patient_id", "status"), "appointments": ("patient_id", "start"), "payments": ("patient_id", "amount", "date"),
           "adjustments": ("patient_id", "amount", "date"), "balances": ("patient_id", "balance"), "recalls": ("patient_id", "due"),
-          "notes": ("patient_id", "note"), "allergies": ("patient_id", "allergy"), "diagnoses": ("patient_id", "code")}
+          "notes": ("patient_id", "note"), "allergies": ("patient_id", "allergy"), "diagnoses": ("patient_id", "code"), "medicines": ("patient_id", "medicine")}
 
 # Open Dental tables, recognised by two of their columns, and the kind each becomes.
 OPEN_DENTAL = [({"patnum", "lname", "fname"}, "patients"), ({"provnum", "abbr"}, "providers"), ({"codenum", "proccode"}, "codes"),
@@ -120,7 +123,9 @@ FILE_NAMES = {"patient": "patients", "patients": "patients", "provider": "provid
               "payments": "payments", "payment": "payments", "adjustments": "adjustments", "adjustment": "adjustments",
               "balances": "balances", "recalls": "recalls", "recall": "recalls", "notes": "notes", "commlog": "notes",
               "allergies": "allergies", "allergy": "allergies", "allergyintolerance": "allergies", "problems": "diagnoses",
-              "conditions": "diagnoses", "condition": "diagnoses", "diagnoses": "diagnoses"}
+              "conditions": "diagnoses", "condition": "diagnoses", "diagnoses": "diagnoses",
+              "medicines": "medicines", "medications": "medicines", "medicationstatement": "medicines",
+              "medicationrequest": "medicines"}
 
 OD_PROC = {"1": "planned", "2": "done", "3": "existing", "4": "existing", "5": "referred", "6": "deleted", "7": "condition", "8": "planned",
            "tp": "planned", "c": "done", "ec": "existing", "eo": "existing", "r": "referred", "d": "deleted", "cn": "condition", "tpi": "planned"}
@@ -441,6 +446,8 @@ FHIR_TABLES = {
     "Patient": ("patients.fhir", ["id", "first_name", "last_name", "dob", "gender", "phone", "phone2", "email", "address", "city", "status"]),
     "AllergyIntolerance": ("allergies.fhir", ["id", "patient_id", "allergy", "reaction", "criticality"]),
     "Condition": ("diagnoses.fhir", ["id", "patient_id", "code", "title", "onset", "status", "resolved_on"]),
+    "MedicationStatement": ("medicines.fhir", ["id", "patient_id", "medicine", "dose", "status"]),
+    "MedicationRequest": ("medicines.fhir", ["id", "patient_id", "medicine", "dose", "status"]),
 }
 ICD10_SYSTEMS = ("http://hl7.org/fhir/sid/icd-10", "http://hl7.org/fhir/sid/icd-10-cm", "http://hl7.org/fhir/sid/icd-10-who")
 
@@ -505,7 +512,13 @@ def _fhir_condition(r):
             _txt(r.get("abatementDateTime"))]
 
 
-_FHIR_ROW = {"Patient": _fhir_patient, "AllergyIntolerance": _fhir_allergy, "Condition": _fhir_condition}
+def _fhir_medicine(r):
+    dose = next((_txt(d.get("text")) for d in (r.get("dosage") or r.get("dosageInstruction") or []) if isinstance(d, dict) and _txt(d.get("text"))), "")
+    return [_txt(r.get("id")), _ref(r.get("subject")), _concept(r.get("medicationCodeableConcept")), dose, _txt(r.get("status"))]
+
+
+_FHIR_ROW = {"Patient": _fhir_patient, "AllergyIntolerance": _fhir_allergy, "Condition": _fhir_condition, "MedicationStatement": _fhir_medicine,
+             "MedicationRequest": _fhir_medicine}
 
 
 def _fhir(parts):
@@ -525,7 +538,12 @@ def _fhir(parts):
                 rows[kind].append(_FHIR_ROW[kind](res))
             else:
                 other[str(kind)] = other.get(str(kind), 0) + 1
-    out = [(FHIR_TABLES[k][0], FHIR_TABLES[k][1], rows[k]) for k in FHIR_TABLES if rows[k]]
+    merged = {}
+    for k in FHIR_TABLES:
+        if rows[k]:
+            name, header = FHIR_TABLES[k]
+            merged.setdefault(name, (header, []))[1].extend(rows[k])
+    out = [(name, header, got) for name, (header, got) in merged.items()]
     if other:
         out.append(("other resources.fhir", ["resource type", "count"], [[k, str(v)] for k, v in sorted(other.items())]))
     return out
@@ -1132,6 +1150,47 @@ class _Run:
                                                                resolved_on, self.user_id, stamp))
             self.remember("diagnoses", sid, pid)
             self.counts["diagnoses"] += 1
+
+    def medicines(self):
+        """A medicine the person takes now (or whose status is unknown) goes on their medical history. One stopped, finished, entered in error
+        or only drafted is left out and counted."""
+        for f, line, r in self.records("medicines"):
+            medicine = (r.get("medicine") or "").strip()
+            sid = r.get("id") or f"{r.get('patient_id')}:{medicine.casefold()}"
+            if self.link("medicines", sid):
+                self.already["medicines"] += 1
+                continue
+            pid = self._patient(f, line, r)
+            if not pid:
+                continue
+            if not medicine:
+                self.problem(f["name"], line, "A medicine with no name.")
+                continue
+            status = (r.get("status") or "").strip().lower()
+            if status in ("completed", "stopped", "cancelled", "not-taken"):
+                self.skip("Medicines no longer taken")
+                continue
+            if status in ("entered-in-error", "draft"):
+                self.skip("Medicines entered in error or never issued")
+                continue
+            words = medicine[:200] + (f" ({r['dose'][:200]})" if r.get("dose") else "")
+            row = self.db.execute("SELECT id, medications FROM medical_history WHERE clinic_id = ? AND patient_id = ?", (self.cid, pid)).fetchone()
+            have = (row["medications"] or "") if row else ""
+            if medicine.casefold() in have.casefold():
+                self.remember("medicines", sid, pid)
+                self.tally["medicines"]["matched"] += 1
+                continue
+            joined = (have.rstrip("; ") + "; " + words) if have.strip() else words
+            if len(joined) > 2000:
+                self.problem(f["name"], line, "This medicine does not fit in the medical history. Add it by hand.")
+                continue
+            if row:
+                self.db.execute("UPDATE medical_history SET medications = ?, updated_by = ? WHERE id = ?", (joined, self.user_id, row["id"]))
+            else:
+                self.db.execute("INSERT INTO medical_history(clinic_id, patient_id, medications, updated_by) VALUES (?,?,?,?)",
+                                (self.cid, pid, joined, self.user_id))
+            self.remember("medicines", sid, pid)
+            self.counts["medicines"] += 1
 
     def go(self):
         for kind in ORDER:
