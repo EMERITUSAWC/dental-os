@@ -179,8 +179,8 @@ def search(db, clinic_id, query="", include_archived=False, page=1, per_page=25)
         digits = re.sub(r"\D", "", token)
         if len(digits) >= 4:
             d = digits[1:] if digits.startswith("0") else digits
-            where.append("phone LIKE ? ESCAPE '\\'")
-            params.append(_like(d))
+            where.append("(phone LIKE ? ESCAPE '\\' OR id IN (SELECT patient_id FROM patient_identifiers WHERE clinic_id = ? AND value = ?))")
+            params += [_like(d), clinic_id, re.sub(r"\s+", " ", token.strip().upper())]
         else:
             where.append("(first_name LIKE ? ESCAPE '\\' OR last_name LIKE ? ESCAPE '\\')")
             params += [_like(token), _like(token)]

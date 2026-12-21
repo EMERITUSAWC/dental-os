@@ -28,7 +28,13 @@
       <dt>{{ _("Messages") }}</dt><dd>{{ _('Agreed') if p.reminders_ok else _('Not agreed') }}</dd>
       <dt>{{ _("Offers") }}</dt><dd>{{ _('Agreed') if p.offers_ok else _('Not agreed') }}</dd>
       <dt>{{ _("Notes") }}</dt><dd>{{ p.notes or _('None') }}</dd>
+      {% for i in idents %}<dt>{{ _(id_kinds[i.kind]) }}</dt><dd>{{ i.value }}
+        <form method="post" action="{{ url_for('views.patient_identifier_remove', pid=p.id, iid=i.id) }}" class="inline-form" style="display:inline"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button class="link small" type="submit">{{ _("Remove") }}</button></form></dd>{% endfor %}
     </dl>
+    <form method="post" action="{{ url_for('views.patient_identifier_add', pid=p.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+      <select name="kind" aria-label="{{ _('Kind of number') }}" style="width:auto">{% for k, v in id_kinds.items() %}<option value="{{ k }}">{{ _(v) }}</option>{% endfor %}</select>
+      <input name="value" aria-label="{{ _('Number') }}" placeholder="{{ _('Number') }}" style="width:180px" maxlength="40">
+      <button type="submit">{{ _("Add the number") }}</button></form>
   </section>
   <section class="card">
     <h2>{{ _("Family") }}</h2>
