@@ -282,7 +282,7 @@ def staffing():
                              WHERE s.clinic_id = ? AND s.cancel_reason = '' AND s.ends_at > ? ORDER BY s.starts_at, s.id LIMIT 100""",
                           (g.clinic["id"], now_local(g.clinic["timezone"]).strftime("%Y-%m-%d %H:%M"))).fetchall()
     return render_template("ward_staffing.html", b=WS.board(db, g.clinic), r=r, start=start, end=end, staff=staff, wards=wards, upcoming=upcoming,
-                           roles=WS.ROLES, reasons=WS.CANCEL_REASONS)
+                           roles=WS.ROLES, reasons=WS.CANCEL_REASONS, swaps=WS.swaps(db, g.clinic["id"], 10), today=today.isoformat())
 
 
 @bp.post("/wards/staffing/shift")
@@ -301,6 +301,37 @@ def staffing_add():
 @clinical_required
 def staffing_cancel(sid):
     return _do(lambda: WS.cancel_shift(get_db(), g.clinic, g.user, sid, request.form.get("reason")), "The shift is cancelled.", url_for("wards.staffing"))
+
+
+# 0.228: rotas
+def _whole(text):
+    text = (text or "").strip()
+    return int(text) if text.isascii() and text.isdigit() and len(text) < 10 else -1
+
+
+@bp.post("/wards/staffing/copy-week")
+@clinical_required
+def staffing_copy_week():
+    f = request.form
+    db = get_db()
+    try:
+        out = WS.copy_week(db, g.clinic, g.user, _whole(f.get("ward_id")), f.get("week_start") or "", _whole(f.get("weeks")))
+        db.commit()
+        from .services import i18n
+        flash(i18n.t(g.get("lang") or "en", "%(a)s shifts copied. Left out: %(c)s that would clash, %(f)s too far ahead.",
+                     a=out["added"], c=out["clash"], f=out["too_far"]), "ok")
+    except WS.StaffError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("wards.staffing"))
+
+
+@bp.post("/wards/staffing/swap")
+@clinical_required
+def staffing_swap():
+    f = request.form
+    return _do(lambda: WS.swap(get_db(), g.clinic, g.user, _whole(f.get("shift_a")), _whole(f.get("shift_b"))), "The shifts are swapped.",
+               url_for("wards.staffing"))
 
 
 @bp.post("/wards/staffing/<int:wid>/targets")

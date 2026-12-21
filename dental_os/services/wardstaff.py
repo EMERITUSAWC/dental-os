@@ -12,6 +12,11 @@ The staffing board shows, for each ward in use, the patients in its beds now, wh
 and a flag when the ward has fewer registered staff than its minimum, or more patients per registered member than its target (or patients and
 no registered staff at all). The report gives, for each ward and each day in a range, the staffed hours by role.
 
+Rotas (0.228). A manager can copy one week of a ward's shifts to the next one to four weeks, which is how a repeating rota is laid down. Each
+copy keeps the person, the role and the times, moved on by whole weeks. A copy that would clash with a shift the person already has, or start
+more than 62 days ahead, is left out and counted, so the rest still goes in. Two shifts of the same role can be swapped between the two people
+on them, when neither then clashes; the swap is kept.
+
 Shifts are staff data, not patient data. The audit trail says what happened and the role or reason, never anything typed."""
 from datetime import timedelta
 
@@ -23,6 +28,7 @@ ROLES = {"nurse": "Nurse", "midwife": "Midwife", "nursing_assistant": "Nursing a
 REGISTERED = ("nurse", "midwife")
 CANCEL_REASONS = {"sick": "Off sick", "leave": "On leave", "moved": "Moved to another ward", "not_needed": "Not needed", "other": "Other"}
 MAX_HOURS, MAX_AHEAD_DAYS, MAX_TARGET, MAX_DAYS = 16, 62, 50, 366
+MAX_COPY_WEEKS = 4
 TIME_HELP = "Give the time as 2026-12-31 14:30."
 
 
@@ -187,3 +193,84 @@ def report(db, clinic, start, end):
             hours[r["role"]] += (b - a).total_seconds() / 3600
         out.append({"ward_id": w["id"], "name": w["name"], "shifts": len(rows), "hours": {k: round(v, 1) for k, v in hours.items()}})
     return out
+
+
+# ----------------------------------------------------------------------------------------------------------------------------- 0.228 rotas
+def _clash(db, cid, user_id, first, last, skip=()):
+    sql = "SELECT 1 FROM ward_shifts WHERE clinic_id = ? AND user_id = ? AND cancel_reason = '' AND starts_at < ? AND ends_at > ?"
+    args = [cid, user_id, to_str(last), to_str(first)]
+    for x in skip:
+        sql += " AND id != ?"
+        args.append(x)
+    return db.execute(sql, args).fetchone() is not None
+
+
+def copy_week(db, clinic, user, ward_id, week_start, weeks, now=None):
+    """Copy the ward's shifts that start in the 7 days from week_start to each of the next `weeks` weeks (1 to 4).
+    Returns {"added": n, "clash": n, "too_far": n}."""
+    cid, now = clinic["id"], _now(clinic, now)
+    _manager(user)
+    ward = _ward(db, cid, ward_id)
+    try:
+        first_day = parse_date(week_start.strip()) if isinstance(week_start, str) else None
+    except ValueError:
+        first_day = None
+    if first_day is None or first_day.isoformat() != week_start.strip():
+        raise StaffError("Give the first day of the week to copy as 2026-12-31.")
+    if not _id(weeks) or not 1 <= weeks <= MAX_COPY_WEEKS:
+        raise StaffError("Copy to 1, 2, 3 or 4 weeks.")
+    start, stop = first_day.isoformat() + " 00:00", (first_day + timedelta(days=7)).isoformat() + " 00:00"
+    rows = db.execute("""SELECT * FROM ward_shifts WHERE clinic_id = ? AND ward_id = ? AND cancel_reason = '' AND starts_at >= ? AND starts_at < ?
+                         ORDER BY starts_at, id""", (cid, ward["id"], start, stop)).fetchall()
+    if not rows:
+        raise StaffError("That week has no shifts on this ward to copy.")
+    out = {"added": 0, "clash": 0, "too_far": 0}
+    _begin(db)
+    for n in range(1, weeks + 1):
+        for r in rows:
+            a, b = parse_dt(r["starts_at"]) + timedelta(weeks=n), parse_dt(r["ends_at"]) + timedelta(weeks=n)
+            if a > now + timedelta(days=MAX_AHEAD_DAYS):
+                out["too_far"] += 1
+                continue
+            if _clash(db, cid, r["user_id"], a, b):
+                out["clash"] += 1
+                continue
+            db.execute("""INSERT INTO ward_shifts(clinic_id, ward_id, user_id, role, starts_at, ends_at, created_by) VALUES (?,?,?,?,?,?,?)""",
+                       (cid, ward["id"], r["user_id"], r["role"], to_str(a), to_str(b), user["id"]))
+            out["added"] += 1
+    audit.log(db, cid, user["id"], "wardstaff.copy_week", "ward", ward["id"], f"{out['added']} added, {out['clash']} clash, {out['too_far']} too far")
+    return out
+
+
+def swap(db, clinic, user, shift_a, shift_b, now=None):
+    """The people on two shifts of the same role change places."""
+    cid, now = clinic["id"], _now(clinic, now)
+    _manager(user)
+    a, b = get(db, cid, shift_a), get(db, cid, shift_b)
+    if not a or not b or a["id"] == b["id"]:
+        raise StaffError("Pick two different shifts to swap.")
+    if a["cancel_reason"] or b["cancel_reason"]:
+        raise StaffError("A cancelled shift cannot be swapped.")
+    if a["user_id"] == b["user_id"]:
+        raise StaffError("Both shifts are the same person's.")
+    if a["role"] != b["role"]:
+        raise StaffError("Only shifts of the same role can be swapped.")
+    if parse_dt(a["ends_at"]) <= now or parse_dt(b["ends_at"]) <= now:
+        raise StaffError("A shift that has ended cannot be swapped.")
+    skip = (a["id"], b["id"])
+    if _clash(db, cid, b["user_id"], parse_dt(a["starts_at"]), parse_dt(a["ends_at"]), skip) or \
+            _clash(db, cid, a["user_id"], parse_dt(b["starts_at"]), parse_dt(b["ends_at"]), skip):
+        raise StaffError("After the swap one of them would be on two shifts at once.")
+    _begin(db)
+    db.execute("UPDATE ward_shifts SET user_id = ? WHERE id = ?", (b["user_id"], a["id"]))
+    db.execute("UPDATE ward_shifts SET user_id = ? WHERE id = ?", (a["user_id"], b["id"]))
+    db.execute("""INSERT INTO ward_shift_swaps(clinic_id, shift_a, shift_b, user_a, user_b, made_by, made_at) VALUES (?,?,?,?,?,?,?)""",
+               (cid, a["id"], b["id"], a["user_id"], b["user_id"], user["id"], to_str(now)))
+    audit.log(db, cid, user["id"], "wardstaff.swap", "ward", a["ward_id"], a["role"])
+
+
+def swaps(db, cid, limit=50):
+    return db.execute("""SELECT x.*, ua.display_name AS name_a, ub.display_name AS name_b, sa.starts_at AS starts_a, sb.starts_at AS starts_b
+                         FROM ward_shift_swaps x JOIN users ua ON ua.id = x.user_a JOIN users ub ON ub.id = x.user_b
+                         JOIN ward_shifts sa ON sa.id = x.shift_a JOIN ward_shifts sb ON sb.id = x.shift_b
+                         WHERE x.clinic_id = ? ORDER BY x.id DESC LIMIT ?""", (cid, limit)).fetchall()

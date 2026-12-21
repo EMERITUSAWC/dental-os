@@ -34,6 +34,19 @@
       <select name="reason" aria-label="{{ _('Why it is cancelled') }}">{% for k, l in reasons.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select><button type="submit">{{ _("Cancel") }}</button></form>{% endif %}</td></tr>{% endfor %}
 </table></div>{% else %}<p class="muted">{{ _("No shifts are planned.") }}</p>{% endif %}
 </section>
+{% if user.role == 'manager' %}<section class="card"><h2>{{ _("Rota") }}</h2>
+  <form method="post" action="{{ url_for('wards.staffing_copy_week') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="cw-ward">{{ _("Ward") }}</label><select id="cw-ward" name="ward_id">{% for w in wards %}<option value="{{ w.id }}">{{ w.name }}</option>{% endfor %}</select>
+    <label for="cw-start">{{ _("Copy the week starting") }}</label><input id="cw-start" type="date" name="week_start" value="{{ today }}" required>
+    <label for="cw-weeks">{{ _("to the next") }}</label><select id="cw-weeks" name="weeks">{% for n in range(1, 5) %}<option value="{{ n }}">{{ _("%(n)s week(s)", n=n) }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Copy the shifts") }}</button></form>
+  <p class="muted small">{{ _("Each shift that starts in those 7 days is copied a week on, with the same person, role and times. A copy that would clash with a shift the person already has, or start more than 62 days ahead, is left out.") }}</p>
+  {% if upcoming|length > 1 %}<form method="post" action="{{ url_for('wards.staffing_swap') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <label for="sw-a">{{ _("Swap the people on") }}</label><select id="sw-a" name="shift_a">{% for s in upcoming %}<option value="{{ s.id }}">{{ s.ward_name }}, {{ s.display_name }}, {{ s.starts_at }}</option>{% endfor %}</select>
+    <label for="sw-b">{{ _("and") }}</label><select id="sw-b" name="shift_b">{% for s in upcoming %}<option value="{{ s.id }}">{{ s.ward_name }}, {{ s.display_name }}, {{ s.starts_at }}</option>{% endfor %}</select>
+    <button type="submit">{{ _("Swap") }}</button></form>{% endif %}
+  {% if swaps %}<p class="small">{{ _("Recent swaps") }}</p><ul class="small">{% for x in swaps %}<li>{{ _("%(a)s and %(b)s swapped shifts starting %(s1)s and %(s2)s", a=x.name_a, b=x.name_b, s1=x.starts_a, s2=x.starts_b) }}</li>{% endfor %}</ul>{% endif %}
+</section>{% endif %}
 <section class="card"><h2>{{ _("Staffed hours") }}</h2>
   <form method="get" class="row inline-form"><input type="date" name="start" value="{{ start }}" aria-label="{{ _('From') }}"><input type="date" name="end" value="{{ end }}" aria-label="{{ _('To') }}"><button type="submit">{{ _("Show") }}</button></form>
   {% if r %}<div class="tbl-wrap"><table><tr><th>{{ _("Ward") }}</th><th>{{ _("Shifts") }}</th>{% for k, l in roles.items() %}<th>{{ _(l) }}</th>{% endfor %}</tr>
