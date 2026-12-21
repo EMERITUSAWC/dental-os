@@ -41,7 +41,7 @@ class Sheet(WardBase):
         self.assertEqual(got[("medicines_reconciliation", "inpatient_stays")], "4")
         self.assertEqual(got[("medicines_reconciliation", "hours_allowed")], "")
         self.assertEqual([k[0] for k in got][:1], ["beds"])
-        self.assertEqual({k[0] for k in got}, {"beds", "emergency", "theatre", "medicines_reconciliation", "lab", "imaging"})
+        self.assertEqual({k[0] for k in got}, {"beds", "emergency", "theatre", "medicines_reconciliation", "births", "lab", "imaging"})   # births since 0.216
 
 
 class LabSheet(LabBase):

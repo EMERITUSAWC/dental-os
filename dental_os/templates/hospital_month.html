@@ -19,6 +19,11 @@
 <section class="card"><h2>{{ _("Medicines reconciliation") }}</h2>
   <p>{{ _("%(s)s inpatient stays began, %(d)s with a finished list.", s=f.medrec.stays, d=f.medrec.done) }}{% if f.medrec.in_time is not none %} {{ _("%(n)s finished within %(h)s hours.", n=f.medrec.in_time, h=f.medrec.hours) }}{% endif %}</p>
 </section>
+<section class="card"><h2><a href="{{ url_for('maternity.births', start=f.start, end=f.end) }}">{{ _("Births") }}</a></h2>
+  <p>{{ _("%(d)s deliveries, %(l)s babies born alive and %(s)s stillborn. Caesareans: %(c)s (%(cp)s).", d=f.births.deliveries, l=f.births.live, s=f.births.stillbirths, c=f.births.caesareans, cp=v(f.births.caesarean_pct, '%')) }}</p>
+  <p>{{ _("Blood loss of 500 ml or more: %(p)s. Low birth weight: %(w)s. Five-minute Apgar below 7: %(a)s.", p=f.births.pph, w=f.births.low_weight, a=f.births.low_apgar) }}
+    <a href="{{ url_for('maternity.summary', start=f.start, end=f.end) }}">{{ _("Mother and child summary") }}</a></p>
+</section>
 <section class="card"><h2>{{ _("Turnaround times") }}</h2>
   {% for key, title in (("lab", _("Lab tests")), ("imaging", _("Imaging exams"))) %}{% set t = f.turnaround[key].all %}
   <p><strong>{{ title }}</strong>: {{ _("%(o)s orders, %(c)s checked. Order to checked result: a median of %(m)s minutes, nine in ten within %(p)s.", o=t.orders, c=t.checked, m=v(t.steps[3].median), p=v(t.steps[3].p90)) }}{% if t.with_target %} {{ _("Within target: %(n)s of %(w)s.", n=t.in_target, w=t.with_target) }}{% endif %}</p>{% endfor %}
