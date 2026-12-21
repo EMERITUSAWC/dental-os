@@ -159,6 +159,15 @@ class Scheduling(Svc):
         self.assertEqual([(r["name"], r["effective_from"], r["unit_price_p"]) for r in rows],
                          [("Amoxicillin", "2026-12-01", 300), ("Amoxicillin", "2026-12-20", 500)])
 
+    def test_payer_prices_are_listed_by_payer_name_then_day(self):
+        self.linked("Amoxicillin", "2")
+        self.payer_change(on="2026-12-20", amount="1.5", payer=self.payer)
+        self.payer_change(on="2026-12-01", amount="1", payer=self.payer)
+        self.payer_change(on="2026-12-10", amount="2", payer=self.payer2)
+        rows = DP.payer_changes(self.conn, 1)
+        self.assertEqual([(r["payer"], r["effective_from"], r["unit_price_p"]) for r in rows],
+                         [("Other scheme", "2026-12-10", 200), ("Test scheme", "2026-12-01", 100), ("Test scheme", "2026-12-20", 150)])
+
     def test_the_same_day_again_changes_that_price_and_keeps_one_row(self):
         self.linked("Amoxicillin", "2")
         first = self.clinic_change(on="2026-12-01", amount="3")
