@@ -4,6 +4,7 @@ from flask import Blueprint, Response, abort, flash, g, redirect, render_templat
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .services import bedcharges as BC, dischargeplan as D, visits as V, wards as W, wardstaff as WS, infection as INF
+from .services import bedclean as BCL
 from .services.timeutil import now_local
 
 bp = Blueprint("wards", __name__)
@@ -37,7 +38,7 @@ def _do(work, done, back):
         work()
         db.commit()
         flash(done, "ok")
-    except (W.WardError, D.PlanError, WS.StaffError) as exc:
+    except (W.WardError, D.PlanError, WS.StaffError, BCL.CleaningError) as exc:
         db.rollback()
         flash(str(exc), "error")
     return redirect(back)
@@ -103,7 +104,8 @@ def setup():
     for r in BC.bed_rate_changes(db, cid):
         bed_changes.setdefault(r["bed_id"], []).append(r)
     return render_template("ward_setup.html", wards=b["wards"], kinds=W.KINDS, rates=rates, today=today, today_rate=today_rate, changes=changes,
-                           bed_today=bed_today, bed_changes=bed_changes, out=out, ward_out=ward_out, close_reasons=W.CLOSE_REASONS)
+                           bed_today=bed_today, bed_changes=bed_changes, out=out, ward_out=ward_out, close_reasons=W.CLOSE_REASONS,
+                           cleaning_step=BCL.is_on(db, cid))
 
 
 @bp.post("/wards/setup/ward")
@@ -388,3 +390,18 @@ def hospital_year_csv():
         return redirect(url_for("wards.hospital_year"))
     return Response(HM.year_csv(y), mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="hospital-figures-12-months-to-{y["last"]}.csv"'})
 
+
+
+# 0.222: beds marked clean before they are given again
+@bp.post("/wards/beds/<int:bid>/clean")
+@clinical_required
+def bed_clean(bid):
+    return _do(lambda: BCL.clean(get_db(), g.clinic, g.user, bid), "The bed is marked clean.", url_for("wards.board"))
+
+
+@bp.post("/wards/setup/cleaning")
+@manager_required
+def cleaning_step():
+    on = request.form.get("cleaning_step") == "on"
+    return _do(lambda: BCL.set_on(get_db(), g.clinic, g.user, on),
+               "Beds must now be marked clean before they are given again." if on else "Beds no longer need to be marked clean.", url_for("wards.setup"))

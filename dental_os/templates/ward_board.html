@@ -27,7 +27,7 @@
   </table></div></section>{% endif %}
 {% for w in b.wards %}
 <section class="card"><h2>{{ w.name }} <span class="muted small">({{ _(kinds[w.kind]) }}{% if not w.active %}, {{ _("out of use") }}{% endif %})</span></h2>
-  <p class="small">{{ _("%(o)s of %(t)s beds in use, %(f)s free", o=w.occupied, t=w.total, f=w.free) }}</p>
+  <p class="small">{{ _("%(o)s of %(t)s beds in use, %(f)s free", o=w.occupied, t=w.total, f=w.free) }}{% if w.cleaning %}. {{ _("%(c)s waiting to be cleaned", c=w.cleaning) }}{% endif %}</p>
   {% if w.beds %}<div class="tbl-wrap"><table><tr><th>{{ _("Bed") }}</th><th>{{ _("Patient") }}</th><th>{{ _("In the bed since") }}</th><th>{{ _("Days here") }}</th><th>{{ _("Expected day of discharge") }}</th><th>{{ _("Actions") }}</th></tr>
   {% for bed in w.beds %}<tr><td>{{ bed.label }}{% if not bed.active %} <span class="pill">{{ _("out of use") }}</span>{% endif %}</td>
     {% if bed.occupant %}{% set o = bed.occupant %}
@@ -38,6 +38,9 @@
         <input type="hidden" name="visit_id" value="{{ o.visit_id }}">{{ bed_picker('bed_id', b.free_beds, _('New bed for %(name)s', name=o.name)) }} <button type="submit">{{ _("Move") }}</button></form>{% endif %}
       <form method="post" action="{{ url_for('wards.release') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
         <input type="hidden" name="visit_id" value="{{ o.visit_id }}"><button type="submit">{{ _("Release the bed") }}</button></form></td>
+    {% elif bed.cleaning %}<td><span class="pill warn">{{ _("Waiting to be cleaned") }}</span></td><td></td><td></td><td></td>
+      <td><form method="post" action="{{ url_for('wards.bed_clean', bid=bed.id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <button type="submit" aria-label="{{ _('Mark bed %(b)s clean', b=bed.label) }}">{{ _("Mark clean") }}</button></form></td>
     {% else %}<td class="muted">{{ _("Free") if bed.active else "" }}</td><td></td><td></td><td></td><td></td>{% endif %}</tr>{% endfor %}
   </table></div>{% else %}<p class="muted">{{ _("This ward has no beds yet.") }}</p>{% endif %}
 </section>

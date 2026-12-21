@@ -10,7 +10,7 @@ Each kind has its own reasons for leaving, and the rules here keep the record ho
 always has a triage level, a day case ends the day it began, and a visit never ends before it began or in the future.
 The triage names are those of the Manchester Triage System: immediate, very urgent, urgent, standard, non-urgent.
 Audit entries say what happened and never carry the words typed into a visit."""
-from . import audit, medrounds, nursing, patients as P, visitevents
+from . import audit, bedclean, medrounds, nursing, patients as P, visitevents
 from .timeutil import now_local, parse_dt, to_str
 
 TYPES = {"outpatient": "Outpatient", "day_case": "Day case", "inpatient": "Inpatient", "emergency": "Emergency"}
@@ -200,8 +200,10 @@ def finish(db, clinic, user_id, vid, disposition, at=None, note="", now=None):
         raise VisitError("A day case goes home the day it began. If the person stays overnight, finish this and admit them as an inpatient.")
     db.execute("""UPDATE visits SET status = 'finished', ended_at = ?, disposition = ?, note = CASE WHEN ? != '' THEN ? ELSE note END,
                   updated_at = datetime('now') WHERE id = ? AND clinic_id = ?""", (to_str(end), disposition, note, note, vid, cid))
+    beds = bedclean.open_beds(db, cid, vid)
     db.execute("""UPDATE bed_stays SET ended_at = CASE WHEN started_at > ? THEN started_at ELSE ? END
                   WHERE clinic_id = ? AND visit_id = ? AND ended_at IS NULL""", (to_str(end), to_str(end), cid, vid))   # 0.81: the bed is let go
+    bedclean.freed(db, cid, beds, to_str(end))                                                             # 0.222
     nursing.end_visit(db, cid, vid, to_str(end))                                                           # 0.88: its care items end with it
     medrounds.end_visit(db, cid, vid, to_str(end))                                                         # 0.106: so do its medicine rounds
     audit.log(db, cid, user_id, "visit.finish", "visit", vid, f"{kind}, {disposition}")
@@ -221,8 +223,10 @@ def admit_from_emergency(db, clinic, user_id, vid, location="", provider_id=None
     stamp = to_str(max(now, parse_dt(row["arrived_at"])))
     db.execute("""UPDATE visits SET status = 'finished', ended_at = ?, disposition = 'admitted', updated_at = datetime('now')
                   WHERE id = ? AND clinic_id = ?""", (stamp, vid, cid))
+    beds = bedclean.open_beds(db, cid, vid)
     db.execute("""UPDATE bed_stays SET ended_at = CASE WHEN started_at > ? THEN started_at ELSE ? END
                   WHERE clinic_id = ? AND visit_id = ? AND ended_at IS NULL""", (stamp, stamp, cid, vid))   # 0.81: the emergency bay is let go
+    bedclean.freed(db, cid, beds, stamp)                                                                   # 0.222
     nursing.end_visit(db, cid, vid, stamp)                                                                 # 0.88: its care items end with it
     medrounds.end_visit(db, cid, vid, stamp)                                                               # 0.106: so do its medicine rounds
     stay = db.execute("""INSERT INTO visits(clinic_id, patient_id, visit_type, status, from_visit_id, provider_id, reason, location, arrived_at, created_by)
