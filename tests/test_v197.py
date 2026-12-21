@@ -464,8 +464,7 @@ class Pages(T83.Pages):
         rows = self.sql("SELECT id, unit_price_p FROM payer_drug_prices")
         self.assertEqual([r["unit_price_p"] for r in rows], [120])
         html = self.page(mgr, "/pharmacy/setup")
-        self.assertIn("Test scheme", html)
-        self.assertIn("1.20", html)
+        self.assertRegex(html, r"Test scheme, 2099-01-01: [^<]*1\.20")
         self.post(mgr, f"/pharmacy/payer-prices/{rows[0]['id']}/remove", {})
         self.assertEqual(self.sql("SELECT COUNT(*) AS n FROM payer_drug_prices")[0]["n"], 0)
 
