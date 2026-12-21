@@ -396,7 +396,7 @@ class Claims(Svc):
         self.payer_change(on=self.day(-1), amount="1")
         self.dispensed(10, "2")
         proc = self.conn.execute("""INSERT INTO procedures(clinic_id, patient_id, code_id, status, fee_p, planned_on, done_on, created_by)
-                                    SELECT 1, 1, id, 'done', 40000, date('now'), date('now'), 1 FROM procedure_codes WHERE clinic_id = 1 LIMIT 1""").lastrowid
+                                    SELECT 1, 1, id, 'done', 40000, ?, ?, 1 FROM procedure_codes WHERE clinic_id = 1 LIMIT 1""", (self.day(), self.day())).lastrowid
         self.conn.commit()
         self.assertEqual(self.claim_item(proc)["allowed_p"], 40000)
 
