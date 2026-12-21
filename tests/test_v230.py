@@ -26,10 +26,11 @@ PATIENTS = nd(
 ALLERGIES = nd(
     {"resourceType": "AllergyIntolerance", "id": "a1", "patient": {"reference": "Patient/p1"}, "criticality": "high",
      "code": {"coding": [{"system": "http://snomed.info/sct", "code": "764146007", "display": "Penicillin"}]},
-     "reaction": [{"manifestation": [{"text": "Hives"}, {"coding": [{"display": "Wheeze"}]}]}]},
+     "reaction": [{"manifestation": [{"text": "Hives"}, {"coding": [{"display": "Wheeze"}]}]}, {"manifestation": [{"text": "Hives"}]}]},
     {"resourceType": "AllergyIntolerance", "id": "a2", "patient": {"reference": "Patient/p1"}, "code": {"text": "Latex"}},
     {"resourceType": "AllergyIntolerance", "id": "a3", "patient": {"reference": "Patient/p1"}},
     {"resourceType": "AllergyIntolerance", "id": "a4", "patient": {"reference": "Patient/zz"}, "code": {"text": "Sulfa"}},
+    {"resourceType": "AllergyIntolerance", "id": "a5", "patient": {"reference": "Group/p1"}, "code": {"text": "Codeine"}},
 )
 CONDITIONS = nd(
     {"resourceType": "Condition", "id": "c1", "subject": {"reference": "Patient/p1"}, "onsetDateTime": "2019-05-01",
@@ -46,6 +47,8 @@ CONDITIONS = nd(
      "code": {"coding": [{"system": ICD, "code": "E11.9"}]}},
     {"resourceType": "Condition", "id": "c6", "subject": {"reference": "Patient/p1"}, "code": {"coding": [{"system": ICD, "code": "Z99"}]},
      "clinicalStatus": {"coding": [{"code": "entered-in-error"}]}},
+    {"resourceType": "Condition", "id": "c7", "subject": {"reference": "Patient/p1"}, "code": {"coding": [{"system": ICD, "code": "K02.1"}]},
+     "clinicalStatus": {"coding": [{"code": "inactive"}]}, "abatementDateTime": "2023-01-01"},
 )
 MEDICINES = nd(
     {"resourceType": "MedicationStatement", "id": "m1", "subject": {"reference": "Patient/p1"}, "status": "active",
@@ -81,14 +84,14 @@ class Fhir(Move):
                           "other resources.fhir": None})
         p1 = files[0][2][0]
         self.assertEqual(p1, ["p1", "Akosua Ama", "Mensah", "1990-03-04", "Female", "0244000111", "0302123456", "akosua@example.com",
-                              "12 Ring Road", "Accra", "active"])                                       # the official name, the mobile first
-        self.assertEqual(files[0][2][1][-1], "deceased")
+                              "12 Ring Road", "Accra", "active", "", ""])                               # the official name, the mobile first
+        self.assertEqual(files[0][2][1][10], "deceased")
         self.assertEqual(files[1][2][0], ["a1", "p1", "Penicillin", "Hives, Wheeze", "high"])
         self.assertEqual(files[2][2][2][2], "")                                                        # no ICD-10 coding
         self.assertEqual(files[3][2][:2], [["m1", "p1", "Metformin 500 mg tablet", "One twice a day", "active"],
                                            ["m3", "p1", "Amoxicillin 500 mg", "", "completed"]])   # statements, then requests
         self.assertEqual(len(files[3][2]), 5)
-        self.assertEqual(files[4][2], [["Encounter", "1"], ["Observation", "2"]])
+        self.assertEqual(files[4][2], [["Encounter", "1"], ["Observation (not a lab result)", "2"]])   # since 0.232
         self.assertEqual(MI.files_in("Patient.ndjson", PATIENTS.encode())[0][0], "patients.fhir")
 
     def test_a_broken_line_is_refused(self):
@@ -100,7 +103,7 @@ class Fhir(Move):
         before = {t: self.count(t) for t in ("patients", "medical_history", "patient_problems", "patient_alerts")}
         res = MI.run(self.conn, self.c(), 1, self.files(), keep=False)                                # the preview stores nothing
         self.assertEqual({t: self.count(t) for t in before}, before)
-        self.assertEqual((res["counts"]["patients"], res["counts"]["allergies"], res["counts"]["diagnoses"]), (2, 2, 3))
+        self.assertEqual((res["counts"]["patients"], res["counts"]["allergies"], res["counts"]["diagnoses"]), (2, 2, 4))
         res = MI.run(self.conn, self.c(), 1, self.files(), keep=True)
         self.balanced(res)
         ak = self.akosua()
@@ -115,7 +118,8 @@ class Fhir(Move):
         probs = [tuple(r) for r in self.conn.execute("""SELECT code, title, onset, status, resolved_on FROM patient_problems
                                                          WHERE patient_id = ? ORDER BY code""", (ak["id"],))]
         self.assertEqual(probs, [("E11.9", "Type 2 diabetes mellitus without complications", "2019-05-01", "active", None),
-                                 ("I10", "I10", None, "active", None), ("J18.9", "Pneumonia", None, "resolved", "2024-02-10")])
+                                 ("I10", "I10", None, "active", None), ("J18.9", "Pneumonia", None, "resolved", "2024-02-10"),
+                                 ("K02.1", "K02.1", None, "resolved", "2023-01-01")])
         self.assertEqual(res["skipped"], {"Diagnoses with no ICD-10 code": 1, "Diagnoses entered in error": 1, "Medicines no longer taken": 1,
                                           "Medicines entered in error or never issued": 1})
         meds = self.conn.execute("SELECT medications FROM medical_history WHERE patient_id = ?", (ak["id"],)).fetchone()[0]
@@ -125,11 +129,12 @@ class Fhir(Move):
         self.assertEqual([(p["kind"], p["text"]) for p in res["problems"]][:2],
                          [("allergies", "An allergy with no substance named. Check it in the old system."),
                           ("allergies", "The patient is not in the patient file.")])                # allergies come first
-        self.assertEqual(res["problems"][2]["kind"], "patients")                                      # then in the order read
+        self.assertEqual([p["kind"] for p in res["problems"]][:3], ["allergies"] * 3)                  # a Group is not a person
+        self.assertEqual(res["problems"][3]["kind"], "patients")                                      # then in the order read
         self.assertEqual(res["left_files"], [{"name": "other resources.fhir", "rows": 2, "why": "unknown", "missing": []}])
         again = MI.run(self.conn, self.c(), 1, self.files(), keep=True)                                # the same export again adds nothing
         self.assertEqual((again["counts"]["patients"], again["counts"]["allergies"], again["counts"]["diagnoses"], again["counts"]["medicines"]), (0, 0, 0, 0))
-        self.assertEqual((again["already"]["patients"], again["already"]["allergies"], again["already"]["diagnoses"]), (2, 2, 4))
+        self.assertEqual((again["already"]["patients"], again["already"]["allergies"], again["already"]["diagnoses"]), (2, 2, 5))
         self.assertEqual(self.conn.execute("SELECT allergies FROM medical_history WHERE patient_id = ?", (ak["id"],)).fetchone()[0], hist)
 
     def test_someone_already_here_gets_the_allergy_once(self):
@@ -141,7 +146,7 @@ class Fhir(Move):
         self.balanced(res)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM patients WHERE first_name = 'Akosua Ama'").fetchone()[0], 1)
         self.assertEqual(self.conn.execute("SELECT allergies FROM medical_history WHERE patient_id = ?", (pid,)).fetchone()[0], "penicillin, hives; Latex")
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM patient_problems WHERE patient_id = ?", (pid,)).fetchone()[0], 3)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM patient_problems WHERE patient_id = ?", (pid,)).fetchone()[0], 4)
 
     def test_an_allergy_that_does_not_fit_is_a_problem_not_cut(self):
         long = nd({"resourceType": "AllergyIntolerance", "id": "big", "patient": {"reference": "Patient/p1"}, "code": {"text": "A" * 150},
@@ -159,12 +164,13 @@ class Fhir(Move):
     def test_plain_csv_files_of_allergies_and_diagnoses(self):
         files = MI.files_in("all.zip", zipped({"patients.csv": "ID,First name,Last name\n9,Esi,Owusu\n",
                                                "allergies.csv": "Patient ID,Allergy,Reaction\n9,Aspirin,Rash\n",
-                                               "diagnoses.csv": "Patient ID,ICD10,Diagnosis\n9,K02.1,Caries of dentine\n"}))
+                                               "diagnoses.csv": "Patient ID,ICD10,Diagnosis\n9,K02.1,Caries of dentine\n9,HTN,Raised blood pressure\n"}))
         res = MI.run(self.conn, self.c(), 1, files, keep=True)
         self.balanced(res)
         pid = self.conn.execute("SELECT id FROM patients WHERE first_name = 'Esi'").fetchone()[0]
         self.assertEqual(self.conn.execute("SELECT allergies FROM medical_history WHERE patient_id = ?", (pid,)).fetchone()[0], "Aspirin (Rash)")
-        self.assertEqual(self.conn.execute("SELECT code, title FROM patient_problems WHERE patient_id = ?", (pid,)).fetchone()[:], ("K02.1", "Caries of dentine"))
+        self.assertEqual([tuple(r) for r in self.conn.execute("SELECT code, title FROM patient_problems WHERE patient_id = ?", (pid,))], [("K02.1", "Caries of dentine")])
+        self.assertEqual(res["skipped"], {"Diagnoses with no ICD-10 code": 1})
 
     def test_the_page_says_so(self):
         self.assertIn("FHIR R4 bulk export", self.page(self.login("mgr"), "/tools/move-in"))
