@@ -87,7 +87,13 @@ class Register(Base):
         _rx, items = self.rx("Amoxicillin")
         PH.dispense(self.conn, self.clinic, self.user("mgr"), items[0], 5)
         self.conn.commit()
-        self.assertEqual(CD.lines(self.conn, 1, self.item)[-1]["balance"], 15)
+        rows = CD.lines(self.conn, 1, self.item)
+        self.assertEqual(rows[-1]["balance"], 15)
+        name = self.conn.execute("SELECT first_name || ' ' || last_name FROM patients WHERE id = 1").fetchone()[0]
+        self.assertEqual([(r["source"], r["patient_id"], r["patient_name"]) for r in rows], [(None, None, ""), ("dispense", 1, name)])
+        page = self.page(self.login("dent"), f"/cd/item/{self.item}")
+        self.assertIn(name, page)
+        self.assertIn("/patients/1", page)
 
     def test_witnessing(self):
         self.add()

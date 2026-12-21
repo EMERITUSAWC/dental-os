@@ -44,7 +44,7 @@ def item(item_id):
         flash(str(exc), "error")
         return redirect(url_for("cd.register"))
     name = db.execute("SELECT name, unit FROM stock_items WHERE id = ?", (item_id,)).fetchone()
-    return render_template("cd_item.html", item_id=item_id, name=name, rows=list(reversed(rows)), checks=CD.checks(db, g.clinic["id"], item_id), kinds=ST.KINDS)
+    return render_template("cd_item.html", item_id=item_id, name=name, rows=list(reversed(rows)), checks=CD.checks(db, g.clinic["id"], item_id), kinds=ST.KINDS, sources=CD.SOURCES)
 
 
 @bp.post("/cd/items")

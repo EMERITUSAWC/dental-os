@@ -1425,7 +1425,7 @@ CODE_WORDING = {
                             "The account is not settled. Collect, refund or write off the balance first, because the clinic needs to know who owes or is owed."],
 }
 LABEL_DICTS = [("hospitalmonth", "YEAR_WORDS"), ("mews", "CHART_WORDS"), ("rxlink", "STATES"), ("xrayai", "KINDS"), ("xrayai", "STATES"), ("xrayqc", "ISSUES"), ("pilot", "BY_HAND"), ("pilot", "PROBLEM_STATES"), ("pilot", "URGENCY"), ("pilot", "KINDS"), ("plans", "STATUSES"), ("memberships", "CYCLES"), ("insurance", "CLAIM_STATUS"), ("insurance", "PAYER_KINDS"), ("instalments", "FREQUENCIES"),
-               ("labs", "LABELS"), ("stock", "KINDS"), ("medical", "KINDS"), ("medical", "SEVERITIES"), ("medical", "SMOKER"), ("files", "KINDS"),
+               ("labs", "LABELS"), ("stock", "KINDS"), ("cdregister", "SOURCES"), ("medical", "KINDS"), ("medical", "SEVERITIES"), ("medical", "SMOKER"), ("files", "KINDS"),
                ("taxes", "KINDS"), ("campaigns", "KINDS"), ("campaigns", "PURPOSES"), ("outbox", "KINDS"), ("privacy", "REQUEST_KINDS"),
                ("diaryrules", "BLOCK_KINDS"), ("diaryrules", "REPEATS"), ("diaryrules", "COLOURS"), ("diaryrules", "WEEKDAYS"),
                ("teeth", "NOTATIONS"), ("teeth", "HINT"), ("hospitalbill", "APPLIES"), ("labpanels", "SEXES"), ("specialty", "SPECIALTIES"), ("specialty", "PRIORITIES"), ("specialty", "STATUS_WORDS"), ("specialty", "DECLINE_REASONS"), ("specialty", "CANCEL_REASONS"), ("specialty", "OUTCOMES"), ("specialty", "SESSION_CANCEL_REASONS"), ("specialty", "WEEKDAYS"), ("specialty", "LETTER_KINDS"), ("problems", "REGISTERS"), ("problems", "STATUS_WORDS"),

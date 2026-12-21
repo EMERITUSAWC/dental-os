@@ -31,6 +31,9 @@ STAFF178 = {
     "Witness": "Témoin",
     "I witnessed this": "J'en ai été témoin",
     "Needs a witness": "Témoin requis",
+    "Supplied to": "Remis à",
+    "Owed rest handed over": "Reste dû remis",
+    "Used in theatre": "Utilisé au bloc",
     "No stock moves yet.": "Aucun mouvement de stock pour l'instant.",
 }
 
