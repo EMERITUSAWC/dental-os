@@ -1,4 +1,4 @@
-"""Bed occupancy and length of stay (version 0.203).
+"""Bed occupancy and length of stay (version 0.204).
 
 A hospital manager needs to know how full the wards are and how long people stay. This report counts them for a range of days, from the
 beds and bed stays already kept (0.81) and the inpatient visits. It stores nothing.
@@ -6,8 +6,8 @@ beds and bed stays already kept (0.81) and the inpatient visits. It stores nothi
 Beds are counted the way NHS England counts overnight beds for its KH03 return: a bed is occupied on a day when somebody is in it at midnight at
 the end of that day. So a day is counted only once its midnight has passed; today is never counted. A bed is available on a day when it and its
 ward are in use now and it was set up on or before that day, and a bed that somebody was in at midnight always counts as available too, so a
-ward is never more than full. Since 0.205 a bed taken out of use keeps when and why, so it counts as out of use only at the midnights it was
-out, and since 0.206 a ward the same; a bed or ward taken out before then, with no date kept, counts as out on every past day. Day units are left out of the
+ward is never more than full. Since 0.206 a bed taken out of use keeps when and why, so it counts as out of use only at the midnights it was
+out, and since 0.207 a ward the same; a bed or ward taken out before then, with no date kept, counts as out on every past day. Day units are left out of the
 midnight count (KH03 counts day-only beds in another way) and listed by name.
 
 Occupancy is the occupied bed days as a share of the available bed days. Length of stay is counted for the inpatient stays that ended in the
@@ -52,12 +52,12 @@ def report(db, clinic, start, end, now=None):
     beds = [dict(r) for r in db.execute("SELECT id, ward_id, active, substr(created_at, 1, 10) AS made FROM beds WHERE clinic_id = ?",
                                         (cid,)).fetchall()]
     ward_of = {b["id"]: b["ward_id"] for b in beds}
-    shut = {}                                                     # 0.205: the dated times each bed was out of use
+    shut = {}                                                     # 0.206: the dated times each bed was out of use
     for c in db.execute("SELECT bed_id, closed_at, reopened_at FROM bed_closures WHERE clinic_id = ?", (cid,)).fetchall():
         shut.setdefault(c["bed_id"], []).append((c["closed_at"], c["reopened_at"]))
-    for b in beds:                                                # out of use with no dated time out (before 0.205): out on every day
+    for b in beds:                                                # out of use with no dated time out (before 0.206): out on every day
         b["undated"] = not b["active"] and not any(end is None for _, end in shut.get(b["id"], []))
-    ward_shut = {}                                                # 0.206: the same for wards
+    ward_shut = {}                                                # 0.207: the same for wards
     for c in db.execute("SELECT ward_id, closed_at, reopened_at FROM ward_closures WHERE clinic_id = ?", (cid,)).fetchall():
         ward_shut.setdefault(c["ward_id"], []).append((c["closed_at"], c["reopened_at"]))
     for w in overnight:

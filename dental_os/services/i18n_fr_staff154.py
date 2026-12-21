@@ -1,4 +1,4 @@
-"""French for version 0.202: medicines reconciliation on admission."""
+"""French for version 0.203: medicines reconciliation on admission."""
 
 STAFF154 = {
     "%(n)s finished within %(h)s hours.": "%(n)s terminées dans les %(h)s heures.",

@@ -1,26 +1,22 @@
-# Dental OS 0.204: the hospital at a glance
+# Dental OS 0.204: bed occupancy and length of stay
 
-Each part of the hospital already has its own board. Whoever runs the hospital on the day had to open eight of them to know where things stand. This step puts their numbers on one page, each linked to the board where the work is done. It is also the page to show first in a demonstration.
+A hospital director asks two things first: how full are the wards, and how long do people stay. The beds and bed stays were already kept (0.81), but nothing added them up. This step is a report that does, and stores nothing new.
 
 ## What it does
 
-- A new page, Hospital at a glance (`/hospital/now`, linked from the ward board), with one card for each of:
-  - Beds: beds taken and free in the wards in use, and inpatients still waiting for a bed (0.81).
-  - Emergency department: who is here, who is waiting to be seen, those past the clinic's target for their triage level, and those here more than four hours (0.86, 0.107).
-  - Theatre today: cases booked, in theatre, done and cancelled, and those not started on time (0.87).
-  - Going home: inpatients expected to go home today, those ready to leave, and those past their expected day (0.190).
-  - Critical lab results: open, and past the clinic's time to pass them on (0.201).
-  - Medicines reconciliation: inpatients without a finished list, and lists due (0.202).
-  - Antibiotics on the ward: on the round, and reviews due (0.199).
-  - Isolation: people in a bed with an infection alert, and those in a room that does not suit the precautions (0.193).
-- Every number is counted from what that board returns, so the page can never disagree with the board. It stores nothing and changes nothing. Clinical staff only.
+- A new page, Bed occupancy (`/wards/occupancy`, linked from the ward board), for a range of up to a year (from the first of the month to today unless another range is given).
+- For each ward: the available bed days and occupied bed days, the occupancy (occupied as a share of available), the average beds available and occupied per day, and the bed stays begun in the range (moves included). A row for all wards adds them up.
+- Beds are counted the way NHS England counts overnight beds for its KH03 return: a bed is occupied on a day when somebody is in it at midnight at the end of that day. A stay that ends exactly at midnight does not count for that midnight; one that begins exactly at midnight does. A day is counted only once its midnight has passed, so today is never counted, and the page says to which day it counted.
+- A bed is available on a day when it and its ward are in use now and the bed was set up on or before that day. A bed somebody was in at midnight always counts as available too, so a ward is never more than full. Day units are left out of the midnight count (KH03 counts day-only beds another way) and named on the page.
+- For inpatient stays: how many began in the range (cancelled ones left out), how many ended, how many of those ended with a death, and the length of stay of those that ended, in whole days from the day of arrival to the day of leaving (a stay that ends the day it began is 0 days), as the average and the median.
+- The audit trail is not touched, because nothing is changed.
 
 ## Not built
 
-- No numbers over time on this page (the reports on each board have them), no refresh by itself, no figures by ward, and no alert sent when a number goes up.
+- Bed closures are not dated: a bed or ward taken out of use counts as out of use on every past day. No count of day-only beds, no figures by specialty, no bed turnover, no stays that are long by a clinic's own rule, and no chart.
 
 ## Tests
 
-`tests.test_v204` (3 tests).
+`tests.test_v204` (7 tests).
 
 What was run: see the pull request.

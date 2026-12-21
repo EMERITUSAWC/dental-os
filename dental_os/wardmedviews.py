@@ -132,7 +132,7 @@ def strike(did):
                _back(url_for("wardmed.patient", pid=row["patient_id"])))
 
 
-# 0.202: medicines reconciliation on admission
+# 0.203: medicines reconciliation on admission
 def _rec_words():
     return {"sources": MR.SOURCES, "routes": MR.ROUTES, "actions": MR.ACTIONS, "rec_strikes": MR.STRIKE_REASONS, "states": MR.STATES}
 

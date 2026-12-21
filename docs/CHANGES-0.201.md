@@ -1,29 +1,31 @@
-# Dental OS 0.201: critical lab results passed on in time
+# Dental OS 0.201: outbreak watch
 
-A critical lab result already raised an alert that stays open until a clinician records who was told (0.95). What nobody could see was how long each one waited. Each hospital says how quickly a critical result must reach someone who can act on it; this step lets the clinic set that time and shows who is past it.
+Two or more people on one ward with the same infection within a few days may be an outbreak, and the infection prevention team should look at once. Infection alerts were already kept (0.193). This step watches them for groups.
 
 ## What it does
 
-- A new page, Critical results: time to pass on (`/labtests/critical`, linked from the lab worklist), lists the open critical results with the minutes each has been open.
-- A manager sets the clinic's time, in minutes from 1 to 1440. No number is built in; without a time, nothing is marked late. Past the time, the result is marked on this page and on the lab worklist ("Open so many minutes, past the clinic's time"). A result open exactly the set time is not yet late.
-- The report gives, for a range of up to a year: the critical results raised, how many were passed on, how many are still open, the median minutes to pass one on, and how many were passed on within the set time (and the share of all raised).
-- Alert times are kept by the database in UTC, so the minutes open and the report's dates are in UTC too, and the page says so.
-- Nothing is stored but the setting. The audit trail says `lab.critical_minutes` with the minutes. Never anything typed.
+- A manager sets the rule on a new page, Outbreak watch (`/infection/outbreaks`, linked from the isolation board): how many people (2 to 50) with new alerts of one condition on one ward, within how many days (1 to 90). No numbers are built in; without a rule, nothing is flagged. Both boxes blank takes the rule off.
+- The watch looks at the alerts identified in the last so many days, up to today. An alert counts on the ward of the bed the person was in on the day it was identified (the latest bed stay on that day). Alerts with no bed that day are left out and counted in a line under the list; struck-out alerts are left out; cleared alerts still count, because they were new in that window.
+- Each possible outbreak shows the condition, the ward and the number of people, then each person with the bed, the day it was identified, how it is known, and whether it began in hospital (identified on or after the third day of the stay, the day of arrival being day 1, as NHSN counts it). Bigger groups come first.
+- The isolation board shows "Possible outbreaks" with the number, as a link, when there are any.
+- Nothing is stored but the rule. The audit trail says `outbreak.rule` with the numbers. Never anything typed.
 
 ## Database
 
-- `lab_critical_settings`: one row per clinic; the database refuses minutes outside 1 to 1440.
+- `outbreak_rules`: one row per clinic; the database refuses people outside 2 to 50 and days outside 1 to 90.
 
 ## Not built
 
-- No message, text or call when a result goes past the time, no escalation to a named senior, different times by test or by ward, and the alert times are not yet in the clinic's own time zone.
+- No notice by message or email, no record of an outbreak declared and closed, no grouping by organism type or by lab result, and no grouping by the ward a person was on before.
 
 ## Tests
 
-`tests.test_v201` (4 tests).
+`tests.test_v201` (8 tests).
 
 What was run:
 
-- SQLite: `tests.test_v09 tests.test_v10 tests.test_v57 tests.test_v66 tests.test_v95 tests.test_v201`, 175 tests, OK (2 skipped), before the last check was added to `tests.test_v201`; it was run again alone after (4 tests): OK.
-- Deliberate breaks: 26 changes to the new code, one at a time. All 26 are caught, one of them only after a check was added (reading the UTC clock when no time is given).
+- SQLite: `tests.test_v09 tests.test_v10 tests.test_v57 tests.test_v66 tests.test_v193 tests.test_v201`, 170 tests, OK (2 skipped), before the last checks were added to `tests.test_v201`; it was run again alone after (8 tests): OK.
+- Deliberate breaks: 34 changes to the new code, one at a time. All 34 are caught, 6 of them only after checks were added (non-ASCII digits, a bed taken after the day, another clinic's alert, the second day of a stay, the days posted from the page, and the link on the board).
 - PostgreSQL 16: see the pull request. It has not been tried in a real browser.
+
+Source: CDC, NHSN Patient Safety Component Manual, January 2024, chapter 2 (hospital onset: on or after the third calendar day of admission, the day of admission being day 1).

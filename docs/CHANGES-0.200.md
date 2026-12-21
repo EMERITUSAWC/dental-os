@@ -1,22 +1,26 @@
-# Dental OS 0.200: outbreak watch
+# Dental OS 0.200: antibiotic reviews on the ward
 
-Two or more people on one ward with the same infection within a few days may be an outbreak, and the infection prevention team should look at once. Infection alerts were already kept (0.193). This step watches them for groups.
+An antibiotic started on the ward is often started before the results are in. Once they are back, someone should decide whether it is still needed, can be narrowed, can move from a drip to tablets, or can stop. The CDC calls this an antibiotic time-out. The stewardship page already counted antibiotics prescribed by WHO AWaRe group; this step adds the review of each antibiotic on the ward round.
 
 ## What it does
 
-- A manager sets the rule on a new page, Outbreak watch (`/infection/outbreaks`, linked from the isolation board): how many people (2 to 50) with new alerts of one condition on one ward, within how many days (1 to 90). No numbers are built in; without a rule, nothing is flagged. Both boxes blank takes the rule off.
-- The watch looks at the alerts identified in the last so many days, up to today. An alert counts on the ward of the bed the person was in on the day it was identified (the latest bed stay on that day). Alerts with no bed that day are left out and counted in a line under the list; struck-out alerts are left out; cleared alerts still count, because they were new in that window.
-- Each possible outbreak shows the condition, the ward and the number of people, then each person with the bed, the day it was identified, how it is known, and whether it began in hospital (identified on or after the third day of the stay, the day of arrival being day 1, as NHSN counts it). Bigger groups come first.
-- The isolation board shows "Possible outbreaks" with the number, as a link, when there are any.
-- Nothing is stored but the rule. The audit trail says `outbreak.rule` with the numbers. Never anything typed.
+- An antibiotic here is a ward medicine (on the ward round) whose drug is marked with a WHO AWaRe group (Access, Watch or Reserve) on the stewardship page. A drug not marked, or marked as not an antibiotic, is left out.
+- A new page, Antibiotics on the ward (`/stewardship/ward`, linked from the stewardship page and the ward medicine round), lists every antibiotic on the round for people who are here, with the group, when it started, the hours on it, the last review and a mark when a review is due.
+- Clinical staff record a review: continue as it is, narrow to another antibiotic, change from a drip to tablets, or stop, now or at a time typed (not before the antibiotic started, not in the future). The review records the decision; the change itself is made on the ward medicines page by the prescriber.
+- A manager sets after how many hours a review is due, from 1 to 168. No number is built in; the page says the CDC suggests 48 to 72 hours. After a review the time counts again from the review. Without a setting, nothing is marked due.
+- A dentist or a manager strikes out a review recorded by mistake, with a reason from a fixed list. It stays on the record, struck out, and no longer counts.
+- The report gives, for a range of up to a year: the antibiotics started on the ward, how many were reviewed, how many had their first review within the set hours (and the share), and the reviews by decision.
+- `abx_reviews` is patient data: it is in the privacy lists and moves with a merge.
+- The audit trail says `abx.review` with the decision, `abx.strike` with the reason and `abx.hours` with the hours. Never anything typed.
 
 ## Database
 
-- `outbreak_rules`: one row per clinic; the database refuses people outside 2 to 50 and days outside 1 to 90.
+- `abx_reviews`: the database refuses a decision or a reason not on the list.
+- `abx_review_settings`: one row per clinic; the database refuses hours outside 1 to 168.
 
 ## Not built
 
-- No notice by message or email, no record of an outbreak declared and closed, no grouping by organism type or by lab result, and no grouping by the ward a person was on before.
+- No link to lab results or cultures, no automatic stop date, no review of antibiotics given outside the ward round, and no report by prescriber or ward.
 
 ## Tests
 
@@ -24,8 +28,8 @@ Two or more people on one ward with the same infection within a few days may be 
 
 What was run:
 
-- SQLite: `tests.test_v09 tests.test_v10 tests.test_v57 tests.test_v66 tests.test_v193 tests.test_v200`, 170 tests, OK (2 skipped), before the last checks were added to `tests.test_v200`; it was run again alone after (8 tests): OK.
-- Deliberate breaks: 34 changes to the new code, one at a time. All 34 are caught, 6 of them only after checks were added (non-ASCII digits, a bed taken after the day, another clinic's alert, the second day of a stay, the days posted from the page, and the link on the board).
+- SQLite: `tests.test_v09 tests.test_v10 tests.test_v57 tests.test_v66 tests.test_v200`, 155 tests, OK (2 skipped), before the last checks were added to `tests.test_v200`; it was run again alone after (8 tests): OK.
+- Deliberate breaks: 50 changes to the new code, one at a time. All 50 are caught, 4 of them only after checks were added (a blank time, the newest review counting as the last, and the reason and hours posted from the page).
 - PostgreSQL 16: see the pull request. It has not been tried in a real browser.
 
-Source: CDC, NHSN Patient Safety Component Manual, January 2024, chapter 2 (hospital onset: on or after the third calendar day of admission, the day of admission being day 1).
+Source: CDC, Core Elements of Hospital Antibiotic Stewardship Programs (2019): an antibiotic time-out, a review of each antibiotic 48 to 72 hours after it starts.

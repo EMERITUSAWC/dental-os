@@ -1,4 +1,4 @@
-"""French for version 0.208: turnaround targets."""
+"""French for version 0.209: turnaround targets."""
 
 STAFF160 = {
     "No open order is past its target.": "Aucune demande ouverte n'a dépassé son objectif.",

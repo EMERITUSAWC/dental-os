@@ -1,4 +1,4 @@
-"""French for version 0.198: infection prevention summary by month."""
+"""French for version 0.199: infection prevention summary by month."""
 
 STAFF149 = {
     "Began in hospital": "Apparues à l'hôpital",

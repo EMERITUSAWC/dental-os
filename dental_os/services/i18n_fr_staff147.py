@@ -1,4 +1,4 @@
-"""French for version 0.196: surgical site infection checks."""
+"""French for version 0.197: surgical site infection checks."""
 
 STAFF147 = {
     '%(c)s operations, %(k)s checked, %(i)s with an infection': '%(c)s opérations, %(k)s contrôlées, %(i)s avec une infection',

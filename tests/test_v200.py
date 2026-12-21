@@ -1,179 +1,217 @@
-"""v0.200: outbreak watch. A manager sets the rule (so many people with new alerts of one condition on one ward within so many days; no
-numbers are built in). The watch groups the alerts identified in those days by condition and by the ward of the bed the person was in on the
-day, and lists each group that reaches the rule, with the people, their beds and whether the infection began in hospital. All data here is
-made up."""
-import datetime
-
-from tests.test_v193 import Svc as Base, NOW, day
-from dental_os.services import infection as I, outbreak as O, wards as W
-
-
-def at(days=0, minutes=0):
-    return NOW + datetime.timedelta(days=days, minutes=minutes)
+"""v0.200: antibiotic reviews on the ward. An antibiotic on the ward round (a ward medicine whose drug is marked with a WHO AWaRe group) is
+reviewed: continue, narrow, change from a drip to tablets, or stop. A manager sets after how many hours a review is due (no number is built
+in). The board marks the antibiotics due for review, and the report counts the antibiotics started, reviewed and reviewed in time. All data
+here is made up."""
+from tests.test_v106 import Svc as Base, mins, stamp
+from dental_os.services import abxreview as AR, medrounds as M, merge, privacy
 
 
 class Svc(Base):
     def setUp(self):
         super().setUp()
-        for first in ("Kofi", "Ama"):                                               # patients 4 and 5, made up
-            self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, phone) VALUES (1, ?, 'Made-up', '+233200000099')", (first,))
-        self.conn.commit()
-        self.wb = self.ward("Ward B")
+        self.conn.execute("UPDATE drugs SET aware = 'access' WHERE name = 'Amoxicillin'")
+        self.conn.execute("UPDATE drugs SET aware = 'watch' WHERE name = 'Metronidazole'")
+        self.conn.execute("UPDATE drugs SET aware = 'none' WHERE name = 'Ibuprofen'")
         self.conn.commit()
 
-    def orefused(self, *a):
+    def arefused(self, fn, *a, **kw):
         self.conn.commit()
-        snap = [tuple(r) for x in ("outbreak_rules", "audit_log") for r in self.conn.execute(f"SELECT * FROM {x} ORDER BY id")]
-        with self.assertRaises(O.OutbreakError) as cm:
-            O.set_rule(self.conn, self.clinic, *a)
+        tabs = ("abx_reviews", "abx_review_settings", "audit_log")
+        snap = [tuple(r) for x in tabs for r in self.conn.execute(f"SELECT * FROM {x} ORDER BY id")]
+        if fn is not AR.report:
+            kw.setdefault("now", mins(600))
+        with self.assertRaises(AR.ReviewError) as cm:
+            fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
-        self.assertEqual([tuple(r) for x in ("outbreak_rules", "audit_log") for r in self.conn.execute(f"SELECT * FROM {x} ORDER BY id")], snap)
+        self.assertEqual([tuple(r) for x in tabs for r in self.conn.execute(f"SELECT * FROM {x} ORDER BY id")], snap)
         return str(cm.exception)
 
-    def rule(self, cases="2", days="7"):
-        O.set_rule(self.conn, self.clinic, self.user("mgr"), cases, days)
+    def abx(self, drug="Amoxicillin", pid=1, now=0):
+        return self.start(self.item(drug, pid=pid), pid=pid, now=now)
+
+    def rev(self, oid, decision="continue", at=None, now=600, user="asst"):
+        r = AR.review(self.conn, self.clinic, self.user(user), oid, decision, at=None if at is None else stamp(mins(at)), now=mins(now))
+        self.conn.commit()
+        return r
+
+    def hours(self, n):
+        AR.set_hours(self.conn, self.clinic, self.user("mgr"), n, now=mins(0))
         self.conn.commit()
 
-    def scene(self):
-        """Ward A: patients 1 (bed B1) and 2 (bed B2) with MRSA; Ward B: patient 4 with MRSA; patient 5 with MRSA and no bed; patient 1
-        with influenza too."""
-        self.rule()
-        mrsa, flu = self.cond(), self.cond("Influenza", "droplet")
-        self.in_bed(1, "B1")
-        self.in_bed(2, "B2")
-        self.in_bed(4, "B1", self.wb)
-        self.stay(5)
+
+class Reviewing(Svc):
+    def test_a_review_of_an_antibiotic_on_the_round(self):
+        self.assertEqual(set(AR.DECISIONS), {"continue", "narrow", "iv_to_oral", "stop"})
+        self.here()
+        oid = self.abx()                                                             # Amoxicillin from 10:00 on 8 December
+        self.assertIn("clinical", self.arefused(AR.review, self.user("desk"), oid, "continue"))
+        for bad in (9999, "1", True):
+            self.assertIn("not found on the ward round", self.arefused(AR.review, self.user(), bad, "continue"))
+        for drug in ("Paracetamol", "Ibuprofen"):                                    # not marked, and marked as not an antibiotic
+            self.assertIn("not found on the ward round", self.arefused(AR.review, self.user(), self.abx(drug), "continue"))
+        self.assertIsNone(AR.antibiotic(self.conn, 2, oid))
+        self.assertIn("decision", self.arefused(AR.review, self.user(), oid, "carry on"))
+        for bad in ("soon", "2026-12-08 9:00", 5):
+            self.assertIn("2026-12-31 14:30", self.arefused(AR.review, self.user(), oid, "continue", at=bad))
+        self.assertIn("future", self.arefused(AR.review, self.user(), oid, "continue", at=stamp(mins(601))))
+        self.assertIn("before the antibiotic started", self.arefused(AR.review, self.user(), oid, "continue", at=stamp(mins(-1))))
+        r = self.rev(oid, "narrow", at=60)
+        row = AR.get(self.conn, 1, r)
+        self.assertEqual((row["patient_id"], row["order_id"], row["decision"], row["reviewed_at"], row["reviewed_by"], row["void_reason"]),
+                         (1, oid, "narrow", "2026-12-08 11:00", self.user("asst")["id"], ""))
+        self.assertIsNone(AR.get(self.conn, 2, r))
+        self.assertEqual(AR.get(self.conn, 1, self.rev(oid, "stop"))["reviewed_at"], "2026-12-08 20:00")   # no time: now
+        blank = AR.review(self.conn, self.clinic, self.user(), oid, "continue", at="  ", now=mins(605))
         self.conn.commit()
-        a1 = self.alert(1, mrsa, day(2), now=at(2))
-        a2 = self.alert(2, mrsa, day(0), "clinical")
-        self.alert(4, mrsa, day(1), now=at(1))
-        self.alert(5, mrsa, day(1), now=at(1))
-        self.alert(1, flu, day(1), now=at(1))
-        return mrsa, a1, a2
-
-
-class Rule(Svc):
-    def test_a_manager_sets_the_rule(self):
-        self.assertIsNone(O.rule(self.conn, 1))
-        self.assertEqual(O.watch(self.conn, self.clinic, now=NOW), {"rule": None, "first": None, "last": None, "clusters": [], "no_bed": 0})
-        self.assertIn("manager", self.orefused(self.user("dent"), "3", "7"))
-        for bad in ("1", "51", "x", "2.5", "", None, 3, "２"):
-            self.assertIn("2 to 50", self.orefused(self.user("mgr"), bad, "7"))
-        for bad in ("0", "91", "x", "", None):
-            self.assertIn("1 to 90", self.orefused(self.user("mgr"), "3", bad))
-        self.rule(" 3 ", " 7 ")
-        self.assertEqual(O.rule(self.conn, 1), {"cases": 3, "days": 7})
-        self.rule("2", "14")
-        self.assertEqual((O.rule(self.conn, 1), O.rule(self.conn, 2)), ({"cases": 2, "days": 14}, None))
-        self.rule(" ", "")
-        self.assertIsNone(O.rule(self.conn, 1))
-        log = self.conn.execute("SELECT detail FROM audit_log WHERE action = 'outbreak.rule' ORDER BY id").fetchall()
-        self.assertEqual([x["detail"] for x in log], ["3/7", "2/14", "none"])
-
-
-class Watching(Svc):
-    def test_people_on_one_ward_with_the_same_condition(self):
-        mrsa, a1, a2 = self.scene()
-        w = O.watch(self.conn, self.clinic, now=at(2))
-        self.assertEqual((w["rule"], w["first"], w["last"], w["no_bed"]), ({"cases": 2, "days": 7}, "2026-12-04", "2026-12-10", 1))
-        self.assertEqual(len(w["clusters"]), 1)
-        c = w["clusters"][0]
-        self.assertEqual((c["condition_id"], c["condition"], c["ward_id"], c["ward"], c["count"]), (mrsa, "MRSA", self.wid, "Ward A", 2))
-        self.assertEqual([(p["alert_id"], p["patient_id"], p["bed"], p["identified_on"], p["source"], p["hospital_onset"]) for p in c["people"]],
-                         [(a2, 2, "B2", day(0), "clinical", False), (a1, 1, "B1", day(2), "lab", True)])   # day 3 of the stay: in hospital
-        self.assertEqual(O.watch(self.conn, self.other, now=at(2))["clusters"], [])
-        self.rule("3", "7")
-        self.assertEqual(O.watch(self.conn, self.clinic, now=at(2))["clusters"], [])
-
-    def test_the_window_of_days(self):
-        self.scene()
-        self.assertEqual(len(O.watch(self.conn, self.clinic, now=at(6))["clusters"]), 1)            # 14 December: 8 December is day 7
-        w = O.watch(self.conn, self.clinic, now=at(7))
-        self.assertEqual((w["first"], w["clusters"]), ("2026-12-09", []))
-        self.assertEqual(O.watch(self.conn, self.clinic, now=at(1))["clusters"], [])                 # the second alert is not in yet
-
-    def test_struck_out_alerts_leave_and_cleared_ones_stay(self):
-        mrsa, a1, a2 = self.scene()
-        I.clear(self.conn, self.clinic, self.user("dent"), a1, "treatment_done", now=at(3))
+        self.assertEqual(AR.get(self.conn, 1, blank)["reviewed_at"], "2026-12-08 20:05")                  # a blank time: now
+        M.stop(self.conn, self.clinic, self.user("dent"), oid, "doctor_stopped", now=mins(610))
         self.conn.commit()
-        self.assertEqual(O.watch(self.conn, self.clinic, now=at(3))["clusters"][0]["count"], 2)
-        I.strike(self.conn, self.clinic, self.user("dent"), a2, "entered_in_error", now=at(3))
-        self.conn.commit()
-        self.assertEqual(O.watch(self.conn, self.clinic, now=at(3))["clusters"], [])
+        self.assertIn("no longer on the round", self.arefused(AR.review, self.user(), oid, "continue", now=mins(620)))
+        log = self.conn.execute("SELECT detail FROM audit_log WHERE action = 'abx.review' ORDER BY id").fetchall()
+        self.assertEqual([x["detail"] for x in log], ["narrow", "stop", "continue"])
 
-    def test_the_bed_on_the_day_counts(self):
-        self.rule()
-        mrsa = self.cond()
-        v1, _ = self.in_bed(1, "B1")
-        self.in_bed(4, "B1", self.wb)
-        v2, _ = self.in_bed(2, "B2")
-        W.move(self.conn, self.clinic, 1, v2, self.bed(self.wb, "B2"), now=at(1))   # patient 2 moves to Ward B on 9 December
-        W.release(self.conn, self.clinic, 1, v1, now=at(1))                          # patient 1 leaves the bed on 9 December
+    def test_a_mistaken_review_is_struck_out(self):
+        self.here()
+        oid = self.abx()
+        r = self.rev(oid)
+        self.assertIn("dentist or a manager", self.arefused(AR.strike, self.user("asst"), r, "entered_in_error"))
+        for bad in (9999, "1", True):
+            self.assertIn("review was not found", self.arefused(AR.strike, self.user("dent"), bad, "entered_in_error"))
+        self.assertIn("reason", self.arefused(AR.strike, self.user("dent"), r, "bored"))
+        AR.strike(self.conn, self.clinic, self.user("dent"), r, "wrong_medicine", now=mins(700))
         self.conn.commit()
-        self.alert(4, mrsa, day(1), now=at(1))
-        self.alert(2, mrsa, day(1), now=at(1))
-        self.alert(1, mrsa, day(2), now=at(2))                                      # no bed on 10 December
-        v5 = self.stay(5)
-        self.conn.commit()
-        self.alert(5, mrsa, day(0), now=at(2))                                      # found on 8 December, in a Ward A bed only from the 9th
-        self.assign(v5, self.bed(self.wid, "B5"), now=at(1))
-        self.conn.commit()
-        w = O.watch(self.conn, self.clinic, now=at(2))
-        self.assertEqual([(c["ward"], [p["patient_id"] for p in c["people"]]) for c in w["clusters"]], [("Ward B", [4, 2])])
-        self.assertEqual([(p["bed"], p["hospital_onset"]) for p in w["clusters"][0]["people"]], [("B1", False), ("B2", False)])   # day 2
-        self.assertEqual(w["no_bed"], 2)
-        theirs = I.add_condition(self.conn, self.other, self.user("mgr2"), "MRSA", "contact", now=NOW)
-        I.raise_alert(self.conn, self.other, self.user("mgr2"), 3, theirs, day(1), "lab", now=at(1))   # another clinic's alert
-        self.conn.commit()
-        self.assertEqual(O.watch(self.conn, self.clinic, now=at(2))["no_bed"], 2)
+        row = AR.get(self.conn, 1, r)
+        self.assertEqual((row["void_reason"], row["voided_at"], row["voided_by"]), ("wrong_medicine", "2026-12-08 21:40", self.user("dent")["id"]))
+        self.assertIn("already struck out", self.arefused(AR.strike, self.user("dent"), r, "entered_in_error"))
+        again = self.rev(oid, "iv_to_oral", now=710)
+        self.assertEqual([(x["id"], x["void_reason"]) for x in AR.reviews(self.conn, 1, oid)], [(r, "wrong_medicine"), (again, "")])
+        self.assertEqual(AR.reviews(self.conn, 2, oid), [])
+        log = self.conn.execute("SELECT detail FROM audit_log WHERE action = 'abx.strike'").fetchall()
+        self.assertEqual([x["detail"] for x in log], ["wrong_medicine"])
 
-    def test_bigger_groups_come_first(self):
-        self.rule()
-        mrsa, flu = self.cond(), self.cond("Influenza", "droplet")
-        self.in_bed(1, "B1")
-        self.in_bed(2, "B2")
-        self.in_bed(4, "B3")
-        self.in_bed(5, "B1", self.wb)
-        for pid in (1, 2):
-            self.alert(pid, flu)
-        for pid in (1, 2, 4):
-            self.alert(pid, mrsa)
-        w = O.watch(self.conn, self.clinic, now=NOW)
-        self.assertEqual([(c["condition"], c["count"]) for c in w["clusters"]], [("MRSA", 3), ("Influenza", 2)])
+    def test_a_manager_sets_when_a_review_is_due(self):
+        self.assertIn("manager", self.arefused(AR.set_hours, self.user("dent"), "48"))
+        for bad in ("0", "169", "x", "1.5", "4 8", None, 48):
+            self.assertIn("1 to 168", self.arefused(AR.set_hours, self.user("mgr"), bad))
+        self.hours(" 48 ")
+        self.assertEqual(AR.hours(self.conn, 1), 48)
+        self.hours("72")
+        self.assertEqual((AR.hours(self.conn, 1), AR.hours(self.conn, 2)), (72, None))
+        self.hours("")
+        self.assertIsNone(AR.hours(self.conn, 1))
+        log = self.conn.execute("SELECT detail FROM audit_log WHERE action = 'abx.hours' ORDER BY id").fetchall()
+        self.assertEqual([x["detail"] for x in log], ["48", "72", "none"])
 
-    def test_the_database_keeps_the_rule(self):
-        for sql in ("INSERT INTO outbreak_rules(clinic_id, cases, days) VALUES (1, 1, 7)",
-                    "INSERT INTO outbreak_rules(clinic_id, cases, days) VALUES (1, 2, 91)"):
+
+class Board(Svc):
+    def test_antibiotics_due_for_review(self):
+        self.here()
+        self.here(pid=2)
+        amox = self.abx()
+        metro = self.abx("Metronidazole", pid=2, now=30)
+        self.abx("Paracetamol")
+        rows = AR.board(self.conn, self.clinic, now=mins(48 * 60))
+        self.assertEqual([(r["id"], r["aware"], r["hours_on"], r["due"]) for r in rows], [(amox, "access", 48, False), (metro, "watch", 47, False)])
+        self.hours("48")
+        rows = AR.board(self.conn, self.clinic, now=mins(48 * 60))
+        self.assertEqual([(r["id"], r["due"]) for r in rows], [(amox, True), (metro, False)])  # due 48 hours after it started, not before
+        self.rev(amox, "narrow", at=10 * 60, now=10 * 60)
+        self.rev(amox, "continue", at=47 * 60, now=47 * 60)
+        struck = self.rev(metro, "continue", at=60, now=60)
+        AR.strike(self.conn, self.clinic, self.user("dent"), struck, "entered_in_error", now=mins(70))
+        self.conn.commit()
+        rows = {r["id"]: r for r in AR.board(self.conn, self.clinic, now=mins(95 * 60 - 1))}
+        self.assertEqual((rows[amox]["last_review"], rows[amox]["last_decision"], rows[amox]["due"]), ("2026-12-10 09:00", "continue", False))
+        self.assertEqual((rows[metro]["last_review"], rows[metro]["due"]), (None, True))      # a struck-out review does not count
+        self.assertTrue({r["id"]: r for r in AR.board(self.conn, self.clinic, now=mins(95 * 60))}[amox]["due"])
+        M.stop(self.conn, self.clinic, self.user("dent"), metro, "course_done", now=mins(96 * 60))
+        self.conn.commit()
+        self.assertEqual([r["id"] for r in AR.board(self.conn, self.clinic, now=mins(96 * 60))], [amox])
+        self.assertEqual(AR.board(self.conn, self.other, now=mins(96 * 60)), [])
+
+    def test_the_report(self):
+        self.here()
+        self.here(pid=2)
+        amox = self.abx()
+        metro = self.abx("Metronidazole", pid=2, now=30)
+        self.rev(amox, "narrow", at=40 * 60, now=40 * 60)
+        self.rev(amox, "continue", at=50 * 60, now=50 * 60)
+        self.rev(metro, "stop", at=49 * 60, now=49 * 60)
+        struck = self.rev(metro, "continue", at=60, now=60)
+        AR.strike(self.conn, self.clinic, self.user("dent"), struck, "entered_in_error", now=mins(70))
+        self.conn.commit()
+        rep = AR.report(self.conn, self.clinic, "2026-12-01", "2026-12-31")
+        self.assertEqual((rep["hours"], rep["started"], rep["reviewed"], rep["in_time"], rep["in_time_share"]), (None, 2, 2, None, None))
+        self.assertEqual(rep["decisions"], {"narrow": 1, "continue": 1, "stop": 1})
+        self.hours("48")
+        rep = AR.report(self.conn, self.clinic, "2026-12-01", "2026-12-31")
+        self.assertEqual((rep["hours"], rep["started"], rep["reviewed"], rep["in_time"], rep["in_time_share"]), (48, 2, 2, 1, 50.0))
+        self.hours("19")                                                             # 19 hours: the metronidazole review at 49 hours is late
+        self.assertEqual(AR.report(self.conn, self.clinic, "2026-12-01", "2026-12-31")["in_time"], 0)
+        self.hours("40")
+        self.assertEqual(AR.report(self.conn, self.clinic, "2026-12-01", "2026-12-31")["in_time"], 1)   # 40 hours on the dot counts
+        later = AR.report(self.conn, self.clinic, "2026-12-10", "2026-12-31")          # all three live reviews fell on 10 December
+        self.assertEqual((later["started"], later["decisions"]), (0, {"narrow": 1, "continue": 1, "stop": 1}))
+        self.assertEqual(AR.report(self.conn, self.clinic, "2026-12-09", "2026-12-09")["decisions"], {})
+        self.assertEqual(AR.report(self.conn, self.clinic, "2026-12-11", "2026-12-31")["in_time_share"], None)
+        self.assertEqual(AR.report(self.conn, self.other, "2026-12-01", "2026-12-31")["started"], 0)
+        for a, b in (("8 Dec", "2026-12-31"), ("2026-12-1", "2026-12-31")):
+            self.assertIn("2026-12-31", self.arefused(AR.report, a, b))
+        self.assertIn("comes after", self.arefused(AR.report, "2026-12-31", "2026-12-01"))
+        self.assertIn("one year", self.arefused(AR.report, "2025-01-01", "2026-12-31"))
+
+
+class Data(Svc):
+    def test_patient_data_and_the_database_keeps_the_rules(self):
+        self.assertIn("abx_reviews", privacy.DIRECT)
+        self.here()
+        self.rev(self.abx())
+        for sql in ("UPDATE abx_reviews SET decision = 'later'", "UPDATE abx_reviews SET void_reason = 'bored'",
+                    "INSERT INTO abx_review_settings(clinic_id, hours) VALUES (1, 169)"):
             with self.assertRaises(Exception):
                 self.conn.execute(sql)
             self.conn.rollback()
+
+    def test_reviews_move_with_a_merge(self):
+        self.here(pid=2)
+        r = self.rev(self.abx(pid=2))
+        merge.merge(self.conn, self.clinic, 1, 1, 2, confirm=True)
+        self.conn.commit()
+        self.assertEqual(AR.get(self.conn, 1, r)["patient_id"], 1)
 
 
 class Pages(Svc):
     def test_pages(self):
         from dental_os.services.timeutil import now_local
-        today = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
-        mrsa = self.cond()
-        for pid, label in ((1, "B1"), (2, "B2")):
-            vid = self.stay(pid)
-            self.assign(vid, self.bed(self.wid, label))
-            self.conn.commit()
-            I.raise_alert(self.conn, self.clinic, self.user("asst"), pid, mrsa, today.date().isoformat(), "lab", now=today)
-            self.conn.commit()
+        now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
+        from dental_os.services import visits as V
+        V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=now.replace(hour=0, minute=0))
+        self.conn.commit()
+        oid = M.start(self.conn, self.clinic, self.user("dent"), 1, self.item(), "08:00 14:00 20:00", now=now.replace(hour=0, minute=0))
+        self.conn.commit()
         mgr, asst, desk = self.login("mgr"), self.login("asst"), self.login("desk")
-        self.assertNotEqual(desk.get("/infection/outbreaks").status_code, 200)
-        self.assertIn("Not set", self.page(asst, "/infection/outbreaks"))
-        board = self.page(asst, "/infection")
-        self.assertNotIn("Possible outbreaks:", board)
-        self.assertIn('href="/infection/outbreaks"', board)
-        self.post(asst, "/infection/outbreaks/rule", {"cases": "2", "days": "5"})
-        self.assertIsNone(O.rule(self.conn, 1))
-        out = self.post(mgr, "/infection/outbreaks/rule", {"cases": "1", "days": "5"}, follow_redirects=True).get_data(as_text=True)
-        self.assertIn("2 to 50", out)
-        self.post(mgr, "/infection/outbreaks/rule", {"cases": "2", "days": "6"})
-        self.assertEqual(O.rule(self.conn, 1), {"cases": 2, "days": 6})
-        page = self.page(asst, "/infection/outbreaks")
-        for word in ("2 or more people with the same condition on one ward within 6 days.", "MRSA", "Ward A", "B2", "Laboratory result"):
-            self.assertIn(word, page)
-        self.assertIn("Possible outbreaks: 1", self.page(asst, "/infection"))
-        self.assertIn('href="/infection/outbreaks"', self.page(asst, "/infection"))
+        self.assertNotEqual(desk.get("/stewardship/ward").status_code, 200)
+        page = self.page(asst, "/stewardship/ward")
+        self.assertIn("Amoxicillin", page)
+        self.assertIn("Not set", page)
+        out = self.post(asst, f"/stewardship/ward/{oid}/review", {"decision": "later", "at": ""}, follow_redirects=True).get_data(as_text=True)
+        self.assertIn("Pick the decision from the list.", out)
+        self.post(asst, f"/stewardship/ward/{oid}/review", {"decision": "iv_to_oral", "at": ""})
+        r = self.conn.execute("SELECT * FROM abx_reviews").fetchone()
+        self.assertEqual((r["order_id"], r["decision"]), (oid, "iv_to_oral"))
+        self.assertIn("Change from a drip to tablets", self.page(asst, "/stewardship/ward"))
+        self.post(asst, "/stewardship/ward/hours", {"hours": "48"})
+        self.assertIsNone(AR.hours(self.conn, 1))
+        self.post(mgr, "/stewardship/ward/hours", {"hours": "36"})
+        self.assertEqual(AR.hours(self.conn, 1), 36)
+        self.assertIn("After 36 hours", self.page(asst, "/stewardship/ward"))
+        rep = self.page(asst, f"/stewardship/ward?start={now.date().isoformat()}&end={now.date().isoformat()}")
+        self.assertIn("1 antibiotics started on the ward, 1 reviewed.", rep)
+        self.post(asst, f"/stewardship/ward/review/{r['id']}/strike", {"reason": "entered_in_error"})
+        self.assertEqual(AR.get(self.conn, 1, r["id"])["void_reason"], "")
+        self.post(mgr, f"/stewardship/ward/review/{r['id']}/strike", {"reason": "wrong_person"})
+        self.assertEqual(AR.get(self.conn, 1, r["id"])["void_reason"], "wrong_person")
+        self.assertEqual(asst.post("/stewardship/ward/9999/review", data={"decision": "stop"}).status_code in (400, 404), True)
+        self.assertEqual(asst.post("/stewardship/ward/review/9999/strike", data={"reason": "entered_in_error"}).status_code in (400, 404), True)
+        self.assertIn('href="/stewardship/ward"', self.page(asst, "/stewardship"))
+        self.assertIn('href="/stewardship/ward"', self.page(asst, "/ward-medicines"))

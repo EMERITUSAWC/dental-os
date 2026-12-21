@@ -1,70 +1,56 @@
-"""v0.210: the month's hospital figures. One printable page, /hospital/month, that puts a month's figures from the reports already kept side by
-side: bed occupancy and stays (0.203), the emergency department (0.86), theatre (0.87), medicines reconciliation (0.202) and lab and imaging
-turnaround (0.207). It stores nothing and adds no rule: each figure must be the one its own report gives for the same days. All data here
-is made up."""
-from unittest import mock
+"""v0.210: more on the hospital at a glance (last night's bed occupancy, and the open lab tests and imaging exams past the clinic's
+turnaround target), and a button to it on the home page for clinical staff when the clinic has wards. All data here is made up."""
+import datetime
 
-from tests import test_v203
-from tests.test_v203 import Svc as WardBase, at
-from dental_os.services import bedstats as BS, emergency as ED, hospitalmonth as HM, medrec as MR, theatre as TH, turnaround as TA
+from tests import test_v208
+from tests.test_v204 import Svc as WardBase, at
+from tests.test_v208 import Svc as LabBase
+from dental_os.services import hospitalnow as HN, turnaround as TA, visits as V, wards as W
 
 
-class Figures(WardBase):
-    scene = test_v203.Report.scene
+class LastNight(WardBase):
+    def test_last_nights_occupancy(self):
+        self.assertEqual(HN.summary(self.conn, self.clinic, now=at(9, 10))["last_night"], 0.0)          # nobody in a bed at midnight
+        v = self.stay(1, at(8, 20), self.a1)
+        self.assertEqual(HN.summary(self.conn, self.clinic, now=at(9, 10))["last_night"], 25.0)         # 1 of 4 at midnight (B1 set up on the 9th, the day unit left out)
+        self.assertEqual(HN.summary(self.conn, self.clinic, now=at(8, 21))["last_night"], 0.0)          # the night before: nobody yet
+        self.leave(v, at(9, 11))
+        self.assertEqual(HN.summary(self.conn, self.clinic, now=at(10, 10))["last_night"], 0.0)
 
-    def test_each_figure_is_its_own_reports(self):
+
+class Late(LabBase):
+    scene = test_v208.Report.scene
+
+    def test_open_orders_past_target(self):
         self.scene()
-        f = HM.figures(self.conn, self.clinic, "2026-12", now=at(12, 10))
-        self.assertEqual((f["month"], f["start"], f["end"], f["previous"], f["next"]), ("2026-12", "2026-12-01", "2026-12-31", "2026-11", "2027-01"))
-        self.assertEqual(f["beds"], BS.report(self.conn, self.clinic, "2026-12-01", "2026-12-31", now=at(12, 10)))
-        self.assertEqual((f["beds"]["admissions"], f["beds"]["discharges"], f["beds"]["deaths"]), (4, 4, 1))
-        self.assertEqual(f["ed"], ED.report(self.conn, self.clinic, "2026-12-01", "2026-12-31"))
-        self.assertEqual(f["theatre"], TH.report(self.conn, self.clinic, "2026-12-01", "2026-12-31"))
-        self.assertEqual(f["medrec"], MR.report(self.conn, self.clinic, "2026-12-01", "2026-12-31"))
-        self.assertEqual(f["turnaround"], TA.report(self.conn, self.clinic, "2026-12-01", "2026-12-31"))
-        self.assertEqual(HM.figures(self.conn, self.other, "2026-12", now=at(12, 10))["beds"]["admissions"], 0)   # another clinic: apart
-        self.assertEqual(HM.figures(self.conn, self.clinic, "2026-11", now=at(12, 10))["beds"]["admissions"], 0)  # the month before: nothing
-
-    def test_month_edges_and_bad_months(self):
-        f = HM.figures(self.conn, self.clinic, "2027-01", now=at(12, 10))
-        self.assertEqual((f["start"], f["end"], f["previous"], f["next"]), ("2027-01-01", "2027-01-31", "2026-12", "2027-02"))
-        self.assertEqual(HM.figures(self.conn, self.clinic, "2028-02", now=at(12, 10))["end"], "2028-02-29")     # a leap year
-        self.assertEqual(HM.figures(self.conn, self.clinic, "2026-02", now=at(12, 10))["end"], "2026-02-28")
-        for bad in ("2026-13", "2026-00", "1999-12", "2026-1", "2026/12", "26-12-01", "", "２０２６-12", None, "2026-12-01", "2026-012"):
-            with self.assertRaises(HM.MonthError, msg=bad):
-                HM.figures(self.conn, self.clinic, bad)
-
-    def test_now_defaults_to_the_clinics_clock(self):
-        self.scene()
-        with mock.patch.object(HM, "now_local", return_value=at(12, 10)) as clock:
-            f = HM.figures(self.conn, self.clinic, "2026-12")
-        clock.assert_called_once_with(self.clinic["timezone"])
-        self.assertEqual(f["beds"]["counted_to"], "2026-12-11")
+        s = HN.summary(self.conn, self.clinic)
+        self.assertEqual(s["turnaround"], {"lab": 0, "imaging": 0, "targets": 0})
+        TA.set_target(self.conn, self.clinic, self.user("mgr"), "lab", "routine", "60")
+        TA.set_target(self.conn, self.clinic, self.user("mgr"), "imaging", "urgent", "30")
+        self.conn.commit()
+        s = HN.summary(self.conn, self.clinic)                                                            # long ago: every open one is late
+        self.assertEqual(s["turnaround"], {"lab": 1, "imaging": 1, "targets": 2})
+        TA.set_target(self.conn, self.clinic, self.user("mgr"), "lab", "urgent", "60")
+        self.conn.commit()
+        self.assertEqual(HN.summary(self.conn, self.clinic)["turnaround"], {"lab": 2, "imaging": 1, "targets": 3})
+        self.assertEqual(HN.summary(self.conn, self.other)["turnaround"], {"lab": 0, "imaging": 0, "targets": 0})
 
 
 class Pages(WardBase):
-    def page(self, c, url):
-        r = c.get(url)
-        self.assertEqual(r.status_code, 200, url)
-        return r.get_data(as_text=True)
-
-    def test_the_page(self):
-        from dental_os.services.timeutil import now_local
-        this = now_local(self.clinic["timezone"]).strftime("%Y-%m")
-        asst, desk = self.login("asst"), self.login("desk")
-        self.assertNotEqual(desk.get("/hospital/month").status_code, 200)
-        page = self.page(asst, "/hospital/month")
-        self.assertIn(f"Hospital figures for {this}", page)
-        for heading in ("Beds and stays", "Emergency department", "Theatre", "Medicines reconciliation", "Turnaround times"):
-            self.assertIn(heading, page)
-        page = self.page(asst, "/hospital/month?month=2026-12")
-        self.assertIn("From 2026-12-01 to 2026-12-31.", page)
-        self.assertIn('href="/hospital/month?month=2026-11"', page)
-        self.assertIn('href="/hospital/month?month=2027-01"', page)
-        self.assertIn("0 arrivals.", page)
-        self.assertIn("0 cases booked, 0 done, 0 cancelled.", page)
-        self.assertIn("0 orders, 0 checked.", page)
-        r = asst.get("/hospital/month?month=2026-13")
-        self.assertEqual(r.status_code, 302)
-        self.assertIn("Give the month as 2026-12.", self.page(asst, r.headers["Location"]))
-        self.assertIn('href="/hospital/month"', self.page(asst, "/hospital/now"))
+    def test_the_page_and_the_home_button(self):
+        asst, desk, mgr = self.login("asst"), self.login("desk"), self.login("mgr")
+        page = self.page(asst, "/hospital/now")
+        self.assertIn("No turnaround targets are set.", page)
+        self.assertIn("Last night 0.0% of beds were occupied.", page)
+        self.assertIn('href="/labtests/turnaround"', page)
+        TA.set_target(self.conn, self.clinic, self.user("mgr"), "lab", "urgent", "60")
+        self.conn.commit()
+        self.assertIn("0 lab tests and 0 imaging exams past their target.", self.page(asst, "/hospital/now"))
+        for who in (asst, mgr):
+            self.assertIn('href="/hospital/now"', self.page(who, "/"))
+        self.assertNotIn('href="/hospital/now"', self.page(desk, "/"))
+        self.conn.execute("DELETE FROM beds")
+        self.conn.execute("DELETE FROM wards")
+        self.conn.commit()
+        self.assertNotIn('href="/hospital/now"', self.page(asst, "/"))                                  # no wards: no button
+        self.assertNotIn("Last night", self.page(asst, "/hospital/now"))                                 # no beds: nothing to say

@@ -1,4 +1,4 @@
-"""French for version 0.210: the month's hospital figures."""
+"""French for version 0.211: the month's hospital figures."""
 
 STAFF162 = {
     "%(a)s arrivals. Seen within the target for their triage level: %(s)s. Finished within four hours: %(f)s. Left without being seen: %(l)s. Admitted: %(ad)s.":

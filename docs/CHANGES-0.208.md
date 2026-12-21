@@ -1,24 +1,20 @@
-# Dental OS 0.208: turnaround targets
+# Dental OS 0.208: turnaround times for lab tests and imaging exams
 
-0.207 measured how long results take. A hospital also needs to know which results are late now, against its own targets. This step lets a manager set those targets and lists the open orders already past them.
+How long results take is one of the first questions a hospital is asked, by its doctors and by anyone who inspects it. The lab (0.84) and imaging (0.85) orders already kept the time of each step. This step measures the time between them. It stores nothing.
 
 ## What it does
 
-- On the Turnaround times page, a manager sets a target in minutes from order to checked result for lab tests and for imaging exams, routine and urgent apart, from 1 minute to 7 days. No number is built in, and a blank takes a target off. The four are saved together, or none if one is wrong.
-- The report gains a column, Within target: of the orders with a checked result whose priority has a target, how many were checked within it (a time on the dot is within), with the share.
-- A list of the open orders already past their target (lab tests not yet checked, imaging exams not yet checked), longest over first, with the person, the test or exam, the priority, when it was ordered, the minutes open and the target. A link opens the person's lab or imaging page.
-- The audit trail says `turnaround.target` with the kind, the priority and the minutes (or none).
-
-## Database
-
-- `turnaround_targets`: one per clinic, kind and priority; the database refuses a kind or priority outside the lists and minutes outside 1 to 10080.
+- A new page, Turnaround times (`/labtests/turnaround`, linked from the lab worklist and the imaging worklist), for the orders placed in a range of up to a year.
+- Lab tests: order to specimen, specimen to result, result to check, and order to checked result. Imaging exams: order to exam, exam to report, report to check, and order to checked report.
+- For each test or exam (by its name as it was when ordered), and for all of them, split into routine and urgent: the orders, the cancelled ones, those with a checked result, and for each step the median minutes and the time nine in ten were done within (the 90th centile, by the nearest-rank method). Only the orders that reached a step count for it, and cancelled orders count for none.
+- The steps' times are kept by the database in UTC, so the dates are in UTC too, and the page says so.
 
 ## Not built
 
-- No targets per test or exam, no message when an order goes past its target, and the times are in UTC as the database keeps them.
+- No targets for turnaround set by the clinic, no list of the orders past a target, no figures by ward or by who ordered, and the times are not yet in the clinic's own time zone.
 
 ## Tests
 
-`tests.test_v208` (5 tests).
+`tests.test_v208` (6 tests).
 
 What was run: see the pull request.

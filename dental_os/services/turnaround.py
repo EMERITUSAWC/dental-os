@@ -1,4 +1,4 @@
-"""Turnaround times for lab tests and imaging exams (version 0.207).
+"""Turnaround times for lab tests and imaging exams (version 0.208).
 
 How long a result takes is one of the first things a hospital is asked about. The lab (0.84) and imaging (0.85) orders already keep the time
 of each step; this report measures the time between them, for the orders placed in a range of up to a year. It stores nothing.
@@ -11,7 +11,7 @@ to checked result is given the same way.
 
 The steps' times are kept by the database in UTC, so the dates of the range are in UTC too, and the page says so.
 
-Since 0.208 a manager can set a target for the whole time from order to checked result, for lab tests and for imaging exams, routine and
+Since 0.209 a manager can set a target for the whole time from order to checked result, for lab tests and for imaging exams, routine and
 urgent apart, from 1 minute to 7 days. No number is built in: each hospital sets its own. The report then gives, for the orders with a checked
 result whose priority has a target, how many were within it, and the page lists the open orders already past their target, longest over
 first. The audit trail says `turnaround.target` with the kind, the priority and the minutes."""

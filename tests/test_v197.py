@@ -1,186 +1,204 @@
-"""v0.197: infections linked to lines and catheters. Clinical staff record a bloodstream infection on a central line or PICC line (a CLABSI)
-or a urinary tract infection on a urinary catheter (a CAUTI), with the date of the event. The NHSN timing rule is kept: the device had been
-in for more than two days in a row on that date (the day it went in is day 1) and was still in on that day or the day before. One record
-per device; a dentist or a manager strikes out a mistake. The report gives infections per 1,000 device days. All data here is made up."""
+"""v0.197: surgical site infection checks. After an operation, clinical staff record wound checks (on the ward, at a clinic or by phone),
+each with the type of surgical site infection found, as the CDC's NHSN names them (superficial incisional, deep incisional, organ or space)
+or none. A manager sets how many days after the operation the clinic follows each case (NHSN uses 30 or 90 days by procedure; no number is
+built in). The board lists cases inside that window with no check yet, and the report gives the infection rate by type. All data here is
+made up."""
 import datetime
 
-from tests.test_v194 import Svc as Base, NOW, t, later
-from dental_os.services import deviceinfections as DI, devices as D, merge, privacy, visits as V
+from tests.test_v186 import Svc as Base
+from tests.test_v87 import mins
+from dental_os.services import merge, privacy, ssi as S
 
 
 def day(n=0):
-    return (NOW.date() + datetime.timedelta(days=n)).isoformat()
+    return (datetime.date(2026, 12, 8) + datetime.timedelta(days=n)).isoformat()
+
+
+def later(days=0, minutes=0):
+    return mins(0) + datetime.timedelta(days=days, minutes=minutes)
 
 
 class Svc(Base):
-    def irefused(self, fn, *a, **kw):
+    def srefused(self, fn, *a, **kw):
         self.conn.commit()
-        tabs = ("device_infections", "audit_log")
-        snap = [tuple(r) for x in tabs for r in self.conn.execute(f"SELECT * FROM {x} ORDER BY id")]
-        if fn is not DI.report:
-            kw.setdefault("now", later(days=5))
-        with self.assertRaises(DI.InfectionError) as cm:
+        tabs = ("ssi_checks", "ssi_settings", "audit_log")
+        snap = [tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")]
+        if fn is not S.report:
+            kw.setdefault("now", later(1))
+        with self.assertRaises(S.WoundError) as cm:
             fn(self.conn, self.clinic, *a, **kw)
         self.conn.rollback()
-        self.assertEqual([tuple(r) for x in tabs for r in self.conn.execute(f"SELECT * FROM {x} ORDER BY id")], snap)
+        self.assertEqual([tuple(r) for t in tabs for r in self.conn.execute(f"SELECT * FROM {t} ORDER BY id")], snap)
         return str(cm.exception)
 
-    def found(self, did, on=None, user="asst", now=None):
-        e = DI.record(self.conn, self.clinic, self.user(user), did, on or day(2), now=now or later(days=5))
+    def check(self, cid, on=None, how="clinic", kind="none", user="asst", now=None):
+        c = S.check(self.conn, self.clinic, self.user(user), cid, on or day(1), how, kind, now=now or later(1))
         self.conn.commit()
-        return e
+        return c
+
+    def days(self, n="30"):
+        S.set_follow_days(self.conn, self.clinic, self.user("mgr"), n, now=later())
+        self.conn.commit()
 
 
-class Recording(Svc):
-    def test_an_infection_on_a_line_from_the_third_day(self):
-        self.assertEqual(set(DI.EVENTS), {"clabsi", "cauti"})
-        self.assertEqual(DI.DEVICE_EVENT, {"central_line": "clabsi", "picc": "clabsi", "urinary_catheter": "cauti"})
-        vid = self.visit()
-        line = self.put(vid, "central_line", "Right neck")                         # in at 10:00 on 8 December, day 1
-        self.assertIn("clinical", self.irefused(DI.record, self.user("desk"), line, day(2)))
+class Checking(Svc):
+    def test_a_wound_check_after_the_operation(self):
+        self.assertEqual(set(S.TYPES), {"none", "superficial", "deep", "organ_space"})
+        booked = self.book()
+        self.conn.commit()
+        cid = self.out(start=200)                                                   # out at 14:10 on 8 December
+        self.assertIn("clinical", self.srefused(S.check, self.user("desk"), cid, day(1), "clinic", "none"))
         for bad in (9999, "1", True):
-            self.assertIn("device was not found", self.irefused(DI.record, self.user(), bad, day(2)))
-        cannula = self.put(vid, "peripheral_cannula")
-        self.assertIn("central line, a PICC line or a urinary catheter", self.irefused(DI.record, self.user(), cannula, day(2)))
-        for bad in ("10 Dec", "2026-12-1O", "2026-12-9", None, 20261210):
-            self.assertIn("2026-12-31", self.irefused(DI.record, self.user(), line, bad))
-        self.assertIn("future", self.irefused(DI.record, self.user(), line, day(2), now=later(days=1)))
-        self.assertIn("before the device was put in", self.irefused(DI.record, self.user(), line, day(-1)))
-        self.assertIn("third day", self.irefused(DI.record, self.user(), line, day(0)))
-        self.assertIn("third day", self.irefused(DI.record, self.user(), line, day(1)))
-        e = self.found(line, day(2))
-        r = DI.get(self.conn, 1, e)
-        self.assertEqual((r["patient_id"], r["device_id"], r["event"], r["event_on"], r["recorded_by"], r["recorded_at"], r["void_reason"]),
-                         (1, line, "clabsi", day(2), self.user()["id"], "2026-12-13 10:00", ""))
-        self.assertIsNone(DI.get(self.conn, 2, e))
-        self.assertIn("already recorded", self.irefused(DI.record, self.user(), line, day(3)))
-        cath = self.put(vid, "urinary_catheter")
-        self.assertEqual(DI.get(self.conn, 1, self.found(cath, day(4)))["event"], "cauti")
-        picc = self.put(vid, "picc")
-        self.assertEqual(DI.get(self.conn, 1, self.found(picc, day(2)))["event"], "clabsi")
-        log = self.conn.execute("SELECT action, detail FROM audit_log WHERE action LIKE 'dai.%' ORDER BY id").fetchall()
-        self.assertEqual([tuple(x) for x in log], [("dai.record", "clabsi"), ("dai.record", "cauti"), ("dai.record", "clabsi")])
+            self.assertIn("case was not found", self.srefused(S.check, self.user("asst"), bad, day(1), "clinic", "none"))
+        self.assertIn("has left the theatre", self.srefused(S.check, self.user("asst"), booked, day(1), "clinic", "none"))
+        self.assertIn("2026-12-31", self.srefused(S.check, self.user("asst"), cid, "9 Dec", "clinic", "none"))
+        self.assertIn("before the operation", self.srefused(S.check, self.user("asst"), cid, day(-1), "clinic", "none"))
+        self.assertIn("future", self.srefused(S.check, self.user("asst"), cid, day(2), "clinic", "none"))
+        self.assertIn("how the wound was seen", self.srefused(S.check, self.user("asst"), cid, day(1), "email", "none"))
+        self.assertIn("type of infection", self.srefused(S.check, self.user("asst"), cid, day(1), "clinic", "mild"))
+        k = self.check(cid, day(0), "ward", "superficial")
+        r = S.get(self.conn, 1, k)
+        self.assertEqual((r["case_id"], r["patient_id"], r["checked_on"], r["how"], r["ssi_type"], r["recorded_by"]),
+                         (cid, 1, day(0), "ward", "superficial", self.user("asst")["id"]))
+        self.assertIsNone(S.get(self.conn, 2, k))
+        self.assertEqual([x["ssi_type"] for x in S.for_case(self.conn, 1, cid)], ["superficial"])
 
-    def test_a_device_taken_out_counts_on_that_day_and_the_next_only(self):
-        vid = self.visit()
-        a, b, c = self.put(vid, "urinary_catheter"), self.put(vid, "urinary_catheter"), self.put(vid, "central_line")
-        for d, n in ((a, 2), (b, 2), (c, 1)):
-            D.remove(self.conn, self.clinic, self.user(), d, "not_needed", at=t(days=n), now=later(days=3))
+    def test_a_mistaken_check_is_struck_out_by_a_dentist_or_manager(self):
+        cid = self.out()
+        k = self.check(cid)
+        self.assertIn("dentist or a manager", self.srefused(S.strike, self.user("asst"), k, "entered_in_error"))
+        self.assertIn("reason", self.srefused(S.strike, self.user("dent"), k, "oops"))
+        S.strike(self.conn, self.clinic, self.user("dent"), k, "wrong_case", now=later(1))
         self.conn.commit()
-        self.assertIn("still in on that day or the day before", self.irefused(DI.record, self.user(), a, day(4)))
-        self.assertEqual(DI.get(self.conn, 1, self.found(a, day(3)))["event_on"], day(3))     # out on day 3, event the day after
-        self.assertEqual(DI.get(self.conn, 1, self.found(b, day(2)))["event_on"], day(2))     # out on the day of the event
-        self.assertIn("still in on that day or the day before", self.irefused(DI.record, self.user(), c, day(3)))
-        self.assertTrue(self.found(c, day(2)))                                                # out on day 2, the event on day 3
+        self.assertEqual(S.get(self.conn, 1, k)["void_reason"], "wrong_case")
+        self.assertIn("already struck out", self.srefused(S.strike, self.user("dent"), k, "entered_in_error"))
+        self.assertEqual(S.for_case(self.conn, 1, cid)[0]["void_reason"], "wrong_case")
 
-    def test_a_struck_out_device_and_another_clinic(self):
-        vid = self.visit()
-        d = self.put(vid, "central_line")
-        D.strike(self.conn, self.clinic, self.user("dent"), d, "entered_in_error", now=NOW)
-        self.conn.commit()
-        self.assertIn("struck out", self.irefused(DI.record, self.user(), d, day(2)))
-        theirs = V.arrive(self.conn, self.other, 5, 3, "inpatient", now=NOW)
-        self.conn.commit()
-        foreign = D.insert(self.conn, self.other, self.user("mgr2"), theirs, "central_line", "", now=NOW)
-        self.conn.commit()
-        self.assertIn("device was not found", self.irefused(DI.record, self.user(), foreign, day(2)))
+    def test_the_audit_trail_carries_no_typed_words(self):
+        cid = self.out()
+        self.check(cid, kind="deep")
+        rows = self.conn.execute("SELECT action, detail FROM audit_log WHERE action LIKE 'ssi.%' ORDER BY id").fetchall()
+        self.assertEqual([(r["action"], r["detail"]) for r in rows], [("ssi.check", "clinic/deep")])
 
 
-class Striking(Svc):
-    def test_a_dentist_or_manager_strikes_out_a_mistake(self):
-        line = self.put(self.visit(), "central_line")
-        e = self.found(line)
-        self.assertIn("dentist or a manager", self.irefused(DI.strike, self.user(), e, "entered_in_error"))
-        for bad in (9999, "1", True):
-            self.assertIn("record was not found", self.irefused(DI.strike, self.user("dent"), bad, "entered_in_error"))
-        self.assertIn("reason", self.irefused(DI.strike, self.user("dent"), e, "bored"))
-        DI.strike(self.conn, self.clinic, self.user("mgr"), e, "not_confirmed", now=later(days=6))
-        self.conn.commit()
-        r = DI.get(self.conn, 1, e)
-        self.assertEqual((r["void_reason"], r["voided_at"], r["voided_by"]), ("not_confirmed", "2026-12-14 10:00", self.user("mgr")["id"]))
-        self.assertIn("already struck out", self.irefused(DI.strike, self.user("dent"), e, "entered_in_error"))
-        again = self.found(line, day(3))                                            # a new record once the old one is struck out
-        self.assertEqual([x["id"] for x in DI.for_devices(self.conn, 1, [line])[line]], [again, e])
-        self.assertEqual(DI.for_devices(self.conn, 2, [line]), {})
-        self.assertEqual(DI.for_devices(self.conn, 1, []), {})
-        self.assertEqual(DI.for_devices(self.conn, 1, [True, "1"]), {})
-        log = self.conn.execute("SELECT detail FROM audit_log WHERE action = 'dai.strike'").fetchall()
-        self.assertEqual([x["detail"] for x in log], ["not_confirmed"])
+class FollowUp(Svc):
+    def test_a_manager_sets_the_follow_up_days(self):
+        self.assertIn("manager", self.srefused(S.set_follow_days, self.user("dent"), "30"))
+        for bad in ("0", "91", "x", " 3 0", "1.5"):
+            self.assertIn("1 to 90", self.srefused(S.set_follow_days, self.user("mgr"), bad))
+        self.assertIsNone(S.follow_days(self.conn, 1))
+        self.days(" 30 ")
+        self.days("90")
+        self.assertEqual(S.follow_days(self.conn, 1), 90)
+        self.assertIsNone(S.follow_days(self.conn, 2))
+        self.days("")
+        self.assertIsNone(S.follow_days(self.conn, 1))
+
+    def test_the_board_lists_cases_in_the_window_with_no_check(self):
+        a = self.out(start=60)
+        b = self.out(pid=2, start=200)
+        self.assertEqual(S.board(self.conn, self.clinic, now=later(1)), {"days": None, "due": [], "infections": []})
+        self.days("30")
+        out = S.board(self.conn, self.clinic, now=later(1))
+        self.assertEqual([(r["id"], r["day"]) for r in out["due"]], [(a, 2), (b, 2)])       # the day of the operation is day 1
+        self.check(a, kind="organ_space")
+        out = S.board(self.conn, self.clinic, now=later(1))
+        self.assertEqual([r["id"] for r in out["due"]], [b])
+        self.assertEqual([(r["case_id"], r["ssi_type"]) for r in out["infections"]], [(a, "organ_space")])
+        self.assertEqual(S.board(self.conn, self.clinic, now=later(29))["due"][0]["day"], 30)
+        self.assertEqual(S.board(self.conn, self.clinic, now=later(30))["due"], [])                   # day 31 is past the window
+        self.assertEqual(S.board(self.conn, self.other, now=later(1))["due"], [])
 
 
 class Report(Svc):
-    def test_infections_per_thousand_device_days(self):
-        vid = self.visit()
-        line, picc, cath, spare = (self.put(vid, k) for k in ("central_line", "picc", "urinary_catheter", "urinary_catheter"))
-        D.remove(self.conn, self.clinic, self.user(), picc, "not_needed", at=t(days=3), now=later(days=4))
+    def test_the_infection_rate_by_type(self):
+        a = self.out(start=60)
+        b = self.out(pid=2, start=200)
+        third = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, phone) VALUES (1, 'Esi', 'Made-up', '+233201112299')").lastrowid
         self.conn.commit()
-        self.found(line, day(2))
-        self.found(cath, day(3))
-        struck = self.found(spare, day(3))
-        DI.strike(self.conn, self.clinic, self.user("dent"), struck, "entered_in_error", now=later(days=5))
+        c = self.out(pid=third, start=400)
+        self.check(a, kind="superficial")
+        self.check(a, kind="deep")                                                  # the worst type found counts for the case
+        self.check(b, kind="none")
+        gone = self.check(c, kind="organ_space")
+        S.strike(self.conn, self.clinic, self.user("dent"), gone, "entered_in_error", now=later(1))
         self.conn.commit()
-        rep = DI.report(self.conn, self.clinic, day(0), day(9))
-        # central line in all 10 days, PICC 4 days (8 to 11 December): 14 line days; two urinary catheters 10 days each: 20
-        self.assertEqual(rep["rows"]["clabsi"], {"infections": 1, "device_days": 14, "rate": 71.43})
-        self.assertEqual(rep["rows"]["cauti"], {"infections": 1, "device_days": 20, "rate": 50.0})
-        before = DI.report(self.conn, self.clinic, day(0), day(1))
-        self.assertEqual(before["rows"]["clabsi"], {"infections": 0, "device_days": 4, "rate": 0.0})
-        empty = DI.report(self.conn, self.other, day(0), day(9))
-        self.assertEqual(empty["rows"]["cauti"], {"infections": 0, "device_days": 0, "rate": None})
-        self.assertIn("2026-12-31", self.irefused(DI.report, "8 Dec", day(9)))
-        self.assertIn("one year", self.irefused(DI.report, "2025-01-01", day(9)))
-        self.assertEqual(DI.report(self.conn, self.clinic, day(3), day(3))["rows"]["cauti"]["infections"], 1)
-        self.assertEqual(DI.report(self.conn, self.clinic, day(4), day(9))["rows"]["cauti"]["infections"], 0)
+        out = S.report(self.conn, self.clinic, day(-7), day(7))
+        self.assertEqual((out["cases"], out["checked"], out["infections"], out["rate"]), (3, 2, 1, 33.3))
+        self.assertEqual(out["by_type"], {"deep": 1})
+        self.assertEqual(S.report(self.conn, self.clinic, day(1), day(7))["cases"], 0)
+        self.assertIsNone(S.report(self.conn, self.clinic, day(1), day(7))["rate"])
+        self.assertIn("2026-12-31", self.srefused(S.report, day(-7), "soon"))
+        self.assertIn("comes after", self.srefused(S.report, day(7), day(-7)))
+        self.assertIn("one year", self.srefused(S.report, "2025-01-01", "2026-12-31"))
+        self.assertEqual(S.report(self.conn, self.other, day(-7), day(7))["cases"], 0)
 
 
 class Data(Svc):
-    def test_patient_data_and_the_database_keeps_the_rules(self):
-        self.assertIn("device_infections", privacy.DIRECT)
-        line = self.put(self.visit(), "central_line")
-        self.found(line)
-        for sql in ("UPDATE device_infections SET event = 'vap'", "UPDATE device_infections SET void_reason = 'bored'",
-                    f"INSERT INTO device_infections(clinic_id, patient_id, device_id, event, event_on, recorded_by, recorded_at) VALUES (1, 1, {line}, 'clabsi', '2026-12-11', 3, '2026-12-11 10:00')"):
+    def test_checks_are_patient_data_and_the_database_keeps_the_rules(self):
+        self.assertIn("ssi_checks", privacy.DIRECT)
+        cid = self.out()
+        self.check(cid)
+        for sql in ("UPDATE ssi_checks SET ssi_type = 'mild'", "UPDATE ssi_checks SET how = 'email'"):
             with self.assertRaises(Exception):
                 self.conn.execute(sql)
             self.conn.rollback()
 
-    def test_records_move_with_a_merge(self):
-        line = self.put(self.visit(2), "central_line")
-        e = self.found(line)
+    def test_checks_move_with_a_merge(self):
+        cid = self.out(pid=2)
+        k = self.check(cid)
         merge.merge(self.conn, self.clinic, 1, 1, 2, confirm=True)
         self.conn.commit()
-        self.assertEqual(DI.get(self.conn, 1, e)["patient_id"], 1)
+        self.assertEqual(S.get(self.conn, 1, k)["patient_id"], 1)
 
 
 class Pages(Svc):
     def test_pages(self):
-        from dental_os.services.timeutil import now_local, to_str
-        now = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
-        start = now - datetime.timedelta(days=3)
-        vid = V.arrive(self.conn, self.clinic, 1, 1, "inpatient", now=start)
+        from dental_os.services.timeutil import now_local
+        cid = self.out()
+        today = now_local(self.clinic["timezone"]).date().isoformat()
+        cols = ("patient_in_at", "signed_in_at", "time_out_at", "started_at", "ended_at", "signed_out_at", "patient_out_at")
+        self.conn.execute("UPDATE theatre_cases SET " + ", ".join(f"{c} = ? || substr({c}, 11)" for c in cols) + " WHERE id = ?",
+                          (*[today] * len(cols), cid))                    # the operation moved to today, so the page's clock finds it
         self.conn.commit()
-        mgr, asst = self.login("mgr"), self.login("asst")
-        self.post(asst, f"/devices/visit/{vid}", {"kind": "central_line", "site": "Right neck", "at": to_str(start)})
-        self.post(asst, f"/devices/visit/{vid}", {"kind": "peripheral_cannula", "site": "Left hand", "at": to_str(start)})
-        line = self.conn.execute("SELECT * FROM invasive_devices WHERE kind = 'central_line'").fetchone()
-        page = self.page(asst, f"/devices/visit/{vid}")
-        self.assertEqual(page.count("Record an infection linked to this device"), 1)  # not offered for the cannula
-        out = self.post(asst, f"/devices/{line['id']}/infection", {"on": "soon"}, follow_redirects=True).get_data(as_text=True)
+        asst, mgr, desk = self.login("asst"), self.login("mgr"), self.login("desk")
+        self.assertNotEqual(desk.get("/theatre/ssi").status_code, 200)
+        self.post(mgr, "/theatre/ssi/days", {"days": "21"})
+        self.assertEqual(S.follow_days(self.conn, 1), 21)
+        self.assertIn("Appendicectomy", self.page(asst, "/theatre/ssi"))
+        self.assertIn("Superficial incisional", self.page(asst, f"/theatre/case/{cid}/wound"))
+        self.post(asst, f"/theatre/case/{cid}/wound", {"checked_on": today, "how": "phone", "ssi_type": "superficial"})
+        k = self.conn.execute("SELECT * FROM ssi_checks").fetchone()
+        self.assertEqual((k["how"], k["ssi_type"]), ("phone", "superficial"))
+        out = self.post(asst, f"/theatre/case/{cid}/wound", {"checked_on": "soon", "how": "phone", "ssi_type": "none"},
+                        follow_redirects=True).get_data(as_text=True)
         self.assertIn("2026-12-31", out)
-        self.post(asst, f"/devices/{line['id']}/infection", {"on": now.date().isoformat()})
-        e = self.conn.execute("SELECT * FROM device_infections").fetchone()
-        self.assertEqual((e["device_id"], e["event"], e["event_on"]), (line["id"], "clabsi", now.date().isoformat()))
-        page = self.page(asst, f"/devices/visit/{vid}")
-        self.assertIn("Central line-associated bloodstream infection", page)
-        self.assertNotIn("Record an infection linked to this device", page)
-        self.assertIn("Central line-associated bloodstream infection", self.page(asst, "/devices/patient/1"))
-        rep = self.page(asst, f"/devices?start={start.date().isoformat()}&end={now.date().isoformat()}")
-        self.assertIn("Per 1,000 device days", rep)
-        self.assertIn("250.0", rep)                                                 # one infection in four line days
-        self.post(asst, f"/devices/infection/{e['id']}/strike", {"reason": "not_confirmed"})
-        self.assertEqual(DI.get(self.conn, 1, e["id"])["void_reason"], "")
-        self.post(mgr, f"/devices/infection/{e['id']}/strike", {"reason": "not_confirmed"})
-        self.assertEqual(DI.get(self.conn, 1, e["id"])["void_reason"], "not_confirmed")
-        self.assertIn("Record an infection linked to this device", self.page(asst, f"/devices/visit/{vid}"))
-        self.assertEqual(asst.post("/devices/infection/9999/strike", data={"reason": "not_confirmed"}).status_code in (400, 404), True)
-        self.assertEqual(asst.post("/devices/9999/infection", data={"on": "2026-12-08"}).status_code in (400, 404), True)
+        self.assertIn("Infection rate", self.page(asst, "/theatre/ssi?start=2026-01-01&end=2026-12-31"))
+        self.post(mgr, f"/theatre/ssi/check/{k['id']}/strike", {"reason": "entered_in_error"})
+        self.assertEqual(S.get(self.conn, 1, k["id"])["void_reason"], "entered_in_error")
+        self.assertEqual(asst.get("/theatre/case/9999/wound").status_code, 404)
+        self.assertIn('href="/theatre/ssi"', self.page(asst, "/theatre"))
+
+
+class Edges(Svc):
+    def test_odd_cases_dates_and_the_worst_type(self):
+        a = self.out()
+        b = self.out(pid=2, start=200)
+        self.assertIn("2026-12-31", self.srefused(S.check, self.user("asst"), a, "2026-12-9", "clinic", "none"))
+        third = self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, phone) VALUES (1, 'Esi', 'Made-up', '+233201112299')").lastrowid
+        self.conn.commit()
+        ended = self.in_room(third, self.t2, 300, self.second)
+        self.run_to(ended, "end", base=290, skip=1)                                # operated, but not yet out of the theatre
+        self.conn.commit()
+        self.assertIn("has left the theatre", self.srefused(S.check, self.user("asst"), ended, day(0), "clinic", "none"))
+        self.check(a, kind="deep")
+        self.check(a, kind="superficial")
+        out = S.report(self.conn, self.clinic, day(-7), day(7))
+        self.assertEqual((out["cases"], out["by_type"]), (2, {"deep": 1}))       # two cases out; the one still in theatre is not counted
+        self.check(b, kind="none")
+        self.days("30")
+        board = S.board(self.conn, self.clinic, now=later(1))
+        self.assertEqual([(r["case_id"], r["ssi_type"]) for r in board["infections"]], [(a, "deep")])
+        self.conn.execute("UPDATE theatre_cases SET clinic_id = 2 WHERE id = ?", (b,))
+        self.conn.commit()
+        self.assertIn("case was not found", self.srefused(S.check, self.user("asst"), b, day(1), "clinic", "none"))

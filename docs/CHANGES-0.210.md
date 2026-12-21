@@ -1,17 +1,16 @@
-# Dental OS 0.210: the month's hospital figures
+# Dental OS 0.210: more on the hospital at a glance, and a way to reach it
 
-A hospital reports its figures once a month, to its board, its owner and often the health authority. Until now somebody had to open five reports and copy the numbers by hand. This step puts them on one printable page.
+The hospital at a glance (0.205) did not show last night's bed occupancy (0.204) or the results past their turnaround target (0.209, built after it), and it could only be reached from the ward board. This step adds both to it and puts a button on the home page.
 
 ## What it does
 
-- A new page, The month's figures (`/hospital/month`), for managers, dentists and assistants. It opens on this month, takes any month as `?month=2026-12`, and has links to the month before and after and a Print button.
-- It shows, for that month: bed occupancy over the days counted, the stays that began and ended, the deaths and the length of stay (0.203); emergency arrivals, the share seen within the triage target, the share finished within four hours, those who left without being seen and those admitted (0.86); theatre cases booked, done and cancelled, the share started on time and the share over their planned time (0.87); inpatient stays and finished medicines reconciliations, and how many were finished within the clinic's hours (0.202); and lab tests and imaging exams ordered and checked, with the median and 90th centile from order to checked result and how many met the target (0.207, 0.208).
-- Every figure is the one its own report gives for the same days. The page stores nothing and adds no rule. Lab and imaging times are kept in UTC, so their month is a UTC month, and the page says so.
-- A month before 2000 or in the wrong form is refused with "Give the month as 2026-12."
-- The hospital at a glance page links to it.
+- The Beds card says what share of the beds were occupied at midnight last night, counted as the bed occupancy report counts (left out when there are no beds to count).
+- A new card, Turnaround times: how many open lab tests and imaging exams are past the clinic's target, or that no target is set. It links to the turnaround page.
+- The home page shows a "Hospital at a glance" button to managers, dentists and assistants when the clinic has at least one ward. A dental clinic with no wards sees no change.
+- Every number is still counted by the board or report that owns it. Nothing is stored.
 
 ## Tests
 
-`tests.test_v210` (4 tests): each figure equals its own report for the month, another clinic and the month before are apart, January and December roll over, February in a leap year, bad months refused, the clinic's clock used when no time is given, and the page, its links, the refusal and the link from the hospital at a glance.
+`tests.test_v210` (3 tests).
 
 What was run: see the pull request.

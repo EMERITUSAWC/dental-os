@@ -40,7 +40,7 @@ def mark(drug_id):
     return redirect(url_for("stewardship.page"))
 
 
-# 0.199: antibiotic reviews on the ward
+# 0.200: antibiotic reviews on the ward
 def _ar_words():
     return {"decisions": AR.DECISIONS, "strike_reasons": AR.STRIKE_REASONS, "groups": ST.GROUPS}
 

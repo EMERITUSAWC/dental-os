@@ -1,4 +1,4 @@
-"""French for version 0.205: dated times a bed is out of use."""
+"""French for version 0.206: dated times a bed is out of use."""
 
 STAFF157 = {
     "Deep cleaning": "Nettoyage approfondi",

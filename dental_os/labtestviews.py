@@ -208,7 +208,7 @@ def report(pid):
                            age=LT._age(p["dob"], date.fromisoformat(data["printed_on"])))
 
 
-# 0.201: critical results passed on in time
+# 0.202: critical results passed on in time
 @bp.get("/labtests/critical")
 @clinical_required
 def critical():
@@ -240,7 +240,7 @@ def critical_minutes():
     return redirect(url_for("labtests.critical"))
 
 
-# 0.207: turnaround times for lab tests and imaging exams
+# 0.208: turnaround times for lab tests and imaging exams
 @bp.get("/labtests/turnaround")
 @clinical_required
 def turnaround():
@@ -255,7 +255,7 @@ def turnaround():
         flash(str(exc), "error")
         rep = None
     db = get_db()
-    return render_template("turnaround.html", rep=rep, start=start, end=end, goals=TA.targets(db, g.clinic["id"]),     # 0.208
+    return render_template("turnaround.html", rep=rep, start=start, end=end, goals=TA.targets(db, g.clinic["id"]),     # 0.209
                            late=TA.overdue(db, g.clinic), kinds=TA.KINDS, priorities=LT.PRIORITIES)
 
 

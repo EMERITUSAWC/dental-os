@@ -1,4 +1,4 @@
-"""French for version 0.199: antibiotic reviews on the ward."""
+"""French for version 0.200: antibiotic reviews on the ward."""
 
 STAFF151 = {
     "%(n)s reviewed within %(h)s hours.": "%(n)s revus dans les %(h)s heures.",

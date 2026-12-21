@@ -1,8 +1,8 @@
-"""The month's hospital figures (version 0.210).
+"""The month's hospital figures (version 0.211).
 
 A hospital reports once a month to its board, its owner and often the health authority. This page puts the month's figures from the reports
-already kept on one printable page, so nobody copies them by hand: bed occupancy and length of stay (0.203), the emergency department (0.86),
-theatre (0.87), medicines reconciliation (0.202) and the turnaround of lab tests and imaging exams (0.207, 0.208). It stores nothing and adds
+already kept on one printable page, so nobody copies them by hand: bed occupancy and length of stay (0.204), the emergency department (0.86),
+theatre (0.87), medicines reconciliation (0.203) and the turnaround of lab tests and imaging exams (0.208, 0.209). It stores nothing and adds
 no rule: each figure is the one its own report gives for the same days. Lab and imaging times are kept in UTC, so their month is a UTC month."""
 import calendar
 from datetime import date

@@ -1,4 +1,4 @@
-"""The hospital at a glance (version 0.204).
+"""The hospital at a glance (version 0.205).
 
 One screen for whoever runs the hospital on the day: the numbers from the boards already kept, each linked to its own page, so that the
 place to act is one click away. It stores nothing and adds no rule of its own; every number comes from the board that owns it.
@@ -8,10 +8,10 @@ place to act is one click away. It stores nothing and adds no rule of its own; e
   more than four hours (0.86, 0.107).
 - Theatre today: the cases booked for today, in theatre, done and cancelled, and those booked that have not started on time (0.87).
 - Going home: inpatients expected to go home today or whose expected day has passed, and those marked ready to leave (0.190).
-- Critical lab results still open and those past the clinic's time to pass them on (0.201).
-- Medicines reconciliation lists due (0.202) and antibiotic reviews due on the ward (0.199), at the times the clinic sets.
+- Critical lab results still open and those past the clinic's time to pass them on (0.202).
+- Medicines reconciliation lists due (0.203) and antibiotic reviews due on the ward (0.200), at the times the clinic sets.
 - People in a bed with an open infection alert, and those whose room does not suit the precautions (0.193).
-- Since 0.209: last night's bed occupancy (0.203) and the open lab tests and imaging exams past the clinic's turnaround target (0.208)."""
+- Since 0.210: last night's bed occupancy (0.204) and the open lab tests and imaging exams past the clinic's turnaround target (0.209)."""
 from . import abxreview as AR, dischargeplan as DP, emergency as ED, infection as INF, labcritical as LC, medrec as MR, theatre as TH
 from . import bedstats as BS, turnaround as TA, wards as W
 from datetime import timedelta

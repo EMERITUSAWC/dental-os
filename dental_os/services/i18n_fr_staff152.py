@@ -1,4 +1,4 @@
-"""French for version 0.200: outbreak watch."""
+"""French for version 0.201: outbreak watch."""
 
 STAFF152 = {
     "%(n)s alerts in these days had no bed on the day and are not counted.": "%(n)s alertes de ces jours n'avaient pas de lit ce jour-là et ne sont pas comptées.",

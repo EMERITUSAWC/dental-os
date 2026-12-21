@@ -96,8 +96,8 @@ def setup():
     changes = {}
     for r in BC.rate_changes(db, cid):
         changes.setdefault(r["ward_id"], []).append(r)
-    out = {c["bed_id"]: c for c in W.closures(db, cid) if c["reopened_at"] is None}          # 0.205
-    ward_out = {c["ward_id"]: c for c in W.ward_closures(db, cid) if c["reopened_at"] is None}   # 0.206
+    out = {c["bed_id"]: c for c in W.closures(db, cid) if c["reopened_at"] is None}          # 0.206
+    ward_out = {c["ward_id"]: c for c in W.ward_closures(db, cid) if c["reopened_at"] is None}   # 0.207
     return render_template("ward_setup.html", wards=b["wards"], kinds=W.KINDS, rates=rates, today=today, today_rate=today_rate, changes=changes,
                            out=out, ward_out=ward_out, close_reasons=W.CLOSE_REASONS)
 
@@ -285,7 +285,7 @@ def staffing_targets(wid):
                "The targets are saved.", url_for("wards.staffing"))
 
 
-# 0.203: bed occupancy and length of stay
+# 0.204: bed occupancy and length of stay
 @bp.get("/wards/occupancy")
 @clinical_required
 def occupancy():
@@ -301,7 +301,7 @@ def occupancy():
     return render_template("ward_occupancy.html", r=r, start=start, end=end, kinds=W.KINDS)
 
 
-# 0.204: the hospital at a glance
+# 0.205: the hospital at a glance
 @bp.get("/hospital/now")
 @clinical_required
 def hospital_now():
@@ -309,7 +309,7 @@ def hospital_now():
     return render_template("hospital_now.html", s=HN.summary(get_db(), g.clinic))
 
 
-# 0.210: the month's hospital figures
+# 0.211: the month's hospital figures
 @bp.get("/hospital/month")
 @clinical_required
 def hospital_month():

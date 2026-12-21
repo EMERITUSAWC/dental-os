@@ -115,7 +115,7 @@ def strike(aid):
                url_for("infection.patient", pid=row["patient_id"]))
 
 
-# 0.198: infection prevention summary by month
+# 0.199: infection prevention summary by month
 def _summary_range():
     today = now_local(g.clinic["timezone"]).date()
     y, m = (today.year, today.month - 11) if today.month > 11 else (today.year - 1, today.month + 1)
@@ -149,7 +149,7 @@ def summary_csv():
                     headers={"Content-Disposition": f'attachment; filename="infection-summary-{result["first"]}-to-{result["last"]}.csv"'})
 
 
-# 0.200: outbreak watch
+# 0.201: outbreak watch
 @bp.get("/infection/outbreaks")
 @clinical_required
 def outbreaks():

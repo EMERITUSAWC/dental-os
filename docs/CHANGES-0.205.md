@@ -1,25 +1,26 @@
-# Dental OS 0.205: when a bed was out of use, and why
+# Dental OS 0.205: the hospital at a glance
 
-The bed occupancy report (0.203) could only see whether a bed is in use now. A bed taken out for a repair last week counted as out of use on every past day, so past occupancy came out too high. This step keeps each time a bed is out of use, so the report counts it as out only on the days it was.
+Each part of the hospital already has its own board. Whoever runs the hospital on the day had to open eight of them to know where things stand. This step puts their numbers on one page, each linked to the board where the work is done. It is also the page to show first in a demonstration.
 
 ## What it does
 
-- Taking a bed out of use (Wards, Set up) now asks why, from a list: repair or maintenance, deep cleaning, infection control, not enough staff, or another reason (the default when none is given). The time is kept to the minute, and putting the bed back in use closes that time (never before it began).
-- The set-up page shows, beside a bed out of use, since when and why.
-- Taking out a bed already out of use, or putting back one already in use, keeps no second time.
-- The bed occupancy report counts a bed as out of use only at the midnights it was out. A bed somebody was in at midnight still counts as available. A bed taken out before 0.205, with no time kept, still counts as out on every past day, as before.
-- Bed data, not patient data. The audit trail still says `bed.active` with on or off.
-
-## Database
-
-- `bed_closures`: one row per time out of use; the reason from the list; a time put back that is never before the time taken out; one open time per bed.
+- A new page, Hospital at a glance (`/hospital/now`, linked from the ward board), with one card for each of:
+  - Beds: beds taken and free in the wards in use, and inpatients still waiting for a bed (0.81).
+  - Emergency department: who is here, who is waiting to be seen, those past the clinic's target for their triage level, and those here more than four hours (0.86, 0.107).
+  - Theatre today: cases booked, in theatre, done and cancelled, and those not started on time (0.87).
+  - Going home: inpatients expected to go home today, those ready to leave, and those past their expected day (0.190).
+  - Critical lab results: open, and past the clinic's time to pass them on (0.202).
+  - Medicines reconciliation: inpatients without a finished list, and lists due (0.203).
+  - Antibiotics on the ward: on the round, and reviews due (0.200).
+  - Isolation: people in a bed with an infection alert, and those in a room that does not suit the precautions (0.193).
+- Every number is counted from what that board returns, so the page can never disagree with the board. It stores nothing and changes nothing. Clinical staff only.
 
 ## Not built
 
-- Wards taken out of use are still not dated. No planned closures ahead of time, and no report of beds out of use by reason.
+- No numbers over time on this page (the reports on each board have them), no refresh by itself, no figures by ward, and no alert sent when a number goes up.
 
 ## Tests
 
-`tests.test_v205` (7 tests).
+`tests.test_v205` (3 tests).
 
 What was run: see the pull request.

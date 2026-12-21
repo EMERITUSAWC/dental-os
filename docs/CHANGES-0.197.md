@@ -1,33 +1,35 @@
-# Dental OS 0.197: infections linked to lines and catheters
+# Dental OS 0.197: surgical site infection checks
 
-Bloodstream infections from central lines (CLABSI) and urinary tract infections from catheters (CAUTI) are two of the infections hospitals are asked to count most, as a rate per 1,000 days the devices are in. Lines and catheters and their days in place were already recorded (0.194). This step lets staff record the infection against the device, and gives the rate.
+An infection of the wound after an operation is one of the commonest infections caught in hospital, and most show only after the person has gone home. A hospital can only count them if someone checks each wound for some weeks after the operation. Until now there was nowhere to record those checks. This step adds them.
 
 ## What it does
 
-- On a visit's lines and catheters page, clinical staff record an infection on a central line or a PICC line (counted as a central line-associated bloodstream infection) or on a urinary catheter (counted as a catheter-associated urinary tract infection), with the date of the event. A peripheral cannula or another device is not counted.
-- The clinician decides whether the infection meets the clinical definition. The code keeps only the NHSN timing rule for an infection linked to a device: on the date of the event the device had been in for more than two days in a row (the day it went in is day 1), and it was still in on that day or the day before. The date cannot be before the device went in or in the future.
-- One record per device. A dentist or a manager can strike out a mistake with a reason from a fixed list (wrong device, entered in error, not confirmed); it stays on the record, struck out, and a new record can then be made.
-- The infections show on the visit's page and on the person's page of lines and catheters.
-- The lines and catheters board reports, for the same dates as the days in place: infections, device days and the rate per 1,000 device days (infections times 1,000 divided by device days, to two decimal places), with central lines and PICC lines counted together, and urinary catheters. Device days come from the 0.194 report: a day counts when the device was in for any part of it.
-- `device_infections` is patient data: it is in the privacy lists and moves with a merge.
-- The audit trail says `dai.record` with the kind and `dai.strike` with the reason. Never anything typed.
+- Once a person has left the theatre, clinical staff record a wound check on the theatre case (`/theatre/case/<id>/wound`): the date, how the wound was seen (on the ward, at a clinic or by phone), and the type of infection found, as the CDC's NHSN names them: superficial incisional, deep incisional, organ or space, or none. The date cannot be before the operation or in the future.
+- A dentist or a manager can strike out a mistaken check, with a reason from a fixed list (wrong case, entered in error). It stays on the record, struck out.
+- A manager sets how many days after the operation the clinic follows each case, from 1 to 90 (`/theatre/ssi`). NHSN follows most procedures for 30 days and those with an implant for 90; no number is built in, and until a manager sets one the board shows nothing.
+- The board (`/theatre/ssi`) lists the cases inside that window with no check yet, and the cases where an infection was found, with the worst type found and the day after the operation.
+- The same page reports, for a range of up to a year: the operations, how many were checked, how many had an infection, the rate (infections times 100 divided by operations, to one decimal place), and the count by the worst type found. Only cases that reached patient out are counted.
+- The theatre day list links to the board.
+- `ssi_checks` is patient data: it is in the privacy lists (cleared with the record on anonymise) and is moved when two records are merged.
+- The audit trail says `ssi.check` with how and the type, `ssi.strike` with the reason, and `ssi.days`. Never anything typed.
 
 ## Database
 
-- `device_infections`: the database refuses a kind or a reason not on the list, and a second live record on one device.
+- `ssi_checks`: one row per check. The database refuses a way of seeing or a type not on the list, and a reason not on the list.
+- `ssi_settings`: one row per clinic; the database refuses days outside 1 to 90.
 
 ## Not built
 
-- No check of the clinical criteria (organisms, cultures, symptoms), no repeat infection timeframe, no ventilator events, no rates by ward or month, and device days are counted per calendar day, not at a set time each day as NHSN counts them.
+- No wound photographs, no NHSN criteria checklist (signs, cultures, who diagnosed it), no procedure groups or risk index, no rates by surgeon or procedure, and no link to the infection alerts board.
 
 ## Tests
 
-`tests.test_v197` (8 tests).
+`tests.test_v197` (10 tests).
 
 What was run:
 
-- SQLite: `tests.test_v09 tests.test_v10 tests.test_v57 tests.test_v66 tests.test_v197`, 155 tests, OK (2 skipped).
-- Deliberate breaks: 41 changes to the new code, one at a time. All 41 are caught.
-- PostgreSQL 16: see the pull request. It has not been tried in a real browser.
+- SQLite: `tests.test_v09 tests.test_v10 tests.test_v57 tests.test_v197`, 149 tests, OK (2 skipped), before the last test was added; `tests.test_v197` was run again alone after it (10 tests): OK.
+- Deliberate breaks: 35 changes to the new code, one at a time. All 35 are caught, 7 of them only after the last test was added (another clinic's case, a case not yet out of the theatre, a date like 2026-12-9, the worst type found, cases not finished in the report and board, a case with no infection on the board, and the days typed on the page).
+- PostgreSQL 16: see the pull request. First built as 0.191 and renumbered to follow 0.151 to 0.195. It has not been tried in a real browser.
 
-Source: CDC, NHSN Patient Safety Component Manual, January 2024: chapter 2 (device-associated infection: device in place more than two consecutive days on the date of event, day of placement being day 1, and in place on that day or the day before), chapter 4 (CLABSI) and chapter 7 (CAUTI), with rates per 1,000 central line days and urinary catheter days.
+Source: CDC, NHSN Patient Safety Component Manual, chapter 9, Surgical Site Infection Event (SSI), January 2024 (superficial incisional, deep incisional and organ or space SSI; 30 or 90 day surveillance by procedure).

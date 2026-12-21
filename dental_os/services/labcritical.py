@@ -1,4 +1,4 @@
-"""Critical lab results passed on in time (version 0.201).
+"""Critical lab results passed on in time (version 0.202).
 
 A critical lab result (a value past the test's critical limits) raises an alert that stays open until a clinician records who was told
 (0.93). Each hospital says how quickly a critical result must reach someone who can act on it. A manager sets that time here, in minutes,

@@ -1,4 +1,4 @@
-"""French for version 0.197: infections linked to lines and catheters."""
+"""French for version 0.198: infections linked to lines and catheters."""
 
 STAFF148 = {
     "Catheter-associated urinary tract infection": "Infection urinaire associée à la sonde",

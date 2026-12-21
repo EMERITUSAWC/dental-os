@@ -1,35 +1,29 @@
-# Dental OS 0.202: medicines reconciliation on admission
+# Dental OS 0.202: critical lab results passed on in time
 
-When a person is admitted, the medicines they were taking at home have to be listed and checked against what is charted on the ward, so that nothing is left out, given twice or given at the wrong dose. NICE quality standard QS120 (statement 4, from guideline NG5) asks that inpatients in an acute setting have a reconciled list of their medicines within 24 hours of admission, with the sources used, each medicine's name, dose, how often and route, and any differences found and changes made. Until now there was nowhere to record this.
+A critical lab result already raised an alert that stays open until a clinician records who was told (0.95). What nobody could see was how long each one waited. Each hospital says how quickly a critical result must reach someone who can act on it; this step lets the clinic set that time and shows who is past it.
 
 ## What it does
 
-- A new page, Medicines reconciliation (`/ward-medicines/reconciliation`, linked from the ward medicine round), lists every inpatient who is here with the hours since admission, the state of the list (not started, started, finished) and a "Reconciliation due" mark.
-- One page per stay (`/ward-medicines/reconciliation/visit/<id>`). Clinical staff start the list while the person is here as an inpatient, then:
-  - tick the sources used: the medicines the person brought in, the family doctor's record, a repeat prescription slip, earlier hospital records, the community pharmacy's history, a care home medicines chart, or asking the person or family;
-  - add each medicine with its dose and how often (typed, up to 120 and 60 characters), a route from a list, what is to happen to it in hospital (continue, continue with a change, hold for now, stop) and whether a difference was found between sources or with the ward chart. A line can be taken off while the list is open (60 lines at most);
-  - finish the list, with a time (blank is now; not in the future, not before admission). It needs at least one source, and medicines or a tick that the person takes none, never both. A list can be finished after the person has left.
-- A finished list cannot be changed. A dentist or a manager strikes out a list made by mistake (wrong person, entered in error); it is kept, and a new list can then be started for the stay. One list that is not struck out per stay, kept by the database.
-- A manager sets within how many hours of admission a list is due, from 1 to 168. No number is built in: NICE says 24 hours, and the page says so. Without a time, nothing is marked due.
-- The report gives, for a range of up to a year: inpatient stays that began (cancelled ones left out), how many have a finished list, how many were finished within the set time and the share of all stays, the medicines by what is to happen to them, and the differences found. Struck-out lists are left out.
-- The change on the ward chart itself is still made on the ward medicines page by the prescriber.
-- The draft discharge summary (0.109) gains a section, Medicines before admission, just before the medicines given on the ward: each medicine from the finished list with its dose, how often, route and what was decided, and whether a difference was found. It says when no list was made, when it was not finished, or that the person took no medicines. Struck-out lists are left out. The family doctor can then see what was stopped or changed.
-- Medicine names, doses and how often are typed by staff and shown as plain text. The audit trail says `medrec.start` (the stay), `medrec.sources` (how many), `medrec.item` and `medrec.item_remove` (the decision), `medrec.done` (how many medicines), `medrec.strike` (the reason) and `medrec.hours`. Never anything typed.
-- Both new patient tables are in `privacy.DIRECT` and move with a merge.
-- Also fixed: the schema comment for 0.196 surgical site infection checks still said 0.191.
+- A new page, Critical results: time to pass on (`/labtests/critical`, linked from the lab worklist), lists the open critical results with the minutes each has been open.
+- A manager sets the clinic's time, in minutes from 1 to 1440. No number is built in; without a time, nothing is marked late. Past the time, the result is marked on this page and on the lab worklist ("Open so many minutes, past the clinic's time"). A result open exactly the set time is not yet late.
+- The report gives, for a range of up to a year: the critical results raised, how many were passed on, how many are still open, the median minutes to pass one on, and how many were passed on within the set time (and the share of all raised).
+- Alert times are kept by the database in UTC, so the minutes open and the report's dates are in UTC too, and the page says so.
+- Nothing is stored but the setting. The audit trail says `lab.critical_minutes` with the minutes. Never anything typed.
 
 ## Database
 
-- `med_reconciliations`: one per stay that is not struck out; the database refuses a finished list with no source or no time, a "no medicines" tick on an open list, and a status or strike reason outside the lists.
-- `med_rec_items`: the lines, with the route and decision from fixed lists and the lengths limited.
-- `med_rec_settings`: one row per clinic; hours 1 to 168.
+- `lab_critical_settings`: one row per clinic; the database refuses minutes outside 1 to 1440.
 
 ## Not built
 
-- No link to the drug list or the ward chart (lines are typed), no check of the list against what is charted, no pharmacist role, no reconciliation at discharge or transfer, and no print of the list for the family doctor.
+- No message, text or call when a result goes past the time, no escalation to a named senior, different times by test or by ward, and the alert times are not yet in the clinic's own time zone.
 
 ## Tests
 
-`tests.test_v202` (17 tests).
+`tests.test_v202` (4 tests).
 
-What was run: see the pull request.
+What was run:
+
+- SQLite: `tests.test_v09 tests.test_v10 tests.test_v57 tests.test_v66 tests.test_v95 tests.test_v202`, 175 tests, OK (2 skipped), before the last check was added to `tests.test_v202`; it was run again alone after (4 tests): OK.
+- Deliberate breaks: 26 changes to the new code, one at a time. All 26 are caught, one of them only after a check was added (reading the UTC clock when no time is given).
+- PostgreSQL 16: see the pull request. It has not been tried in a real browser.

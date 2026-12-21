@@ -1,4 +1,4 @@
-"""French for version 0.206: dated times a ward is out of use."""
+"""French for version 0.207: dated times a ward is out of use."""
 
 STAFF158 = {
     "Why the ward is out of use": "Pourquoi le service est fermé",

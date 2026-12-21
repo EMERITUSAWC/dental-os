@@ -1,125 +1,179 @@
-"""v0.201: critical lab results passed on in time. A manager sets how many minutes a critical result may stay open before someone is told
-(no number is built in). The open alerts show the minutes open and a mark past that time, and the report counts the results passed on, those
-in time and the median minutes. Alert times are UTC, as the database keeps them. All data here is made up."""
+"""v0.201: outbreak watch. A manager sets the rule (so many people with new alerts of one condition on one ward within so many days; no
+numbers are built in). The watch groups the alerts identified in those days by condition and by the ward of the bed the person was in on the
+day, and lists each group that reaches the rule, with the people, their beds and whether the infection began in hospital. All data here is
+made up."""
 import datetime
 
-from tests.test_v95 import Svc as Base
-from dental_os.services import labcritical as C, labpanels as LP
+from tests.test_v193 import Svc as Base, NOW, day
+from dental_os.services import infection as I, outbreak as O, wards as W
 
 
-def utc(text):
-    return datetime.datetime.strptime(text, "%Y-%m-%d %H:%M")
+def at(days=0, minutes=0):
+    return NOW + datetime.timedelta(days=days, minutes=minutes)
 
 
 class Svc(Base):
-    def alert(self, raised, told_at=None, pid=1, value="6.8"):
-        """A critical potassium result for the person, its alert raised at a set UTC time and passed on at another (or left open)."""
-        tid = self.conn.execute("SELECT id FROM lab_tests WHERE code = 'K' AND clinic_id = 1").fetchone()
-        oid = self.resulted(value, tid=tid[0] if tid else self.crit(), pid=pid)
+    def setUp(self):
+        super().setUp()
+        for first in ("Kofi", "Ama"):                                               # patients 4 and 5, made up
+            self.conn.execute("INSERT INTO patients(clinic_id, first_name, last_name, phone) VALUES (1, ?, 'Made-up', '+233200000099')", (first,))
         self.conn.commit()
-        aid = self.conn.execute("SELECT id FROM lab_alerts WHERE order_id = ?", (oid,)).fetchone()[0]
-        self.conn.execute("UPDATE lab_alerts SET raised_at = ? WHERE id = ?", (raised + ":00", aid))
-        if told_at:
-            LP.acknowledge(self.conn, self.clinic, self.user("asst"), aid, "Dr Mensah, by phone")
-            self.conn.execute("UPDATE lab_alerts SET acknowledged_at = ? WHERE id = ?", (told_at + ":00", aid))
+        self.wb = self.ward("Ward B")
         self.conn.commit()
-        return aid
 
-    def crefused(self, fn, *a, **kw):
+    def orefused(self, *a):
         self.conn.commit()
-        snap = [tuple(r) for x in ("lab_critical_settings", "audit_log") for r in self.conn.execute(f"SELECT * FROM {x} ORDER BY id")]
-        with self.assertRaises(C.CriticalError) as cm:
-            fn(self.conn, self.clinic, *a, **kw)
+        snap = [tuple(r) for x in ("outbreak_rules", "audit_log") for r in self.conn.execute(f"SELECT * FROM {x} ORDER BY id")]
+        with self.assertRaises(O.OutbreakError) as cm:
+            O.set_rule(self.conn, self.clinic, *a)
         self.conn.rollback()
-        self.assertEqual([tuple(r) for x in ("lab_critical_settings", "audit_log") for r in self.conn.execute(f"SELECT * FROM {x} ORDER BY id")], snap)
+        self.assertEqual([tuple(r) for x in ("outbreak_rules", "audit_log") for r in self.conn.execute(f"SELECT * FROM {x} ORDER BY id")], snap)
         return str(cm.exception)
 
-    def limit(self, n):
-        C.set_minutes(self.conn, self.clinic, self.user("mgr"), n)
+    def rule(self, cases="2", days="7"):
+        O.set_rule(self.conn, self.clinic, self.user("mgr"), cases, days)
         self.conn.commit()
 
-
-class Setting(Svc):
-    def test_a_manager_sets_the_minutes(self):
-        self.assertIsNone(C.minutes(self.conn, 1))
-        self.assertIn("manager", self.crefused(C.set_minutes, self.user("dent"), "30"))
-        for bad in ("0", "1441", "x", "6 0", "1.5", None, 30, "６"):
-            self.assertIn("1 to 1440", self.crefused(C.set_minutes, self.user("mgr"), bad))
-        self.limit(" 30 ")
-        self.assertEqual((C.minutes(self.conn, 1), C.minutes(self.conn, 2)), (30, None))
-        self.limit("1440")
-        self.assertEqual(C.minutes(self.conn, 1), 1440)
-        self.limit("")
-        self.assertIsNone(C.minutes(self.conn, 1))
-        log = self.conn.execute("SELECT detail FROM audit_log WHERE action = 'lab.critical_minutes' ORDER BY id").fetchall()
-        self.assertEqual([x["detail"] for x in log], ["30", "1440", "none"])
-        with self.assertRaises(Exception):
-            self.conn.execute("INSERT INTO lab_critical_settings(clinic_id, minutes) VALUES (2, 1441)")
-        self.conn.rollback()
+    def scene(self):
+        """Ward A: patients 1 (bed B1) and 2 (bed B2) with MRSA; Ward B: patient 4 with MRSA; patient 5 with MRSA and no bed; patient 1
+        with influenza too."""
+        self.rule()
+        mrsa, flu = self.cond(), self.cond("Influenza", "droplet")
+        self.in_bed(1, "B1")
+        self.in_bed(2, "B2")
+        self.in_bed(4, "B1", self.wb)
+        self.stay(5)
+        self.conn.commit()
+        a1 = self.alert(1, mrsa, day(2), now=at(2))
+        a2 = self.alert(2, mrsa, day(0), "clinical")
+        self.alert(4, mrsa, day(1), now=at(1))
+        self.alert(5, mrsa, day(1), now=at(1))
+        self.alert(1, flu, day(1), now=at(1))
+        return mrsa, a1, a2
 
 
-class OpenList(Svc):
-    def test_minutes_open_and_past_the_time(self):
-        a = self.alert("2026-12-08 10:00")
-        b = self.alert("2026-12-08 10:30", pid=2)
-        self.alert("2026-12-08 09:00", told_at="2026-12-08 09:05")                 # passed on: not listed
-        now = utc("2026-12-08 11:00")
-        rows = C.open_list(self.conn, self.clinic, now=now)
-        self.assertEqual([(r["id"], r["minutes_open"], r["overdue"]) for r in rows], [(a, 60, False), (b, 30, False)])   # no time set
-        self.limit("30")
-        rows = C.open_list(self.conn, self.clinic, now=now)
-        self.assertEqual([(r["id"], r["overdue"]) for r in rows], [(a, True), (b, False)])                             # 30 on the dot is not late
-        self.assertEqual(C.open_list(self.conn, self.clinic, now=utc("2026-12-08 09:00"))[0]["minutes_open"], 0)
-        self.assertEqual(C.open_list(self.conn, self.other, now=now), [])
-        real = C._utc_now
-        C._utc_now = lambda: utc("2026-12-08 10:10")                                # without a time given, the UTC clock is read
-        try:
-            self.assertEqual(C.open_list(self.conn, self.clinic)[0]["minutes_open"], 10)
-        finally:
-            C._utc_now = real
-        self.assertEqual(real().tzinfo, None)
+class Rule(Svc):
+    def test_a_manager_sets_the_rule(self):
+        self.assertIsNone(O.rule(self.conn, 1))
+        self.assertEqual(O.watch(self.conn, self.clinic, now=NOW), {"rule": None, "first": None, "last": None, "clusters": [], "no_bed": 0})
+        self.assertIn("manager", self.orefused(self.user("dent"), "3", "7"))
+        for bad in ("1", "51", "x", "2.5", "", None, 3, "２"):
+            self.assertIn("2 to 50", self.orefused(self.user("mgr"), bad, "7"))
+        for bad in ("0", "91", "x", "", None):
+            self.assertIn("1 to 90", self.orefused(self.user("mgr"), "3", bad))
+        self.rule(" 3 ", " 7 ")
+        self.assertEqual(O.rule(self.conn, 1), {"cases": 3, "days": 7})
+        self.rule("2", "14")
+        self.assertEqual((O.rule(self.conn, 1), O.rule(self.conn, 2)), ({"cases": 2, "days": 14}, None))
+        self.rule(" ", "")
+        self.assertIsNone(O.rule(self.conn, 1))
+        log = self.conn.execute("SELECT detail FROM audit_log WHERE action = 'outbreak.rule' ORDER BY id").fetchall()
+        self.assertEqual([x["detail"] for x in log], ["3/7", "2/14", "none"])
 
 
-class Report(Svc):
-    def test_passed_on_in_time(self):
-        self.alert("2026-12-08 10:00", told_at="2026-12-08 10:20")                  # 20 minutes
-        self.alert("2026-12-08 10:45", told_at="2026-12-08 11:45", pid=2)           # 60 minutes
-        self.alert("2026-12-09 23:59")                                              # still open
-        self.alert("2026-12-10 00:00", told_at="2026-12-10 00:01")                  # the next day
-        rep = C.report(self.conn, self.clinic, "2026-12-08", "2026-12-09")
-        self.assertEqual((rep["minutes"], rep["raised"], rep["passed_on"], rep["open"], rep["in_time"], rep["in_time_share"], rep["median_minutes"]),
-                         (None, 3, 2, 1, None, None, 40))
-        self.limit("30")
-        rep = C.report(self.conn, self.clinic, "2026-12-08", "2026-12-09")
-        self.assertEqual((rep["in_time"], rep["in_time_share"]), (1, 33.3))
-        self.limit("60")
-        self.assertEqual(C.report(self.conn, self.clinic, "2026-12-08", "2026-12-09")["in_time"], 2)                  # 60 on the dot counts
-        self.assertEqual(C.report(self.conn, self.clinic, "2026-12-10", "2026-12-10")["median_minutes"], 1)
-        empty = C.report(self.conn, self.clinic, "2026-12-01", "2026-12-07")
-        self.assertEqual((empty["raised"], empty["in_time"], empty["in_time_share"], empty["median_minutes"]), (0, 0, None, None))
-        self.assertEqual(C.report(self.conn, self.other, "2026-12-08", "2026-12-09")["raised"], 0)
-        for a, b in (("8 Dec", "2026-12-09"), ("2026-12-8", "2026-12-09"), (None, "2026-12-09")):
-            self.assertIn("2026-12-31", self.crefused(C.report, a, b))
-        self.assertIn("comes after", self.crefused(C.report, "2026-12-09", "2026-12-08"))
-        self.assertIn("one year", self.crefused(C.report, "2025-01-01", "2026-12-31"))
+class Watching(Svc):
+    def test_people_on_one_ward_with_the_same_condition(self):
+        mrsa, a1, a2 = self.scene()
+        w = O.watch(self.conn, self.clinic, now=at(2))
+        self.assertEqual((w["rule"], w["first"], w["last"], w["no_bed"]), ({"cases": 2, "days": 7}, "2026-12-04", "2026-12-10", 1))
+        self.assertEqual(len(w["clusters"]), 1)
+        c = w["clusters"][0]
+        self.assertEqual((c["condition_id"], c["condition"], c["ward_id"], c["ward"], c["count"]), (mrsa, "MRSA", self.wid, "Ward A", 2))
+        self.assertEqual([(p["alert_id"], p["patient_id"], p["bed"], p["identified_on"], p["source"], p["hospital_onset"]) for p in c["people"]],
+                         [(a2, 2, "B2", day(0), "clinical", False), (a1, 1, "B1", day(2), "lab", True)])   # day 3 of the stay: in hospital
+        self.assertEqual(O.watch(self.conn, self.other, now=at(2))["clusters"], [])
+        self.rule("3", "7")
+        self.assertEqual(O.watch(self.conn, self.clinic, now=at(2))["clusters"], [])
+
+    def test_the_window_of_days(self):
+        self.scene()
+        self.assertEqual(len(O.watch(self.conn, self.clinic, now=at(6))["clusters"]), 1)            # 14 December: 8 December is day 7
+        w = O.watch(self.conn, self.clinic, now=at(7))
+        self.assertEqual((w["first"], w["clusters"]), ("2026-12-09", []))
+        self.assertEqual(O.watch(self.conn, self.clinic, now=at(1))["clusters"], [])                 # the second alert is not in yet
+
+    def test_struck_out_alerts_leave_and_cleared_ones_stay(self):
+        mrsa, a1, a2 = self.scene()
+        I.clear(self.conn, self.clinic, self.user("dent"), a1, "treatment_done", now=at(3))
+        self.conn.commit()
+        self.assertEqual(O.watch(self.conn, self.clinic, now=at(3))["clusters"][0]["count"], 2)
+        I.strike(self.conn, self.clinic, self.user("dent"), a2, "entered_in_error", now=at(3))
+        self.conn.commit()
+        self.assertEqual(O.watch(self.conn, self.clinic, now=at(3))["clusters"], [])
+
+    def test_the_bed_on_the_day_counts(self):
+        self.rule()
+        mrsa = self.cond()
+        v1, _ = self.in_bed(1, "B1")
+        self.in_bed(4, "B1", self.wb)
+        v2, _ = self.in_bed(2, "B2")
+        W.move(self.conn, self.clinic, 1, v2, self.bed(self.wb, "B2"), now=at(1))   # patient 2 moves to Ward B on 9 December
+        W.release(self.conn, self.clinic, 1, v1, now=at(1))                          # patient 1 leaves the bed on 9 December
+        self.conn.commit()
+        self.alert(4, mrsa, day(1), now=at(1))
+        self.alert(2, mrsa, day(1), now=at(1))
+        self.alert(1, mrsa, day(2), now=at(2))                                      # no bed on 10 December
+        v5 = self.stay(5)
+        self.conn.commit()
+        self.alert(5, mrsa, day(0), now=at(2))                                      # found on 8 December, in a Ward A bed only from the 9th
+        self.assign(v5, self.bed(self.wid, "B5"), now=at(1))
+        self.conn.commit()
+        w = O.watch(self.conn, self.clinic, now=at(2))
+        self.assertEqual([(c["ward"], [p["patient_id"] for p in c["people"]]) for c in w["clusters"]], [("Ward B", [4, 2])])
+        self.assertEqual([(p["bed"], p["hospital_onset"]) for p in w["clusters"][0]["people"]], [("B1", False), ("B2", False)])   # day 2
+        self.assertEqual(w["no_bed"], 2)
+        theirs = I.add_condition(self.conn, self.other, self.user("mgr2"), "MRSA", "contact", now=NOW)
+        I.raise_alert(self.conn, self.other, self.user("mgr2"), 3, theirs, day(1), "lab", now=at(1))   # another clinic's alert
+        self.conn.commit()
+        self.assertEqual(O.watch(self.conn, self.clinic, now=at(2))["no_bed"], 2)
+
+    def test_bigger_groups_come_first(self):
+        self.rule()
+        mrsa, flu = self.cond(), self.cond("Influenza", "droplet")
+        self.in_bed(1, "B1")
+        self.in_bed(2, "B2")
+        self.in_bed(4, "B3")
+        self.in_bed(5, "B1", self.wb)
+        for pid in (1, 2):
+            self.alert(pid, flu)
+        for pid in (1, 2, 4):
+            self.alert(pid, mrsa)
+        w = O.watch(self.conn, self.clinic, now=NOW)
+        self.assertEqual([(c["condition"], c["count"]) for c in w["clusters"]], [("MRSA", 3), ("Influenza", 2)])
+
+    def test_the_database_keeps_the_rule(self):
+        for sql in ("INSERT INTO outbreak_rules(clinic_id, cases, days) VALUES (1, 1, 7)",
+                    "INSERT INTO outbreak_rules(clinic_id, cases, days) VALUES (1, 2, 91)"):
+            with self.assertRaises(Exception):
+                self.conn.execute(sql)
+            self.conn.rollback()
 
 
 class Pages(Svc):
     def test_pages(self):
-        self.alert("2026-12-08 10:00")
+        from dental_os.services.timeutil import now_local
+        today = now_local(self.clinic["timezone"]).replace(second=0, microsecond=0)
+        mrsa = self.cond()
+        for pid, label in ((1, "B1"), (2, "B2")):
+            vid = self.stay(pid)
+            self.assign(vid, self.bed(self.wid, label))
+            self.conn.commit()
+            I.raise_alert(self.conn, self.clinic, self.user("asst"), pid, mrsa, today.date().isoformat(), "lab", now=today)
+            self.conn.commit()
         mgr, asst, desk = self.login("mgr"), self.login("asst"), self.login("desk")
-        self.assertNotEqual(desk.get("/labtests/critical").status_code, 200)
-        page = self.page(asst, "/labtests/critical")
-        self.assertIn("Potassium", page)
-        self.assertIn("Not set", page)
-        self.assertNotIn("past the clinic", self.page(asst, "/labtests"))
-        self.assertIn('href="/labtests/critical"', self.page(asst, "/labtests"))
-        self.post(asst, "/labtests/critical/minutes", {"minutes": "20"})
-        self.assertIsNone(C.minutes(self.conn, 1))
-        out = self.post(mgr, "/labtests/critical/minutes", {"minutes": "0"}, follow_redirects=True).get_data(as_text=True)
-        self.assertIn("1 to 1440", out)
-        self.post(mgr, "/labtests/critical/minutes", {"minutes": "20"})
-        self.assertEqual(C.minutes(self.conn, 1), 20)
-        self.assertIn("past the clinic", self.page(asst, "/labtests"))
-        self.assertIn("Past the clinic", self.page(asst, "/labtests/critical"))
-        self.assertIn("1 critical results, 0 passed on, 1 still open.", self.page(asst, "/labtests/critical?start=2026-12-08&end=2026-12-08"))
+        self.assertNotEqual(desk.get("/infection/outbreaks").status_code, 200)
+        self.assertIn("Not set", self.page(asst, "/infection/outbreaks"))
+        board = self.page(asst, "/infection")
+        self.assertNotIn("Possible outbreaks:", board)
+        self.assertIn('href="/infection/outbreaks"', board)
+        self.post(asst, "/infection/outbreaks/rule", {"cases": "2", "days": "5"})
+        self.assertIsNone(O.rule(self.conn, 1))
+        out = self.post(mgr, "/infection/outbreaks/rule", {"cases": "1", "days": "5"}, follow_redirects=True).get_data(as_text=True)
+        self.assertIn("2 to 50", out)
+        self.post(mgr, "/infection/outbreaks/rule", {"cases": "2", "days": "6"})
+        self.assertEqual(O.rule(self.conn, 1), {"cases": 2, "days": 6})
+        page = self.page(asst, "/infection/outbreaks")
+        for word in ("2 or more people with the same condition on one ward within 6 days.", "MRSA", "Ward A", "B2", "Laboratory result"):
+            self.assertIn(word, page)
+        self.assertIn("Possible outbreaks: 1", self.page(asst, "/infection"))
+        self.assertIn('href="/infection/outbreaks"', self.page(asst, "/infection"))

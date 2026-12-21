@@ -1,4 +1,4 @@
-"""French for version 0.204: the hospital at a glance."""
+"""French for version 0.205: the hospital at a glance."""
 
 STAFF156 = {
     "%(h)s here, %(w)s waiting to be seen.": "%(h)s présents, %(w)s en attente d'être vus.",

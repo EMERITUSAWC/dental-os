@@ -83,7 +83,7 @@ def dashboard():
                            steri=_steri.overview(db, g.clinic) if g.user["role"] != "front_desk" else None,
                            equip=_team.due_summary(db, g.clinic) if g.user["role"] == "manager" else None,
                            unsigned=_unsigned(db), risk=risk,
-                           has_wards=bool(db.execute("SELECT 1 FROM wards WHERE clinic_id = ? LIMIT 1", (cid,)).fetchone()))   # 0.209
+                           has_wards=bool(db.execute("SELECT 1 FROM wards WHERE clinic_id = ? LIMIT 1", (cid,)).fetchone()))   # 0.210
 
 
 def _unsigned(db):

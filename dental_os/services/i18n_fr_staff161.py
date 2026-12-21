@@ -1,4 +1,4 @@
-"""French for version 0.209: more on the hospital at a glance."""
+"""French for version 0.210: more on the hospital at a glance."""
 
 STAFF161 = {
     "%(l)s lab tests and %(i)s imaging exams past their target.": "%(l)s analyses et %(i)s examens d'imagerie au-delà de leur objectif.",

@@ -1,4 +1,4 @@
-"""French for version 0.207: turnaround times for lab tests and imaging exams."""
+"""French for version 0.208: turnaround times for lab tests and imaging exams."""
 
 STAFF159 = {
     "Exam to report": "De l'examen au compte rendu",

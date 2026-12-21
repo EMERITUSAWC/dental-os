@@ -12,7 +12,7 @@ from .timeutil import now_local, parse_dt, to_str
 KINDS = {"general": "General", "surgical": "Surgical", "maternity": "Maternity", "paediatric": "Paediatric", "intensive_care": "Intensive care",
          "day_unit": "Day unit", "emergency": "Emergency"}
 CLOSE_REASONS = {"repair": "Repair or maintenance", "cleaning": "Deep cleaning", "infection": "Infection control",
-                 "staffing": "Not enough staff", "other": "Another reason"}             # 0.205: why a bed is out of use
+                 "staffing": "Not enough staff", "other": "Another reason"}             # 0.206: why a bed is out of use
 BED_TYPES = ("inpatient", "day_case", "emergency")          # outpatients are seen and go home, so they do not use a bed
 MAX_NAME, MAX_LABEL, MAX_BEDS_AT_ONCE = 60, 20, 100
 
@@ -104,7 +104,7 @@ def _occupied_in(db, where, arg):
 
 
 def set_ward_active(db, clinic, user_id, wid, active, reason="other", now=None):
-    """Take a ward out of use or put it back. Since 0.206 each time out of use is kept with its reason, from when to when."""
+    """Take a ward out of use or put it back. Since 0.207 each time out of use is kept with its reason, from when to when."""
     cid = clinic["id"]
     ward = _ward(db, clinic, wid)
     active = 1 if active else 0
@@ -123,7 +123,7 @@ def set_ward_active(db, clinic, user_id, wid, active, reason="other", now=None):
 
 
 def ward_closures(db, cid, wid=None):
-    """0.206: the times wards were out of use, newest first (one ward's, or every ward's)."""
+    """0.207: the times wards were out of use, newest first (one ward's, or every ward's)."""
     sql = "SELECT * FROM ward_closures WHERE clinic_id = ?" + (" AND ward_id = ?" if wid is not None else "") + " ORDER BY closed_at DESC, id DESC"
     return [dict(r) for r in db.execute(sql, (cid, wid) if wid is not None else (cid,)).fetchall()]
 
@@ -160,7 +160,7 @@ def add_beds(db, clinic, user_id, wid, prefix, count):
 
 
 def set_bed_active(db, clinic, user_id, bid, active, reason="other", now=None):
-    """Take a bed out of use or put it back. Since 0.205 each time out of use is kept with its reason, from when to when."""
+    """Take a bed out of use or put it back. Since 0.206 each time out of use is kept with its reason, from when to when."""
     cid = clinic["id"]
     bed = _bed(db, clinic, bid)
     active = 1 if active else 0
@@ -179,7 +179,7 @@ def set_bed_active(db, clinic, user_id, bid, active, reason="other", now=None):
 
 
 def closures(db, cid, bid=None):
-    """0.205: the times beds were out of use, newest first (one bed's, or every bed's)."""
+    """0.206: the times beds were out of use, newest first (one bed's, or every bed's)."""
     sql = "SELECT * FROM bed_closures WHERE clinic_id = ?" + (" AND bed_id = ?" if bid is not None else "") + " ORDER BY closed_at DESC, id DESC"
     return [dict(r) for r in db.execute(sql, (cid, bid) if bid is not None else (cid,)).fetchall()]
 

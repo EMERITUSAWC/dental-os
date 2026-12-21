@@ -5615,7 +5615,7 @@ CREATE TABLE IF NOT EXISTS hh_opportunities (
 );
 CREATE INDEX IF NOT EXISTS idx_hh_opportunities_session ON hh_opportunities(session_id);
 
--- 0.196: surgical site infection checks. Wound checks after an operation, each with the CDC NHSN type of surgical site infection found (or
+-- 0.197: surgical site infection checks. Wound checks after an operation, each with the CDC NHSN type of surgical site infection found (or
 -- none), and how many days after the operation the clinic follows each case (no number is built in).
 CREATE TABLE IF NOT EXISTS ssi_checks (
   id INTEGER PRIMARY KEY,
@@ -5640,7 +5640,7 @@ CREATE TABLE IF NOT EXISTS ssi_settings (
   follow_days INTEGER NOT NULL CHECK (follow_days BETWEEN 1 AND 90)
 );
 
--- 0.197: infections linked to lines and catheters (CLABSI on a central or PICC line, CAUTI on a urinary catheter), one live record per
+-- 0.198: infections linked to lines and catheters (CLABSI on a central or PICC line, CAUTI on a urinary catheter), one live record per
 -- device, with the date of the event. The timing rule (in more than two days, still in that day or the day before) is checked in the code.
 CREATE TABLE IF NOT EXISTS device_infections (
   id INTEGER PRIMARY KEY,
@@ -5658,7 +5658,7 @@ CREATE TABLE IF NOT EXISTS device_infections (
 CREATE INDEX IF NOT EXISTS idx_device_infections_patient ON device_infections(clinic_id, patient_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_device_infections_live ON device_infections(device_id) WHERE void_reason = '';
 
--- 0.199: antibiotic reviews on the ward (a time-out): the decision on an antibiotic on the ward round, and after how many hours the clinic
+-- 0.200: antibiotic reviews on the ward (a time-out): the decision on an antibiotic on the ward round, and after how many hours the clinic
 -- wants one (no number is built in).
 CREATE TABLE IF NOT EXISTS abx_reviews (
   id INTEGER PRIMARY KEY,
@@ -5681,7 +5681,7 @@ CREATE TABLE IF NOT EXISTS abx_review_settings (
   hours INTEGER NOT NULL CHECK (hours BETWEEN 1 AND 168)
 );
 
--- 0.200: outbreak watch. The clinic's rule: so many new alerts of one condition on one ward within so many days. No numbers are built in.
+-- 0.201: outbreak watch. The clinic's rule: so many new alerts of one condition on one ward within so many days. No numbers are built in.
 CREATE TABLE IF NOT EXISTS outbreak_rules (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
@@ -5689,14 +5689,14 @@ CREATE TABLE IF NOT EXISTS outbreak_rules (
   days INTEGER NOT NULL CHECK (days BETWEEN 1 AND 90)
 );
 
--- 0.201: how many minutes a critical lab result may stay open before it is passed on (set by the clinic; none built in).
+-- 0.202: how many minutes a critical lab result may stay open before it is passed on (set by the clinic; none built in).
 CREATE TABLE IF NOT EXISTS lab_critical_settings (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL UNIQUE REFERENCES clinics(id),
   minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 1440)
 );
 
--- 0.202: medicines reconciliation on admission (NICE QS120 statement 4, from NG5): the medicines a person took before an inpatient stay, from
+-- 0.203: medicines reconciliation on admission (NICE QS120 statement 4, from NG5): the medicines a person took before an inpatient stay, from
 -- the sources ticked, each with what is to happen to it in hospital, and within how many hours of admission the clinic wants the list (none
 -- built in). Medicine names, doses and how often are typed by staff.
 CREATE TABLE IF NOT EXISTS med_reconciliations (
@@ -5744,8 +5744,8 @@ CREATE TABLE IF NOT EXISTS med_rec_settings (
   hours INTEGER NOT NULL CHECK (hours BETWEEN 1 AND 168)
 );
 
--- 0.205: when a bed was out of use and why. One row per time out of use, from when it was taken out until it was put back (open while it
--- is still out). Bed data, not patient data. Used by the bed occupancy report (0.203) so that a past day counts the beds in use that day.
+-- 0.206: when a bed was out of use and why. One row per time out of use, from when it was taken out until it was put back (open while it
+-- is still out). Bed data, not patient data. Used by the bed occupancy report (0.204) so that a past day counts the beds in use that day.
 CREATE TABLE IF NOT EXISTS bed_closures (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),
@@ -5760,7 +5760,7 @@ CREATE TABLE IF NOT EXISTS bed_closures (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_bed_closures_open ON bed_closures(bed_id) WHERE reopened_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_bed_closures_bed ON bed_closures(clinic_id, bed_id, closed_at);
 
--- 0.206: when a ward was out of use and why, kept like bed_closures (0.205). Ward data, not patient data.
+-- 0.207: when a ward was out of use and why, kept like bed_closures (0.206). Ward data, not patient data.
 CREATE TABLE IF NOT EXISTS ward_closures (
   id INTEGER PRIMARY KEY,
   clinic_id INTEGER NOT NULL REFERENCES clinics(id),
@@ -5775,7 +5775,7 @@ CREATE TABLE IF NOT EXISTS ward_closures (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_ward_closures_open ON ward_closures(ward_id) WHERE reopened_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_ward_closures_ward ON ward_closures(clinic_id, ward_id, closed_at);
 
--- 0.208: the clinic's own targets for the time from order to checked result, for lab tests and imaging exams, routine and urgent apart
+-- 0.209: the clinic's own targets for the time from order to checked result, for lab tests and imaging exams, routine and urgent apart
 -- (minutes, 1 to 7 days). No number is built in.
 CREATE TABLE IF NOT EXISTS turnaround_targets (
   id INTEGER PRIMARY KEY,

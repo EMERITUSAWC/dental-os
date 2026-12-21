@@ -1,4 +1,4 @@
-"""Outbreak watch (version 0.200).
+"""Outbreak watch (version 0.201).
 
 Two or more people on one ward with the same infection within a few days may be an outbreak, and the infection prevention team should look
 at once. A manager sets the rule: how many new alerts of one condition on one ward, within how many days, make a possible outbreak. No numbers

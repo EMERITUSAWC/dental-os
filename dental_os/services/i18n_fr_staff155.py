@@ -1,4 +1,4 @@
-"""French for version 0.203: bed occupancy and length of stay."""
+"""French for version 0.204: bed occupancy and length of stay."""
 
 STAFF155 = {
     "%(a)s stays began and %(d)s ended, %(x)s of them with a death.": "%(a)s séjours commencés et %(d)s terminés, dont %(x)s par un décès.",

@@ -1,20 +1,20 @@
-# Dental OS 0.207: turnaround times for lab tests and imaging exams
+# Dental OS 0.207: when a ward was out of use, and why
 
-How long results take is one of the first questions a hospital is asked, by its doctors and by anyone who inspects it. The lab (0.84) and imaging (0.85) orders already kept the time of each step. This step measures the time between them. It stores nothing.
+0.206 dated the times a bed is out of use. A whole ward taken out of use, for a deep clean or for lack of staff, still counted as out on every past day. This step keeps those times too, the same way.
 
 ## What it does
 
-- A new page, Turnaround times (`/labtests/turnaround`, linked from the lab worklist and the imaging worklist), for the orders placed in a range of up to a year.
-- Lab tests: order to specimen, specimen to result, result to check, and order to checked result. Imaging exams: order to exam, exam to report, report to check, and order to checked report.
-- For each test or exam (by its name as it was when ordered), and for all of them, split into routine and urgent: the orders, the cancelled ones, those with a checked result, and for each step the median minutes and the time nine in ten were done within (the 90th centile, by the nearest-rank method). Only the orders that reached a step count for it, and cancelled orders count for none.
-- The steps' times are kept by the database in UTC, so the dates are in UTC too, and the page says so.
+- Taking a ward out of use (Wards, Set up) now asks why, from the same list as a bed (repair or maintenance, deep cleaning, infection control, not enough staff, another reason). The time is kept to the minute, and putting the ward back closes it (never before it began). The set-up page shows since when and why.
+- Somebody still in a bed on the ward is still refused first, as before.
+- The bed occupancy report counts a ward's beds as out only at the midnights the ward was out. A ward taken out before 0.207, with no time kept, still counts as out on every past day. A bed out inside a ward that is out counts once.
+- Ward data, not patient data. The audit trail still says `ward.active` with on or off.
 
-## Not built
+## Database
 
-- No targets for turnaround set by the clinic, no list of the orders past a target, no figures by ward or by who ordered, and the times are not yet in the clinic's own time zone.
+- `ward_closures`: one row per time out of use; the reason from the list; a time put back never before the time taken out; one open time per ward.
 
 ## Tests
 
-`tests.test_v207` (6 tests).
+`tests.test_v207` (5 tests).
 
 What was run: see the pull request.

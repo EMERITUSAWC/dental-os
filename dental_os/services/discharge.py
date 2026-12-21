@@ -1,7 +1,7 @@
 """Discharge summaries (version 0.109). When a person leaves a bed visit (an inpatient stay, a day case or an emergency), a clinician writes a
 discharge summary. The draft is filled from the record of the stay: when the person came and left and how, the wards and beds, the reason, the
 diagnoses (open problems and the diagnoses on treatments during the stay), operations finished in theatre, the medicines taken before admission
-with what was decided for each (from the medicines reconciliation, 0.202), the medicines given on the ward round with how many doses, and the
+with what was decided for each (from the medicines reconciliation, 0.203), the medicines given on the ward round with how many doses, and the
 latest early warning score. The clinician then writes the clinical summary, the medicines to continue and the follow-up, and a dentist or a
 manager saves it. It is kept as one of the person's letters, so it prints like any letter, and a visit has one summary. A list shows the stays
 that ended in the last 30 days with no summary yet.
@@ -81,7 +81,7 @@ def _medicines(db, cid, vid):
 
 
 def _before_admission(db, cid, vid):
-    """0.202: the medicines taken before admission, from the stay's medicines reconciliation, with what was decided for each."""
+    """0.203: the medicines taken before admission, from the stay's medicines reconciliation, with what was decided for each."""
     from . import medrec as MR
     rec = MR.live(db, cid, vid)
     if not rec:

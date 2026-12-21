@@ -672,7 +672,7 @@ def urgent_targets():
     return _do(work, "The targets are saved.", url_for("theatre.urgent_board"))
 
 
-# 0.196: surgical site infection checks
+# 0.197: surgical site infection checks
 def _ssi_do(work, done, back):
     db = get_db()
     try:

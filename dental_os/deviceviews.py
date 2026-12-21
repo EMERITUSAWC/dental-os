@@ -118,7 +118,7 @@ def strike(did):
                url_for("devices.visit", vid=row["visit_id"]))
 
 
-# 0.197: infections linked to lines and catheters
+# 0.198: infections linked to lines and catheters
 @bp.post("/devices/<int:did>/infection")
 @clinical_required
 def infection(did):

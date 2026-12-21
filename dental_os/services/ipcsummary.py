@@ -1,9 +1,9 @@
-"""Infection prevention summary by month (version 0.198).
+"""Infection prevention summary by month (version 0.199).
 
 One table for an infection prevention committee: for each month in a range of up to twelve, the new infection alerts (and how many began in
 hospital), operations and surgical site infections with the rate per 100 operations, infections linked to lines and catheters with device days
 and the rate per 1,000 device days, and hand hygiene opportunities with compliance. Each figure comes from that measure's own report
-(versions 0.193 to 0.197), so the numbers match the pages they come from. The range as a whole is given on the last row. A spreadsheet copy
+(versions 0.193 to 0.198), so the numbers match the pages they come from. The range as a whole is given on the last row. A spreadsheet copy
 can be downloaded. Nothing is stored and no person is named."""
 import csv
 import io

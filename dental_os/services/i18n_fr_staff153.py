@@ -1,4 +1,4 @@
-"""French for version 0.201: critical lab results passed on in time."""
+"""French for version 0.202: critical lab results passed on in time."""
 
 STAFF153 = {
     "%(n)s within %(t)s minutes.": "%(n)s dans les %(t)s minutes.",
