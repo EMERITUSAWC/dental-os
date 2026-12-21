@@ -5903,3 +5903,9 @@ CREATE TABLE IF NOT EXISTS ward_transfers (              -- 0.223: a request for
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_transfer_per_visit ON ward_transfers(visit_id) WHERE status = 'requested';
 CREATE INDEX IF NOT EXISTS idx_ward_transfers_open ON ward_transfers(clinic_id, status, requested_at);
+CREATE TABLE IF NOT EXISTS bed_charge_settings (         -- 0.224: whether a stay over a rate change is charged night by night at each night's rate
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  split_at_change INTEGER NOT NULL DEFAULT 0 CHECK (split_at_change IN (0,1)),
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
