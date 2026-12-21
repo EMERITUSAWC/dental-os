@@ -1,4 +1,4 @@
-# Import tools for Aukhenz HealthOS: the plan (not built)
+# Import tools for Aukhenz HealthOS: the plan (FHIR bulk export of people, allergies and diagnoses built in 0.230; the rest not built)
 
 Dental OS 0.91 can move a dental clinic in. A hospital moving to Aukhenz HealthOS brings far more. This is the plan; nothing here is built yet.
 
