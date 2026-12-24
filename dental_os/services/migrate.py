@@ -54,9 +54,9 @@ KINDS = {"patients": "Patients", "providers": "Dentists and hygienists", "codes"
          "treatment": "Treatment, done and planned", "appointments": "Appointments", "payments": "Payments", "adjustments": "Adjustments",
          "balances": "Opening balances", "recalls": "Recalls", "notes": "Notes and contact history", "allergies": "Allergies",
          "diagnoses": "Diagnoses (problem list)", "medicines": "Current medicines",
-         "results": "Lab results", "vitals": "Vital signs"}
+         "results": "Lab results", "vitals": "Vital signs", "visits": "Visits and ward stays"}
 ORDER = ("providers", "chairs", "codes", "patients", "appointments", "treatment", "payments", "adjustments", "balances", "recalls", "notes",
-         "allergies", "diagnoses", "medicines", "results", "vitals")
+         "allergies", "diagnoses", "medicines", "results", "vitals", "visits")
 
 # Plain column names for our own layout, and the other names people use for them.
 FIELDS = {
@@ -114,6 +114,12 @@ FIELDS = {
                "bp_diastolic": {"diastolic", "bp diastolic", "diastolic bp"}, "pulse": {"pulse", "heart rate", "hr"},
                "temperature_c": {"temperature", "temp", "temperature c"}, "spo2": {"spo2", "oxygen saturation", "sats"},
                "resp_rate": {"respiratory rate", "breathing rate", "rr", "resp rate"}, "other": {"other"}},
+    "visits": {"id": {"id", "visit id", "encounter id", "admission id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
+               "type": {"type", "visit type", "class", "encounter class"}, "status": {"status", "visit status"},
+               "start": {"start", "arrived", "admitted", "admission date", "start date", "date"},
+               "end": {"end", "left", "discharged", "discharge date", "end date"}, "ward": {"ward", "unit"}, "bed": {"bed", "bed number", "bed label"},
+               "triage": {"triage", "triage level", "manchester"}, "outcome": {"outcome", "disposition", "discharge disposition"},
+               "reason": {"reason", "complaint", "presenting complaint", "reason for visit"}},
     "diagnoses": {"id": {"id", "condition id", "diagnosis id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
                  "code": {"code", "icd10", "icd 10", "icd-10", "icd code", "diagnosis code"}, "title": {"title", "diagnosis", "description", "name"},
                  "onset": {"onset", "onset date", "start", "since"}, "status": {"status", "clinical status"},
@@ -122,7 +128,8 @@ FIELDS = {
 NEEDED = {"patients": ("id", "first_name", "last_name"), "providers": ("id",), "chairs": ("id", "name"), "codes": ("id", "code"),
           "treatment": ("patient_id", "status"), "appointments": ("patient_id", "start"), "payments": ("patient_id", "amount", "date"),
           "adjustments": ("patient_id", "amount", "date"), "balances": ("patient_id", "balance"), "recalls": ("patient_id", "due"),
-          "notes": ("patient_id", "note"), "allergies": ("patient_id", "allergy"), "diagnoses": ("patient_id", "code"), "medicines": ("patient_id", "medicine"), "results": ("patient_id", "code", "value"), "vitals": ("patient_id", "taken_at")}
+          "notes": ("patient_id", "note"), "allergies": ("patient_id", "allergy"), "diagnoses": ("patient_id", "code"), "medicines": ("patient_id", "medicine"), "results": ("patient_id", "code", "value"), "vitals": ("patient_id", "taken_at"),
+          "visits": ("patient_id", "start")}
 
 # Open Dental tables, recognised by two of their columns, and the kind each becomes.
 OPEN_DENTAL = [({"patnum", "lname", "fname"}, "patients"), ({"provnum", "abbr"}, "providers"), ({"codenum", "proccode"}, "codes"),
@@ -138,7 +145,8 @@ FILE_NAMES = {"patient": "patients", "patients": "patients", "provider": "provid
               "conditions": "diagnoses", "condition": "diagnoses", "diagnoses": "diagnoses",
               "medicines": "medicines", "medications": "medicines", "medicationstatement": "medicines",
               "medicationrequest": "medicines", "results": "results", "labresults": "results", "observation": "results",
-              "vitals": "vitals", "vitalsigns": "vitals"}
+              "vitals": "vitals", "vitalsigns": "vitals", "visits": "visits", "visit": "visits", "encounters": "visits",
+              "encounter": "visits", "admissions": "visits"}
 
 OD_PROC = {"1": "planned", "2": "done", "3": "existing", "4": "existing", "5": "referred", "6": "deleted", "7": "condition", "8": "planned",
            "tp": "planned", "c": "done", "ec": "existing", "eo": "existing", "r": "referred", "d": "deleted", "cn": "condition", "tpi": "planned"}
@@ -464,6 +472,7 @@ FHIR_TABLES = {
     "MedicationStatement": ("medicines.fhir", ["id", "patient_id", "medicine", "dose", "status"]),
     "MedicationRequest": ("medicines.fhir", ["id", "patient_id", "medicine", "dose", "status"]),
     "Observation": ("results.fhir", ["id", "patient_id", "code", "name", "value", "units", "ref_range", "flag", "status", "observed_at"]),
+    "Encounter": ("visits.fhir", ["id", "patient_id", "type", "status", "start", "end", "ward", "bed", "triage", "outcome", "reason"]),
 }
 VITALS_HEADER = ["id", "patient_id", "taken_at", "bp_systolic", "bp_diastolic", "pulse", "temperature_c", "spo2", "resp_rate", "other"]
 # The LOINC codes of the FHIR vital signs profile (hl7.org/fhir/observation-vitalsigns.html, read 21 December 2026). Oxygen saturation
@@ -471,6 +480,21 @@ VITALS_HEADER = ["id", "patient_id", "taken_at", "bp_systolic", "bp_diastolic", 
 VITAL_LOINC = {"8480-6": "bp_systolic", "8462-4": "bp_diastolic", "8867-4": "pulse", "8310-5": "temperature_c", "2708-6": "spo2",
                "59408-5": "spo2", "9279-1": "resp_rate"}
 VITAL_NO_PLACE = {"8302-2", "9843-4", "29463-7", "39156-5"}
+# 0.234: visits. The Encounter class codes are the v3 ActEncounterCode value set (terminology.hl7.org, read 24 December 2026); the outcome
+# codes are the discharge-disposition code system. Plain files may use the words instead. PRENC (pre-admission) is a visit still to come.
+VISIT_CLASS = {"amb": "outpatient", "ambulatory": "outpatient", "outpatient": "outpatient", "opd": "outpatient", "vr": "outpatient",
+               "virtual": "outpatient", "hh": "outpatient", "home health": "outpatient", "fld": "outpatient", "field": "outpatient",
+               "emer": "emergency", "emergency": "emergency", "ed": "emergency", "a&e": "emergency", "casualty": "emergency",
+               "imp": "inpatient", "acute": "inpatient", "nonac": "inpatient", "inpatient": "inpatient", "ipd": "inpatient",
+               "admission": "inpatient", "ss": "day_case", "short stay": "day_case", "obsenc": "day_case", "observation": "day_case",
+               "day case": "day_case", "day_case": "day_case", "prenc": None, "pre-admission": None}
+VISIT_DONE = {"finished", "completed", "complete", "discharged", "done", "left"}
+VISIT_OPEN = {"in-progress", "arrived", "triaged", "onleave", "in", "admitted", "current", "here"}
+VISIT_OUTCOME = {"home": "home", "alt-home": "home", "other-hcf": "transferred", "hosp": "transferred", "long": "transferred",
+                 "psy": "transferred", "rehab": "transferred", "snf": "transferred", "aadvice": "left_against_advice", "exp": "died",
+                 "transferred": "transferred", "referred": "referred", "died": "died", "dead": "died", "left against advice": "left_against_advice",
+                 "absconded": "left_against_advice", "discharged home": "home", "admitted": "admitted"}
+OUTCOME_NOT_GIVEN = "From the old system. The outcome was not given there."
 ICD10_SYSTEMS = ("http://hl7.org/fhir/sid/icd-10", "http://hl7.org/fhir/sid/icd-10-cm", "http://hl7.org/fhir/sid/icd-10-who")
 
 
@@ -571,6 +595,42 @@ def _fhir_observation(r):
             _txt(r.get("status")), _txt(r.get("effectiveDateTime")) or _txt(r.get("issued"))]
 
 
+def _loc_id(ref):
+    m = re.search(r"(?:^|/)Location/([A-Za-z0-9\-.]{1,64})$", _txt(ref.get("reference")) if isinstance(ref, dict) else "")
+    return m.group(1) if m else ""
+
+
+def _fhir_encounter(r, places):
+    """One visit. `places` is {Location id: (name, physical type code, part of id)} from the Location resources in the export. The ward
+    and bed are taken from the location the person is in now (status active), else the last one listed."""
+    cls = r.get("class") if isinstance(r.get("class"), dict) else {}
+    period = r.get("period") if isinstance(r.get("period"), dict) else {}
+    hosp = r.get("hospitalization") if isinstance(r.get("hospitalization"), dict) else {}
+    outcome = next((_txt(cd.get("code")) for cd in _codings(hosp.get("dischargeDisposition")) if _txt(cd.get("code"))), "")
+    reason = next((_concept(c) for c in r.get("reasonCode") or [] if _concept(c)), "")
+    locs = [x for x in r.get("location") or [] if isinstance(x, dict)]
+    now = [x for x in locs if x.get("status") == "active"] or locs[-1:]
+    ward = bed = ""
+    for x in now:
+        lid = _loc_id(x.get("location"))
+        name, kind, parent = places.get(lid, ("", "", ""))
+        name = name or _txt((x.get("location") or {}).get("display"))
+        kind = next((_txt(cd.get("code")) for cd in _codings(x.get("physicalType")) if _txt(cd.get("code"))), "") or kind
+        if kind == "bd":
+            bed = bed or name
+            seen = set()
+            while parent and parent not in seen and not ward:
+                seen.add(parent)
+                pname, pkind, parent2 = places.get(parent, ("", "", ""))
+                if pkind == "wa":
+                    ward = pname
+                parent = parent2
+        elif kind == "wa" or (not kind and not ward):
+            ward = name
+    return [_txt(r.get("id")), _ref(r.get("subject")), _txt(cls.get("code")), _txt(r.get("status")), _txt(period.get("start")),
+            _txt(period.get("end")), ward, bed, "", outcome, reason]
+
+
 def _fhir_vitals(r):
     """A vital signs observation as one row of readings, or None when it is not one."""
     cats = [cd for c in r.get("category") or [] for cd in _codings(c)]
@@ -605,6 +665,16 @@ def _fhir(parts):
     """[(file name, text)] of NDJSON to tables: one for each kind read, and one listing the kinds that were not read."""
     rows = {k: [] for k in FHIR_TABLES}
     other, vitals = {}, []
+    places = {}                                     # Location resources, read first so a visit can find its ward and bed
+    for name, text in parts:
+        for line in text.splitlines():
+            try:
+                res = json.loads(line) if '"Location"' in line else None
+            except ValueError:
+                res = None
+            if isinstance(res, dict) and res.get("resourceType") == "Location" and _txt(res.get("id")):
+                kind = next((_txt(cd.get("code")) for cd in _codings(res.get("physicalType")) if _txt(cd.get("code"))), "")
+                places[_txt(res["id"])] = (_txt(res.get("name")), kind, _loc_id(res.get("partOf")))
     for name, text in parts:
         for n, line in enumerate(text.splitlines(), start=1):
             if not line.strip():
@@ -614,12 +684,14 @@ def _fhir(parts):
             except ValueError:
                 raise MigrateError(f"Line {n} of {name} is not a FHIR resource. Check the export is complete.")
             kind = res.get("resourceType") if isinstance(res, dict) else None
-            row = _FHIR_ROW[kind](res) if kind in rows else None
+            row = (_fhir_encounter(res, places) if kind == "Encounter" else _FHIR_ROW[kind](res)) if kind in rows else None
             vital = _fhir_vitals(res) if kind == "Observation" and row is None else None
             if row is not None:
                 rows[kind].append(row)
             elif vital is not None:
                 vitals.append(vital)
+            elif kind == "Location":
+                continue                            # read above, to place visits
             elif kind == "Observation":
                 other["Observation (not a lab result)"] = other.get("Observation (not a lab result)", 0) + 1
             else:
@@ -795,6 +867,7 @@ class _Run:
         self.already = {k: 0 for k in KINDS}
         self.problems = []
         self.no_phone = 0
+        self.no_bed = 0                        # 0.234: people still on a ward who came in without a bed
         self.cache = {}
         self.kind = None
         self.tally = {k: {"read": 0, "matched": 0, "left_out": {}, "problems": 0} for k in KINDS}
@@ -1396,12 +1469,99 @@ class _Run:
             self.remember("vitals", sid, pid)
             self.counts["vitals"] += 1
 
+    def visits(self):
+        """0.234. A finished visit comes in as history. A person still on a ward or in a day unit in the old system comes in as here now, and
+        is put in the bed of the same name on the ward of the same name when it is free; the bed stay starts at the move, so the nights before
+        it stay on the old system's bill. Nothing is sent to other systems. A visit still open as an outpatient or emergency one is listed to
+        finish in the old system or register here by hand, because a waiting list cannot be rebuilt from an export."""
+        now = now_local(self.clinic["timezone"]).strftime("%Y-%m-%d %H:%M")
+        for f, line, r in self.records("visits"):
+            sid = r.get("id") or f"{r.get('patient_id')}:{r.get('start')}"
+            if self.link("visits", sid):
+                self.already["visits"] += 1
+                continue
+            pid = self._patient(f, line, r)
+            if not pid:
+                continue
+            status = (r.get("status") or "finished").strip().lower()
+            if status in ("cancelled", "entered-in-error", "no show", "no-show"):
+                self.skip("Visits cancelled or entered in error")
+                continue
+            if status in ("planned", "booked") or status not in VISIT_DONE | VISIT_OPEN:
+                self.skip("Visits still to come or with an unknown status")
+                continue
+            word = (r.get("type") or "").strip().lower()
+            if word not in VISIT_CLASS:
+                self.problem(f["name"], line, "A visit whose kind is not known. Give outpatient, day case, inpatient or emergency.")
+                continue
+            kind = VISIT_CLASS[word]
+            if kind is None:
+                self.skip("Visits still to come or with an unknown status")
+                continue
+            start, end = (r.get("start") or "").strip(), (r.get("end") or "").strip()
+            day = _date(start, self.order)
+            if not day:
+                self.problem(f["name"], line, "A visit with no start date.")
+                continue
+            arrived = day + " " + (_time(start) or "00:00")
+            left = (_date(end, self.order) + " " + (_time(end) or "00:00")) if _date(end, self.order) else None
+            if left and left < arrived:
+                self.problem(f["name"], line, "A visit that ends before it starts.")
+                continue
+            ward, bed = (r.get("ward") or "").strip()[:80], (r.get("bed") or "").strip()[:40]
+            place = (ward + (", " if ward and bed else "") + bed)[:120]
+            triage = None
+            if kind == "emergency":
+                try:
+                    triage = int((r.get("triage") or "").strip())
+                except ValueError:
+                    triage = None
+                if triage not in (1, 2, 3, 4, 5):
+                    self.skip("Emergency visits with no triage level from 1 to 5")
+                    continue
+            reason = (r.get("reason") or "").strip()[:200]
+            if status in VISIT_DONE:
+                if not left:
+                    self.problem(f["name"], line, "A finished visit with no end time.")
+                    continue
+                said = (r.get("outcome") or "").strip().lower()
+                outcome = VISIT_OUTCOME.get(said)
+                if outcome == "admitted" and kind != "emergency":
+                    outcome = None
+                vid = self.db.execute("""INSERT INTO visits(clinic_id, patient_id, visit_type, status, reason, location, triage_level, arrived_at,
+                                         ended_at, disposition, note, created_by) VALUES (?,?,?,'finished',?,?,?,?,?,?,?,?)""",
+                                      (self.cid, pid, kind, reason, place, triage, arrived, left, outcome or "home",
+                                       "From the old system" if outcome else OUTCOME_NOT_GIVEN, self.user_id)).lastrowid
+            else:
+                if kind in ("outpatient", "emergency"):
+                    self.problem(f["name"], line, "An outpatient or emergency visit still open in the old system. Finish it there or register it here by hand.")
+                    continue
+                if self.db.execute("SELECT 1 FROM visits WHERE clinic_id = ? AND patient_id = ? AND visit_type = ? AND status = 'in'",
+                                   (self.cid, pid, kind)).fetchone():
+                    self.problem(f["name"], line, "This person already has a visit open here of the same kind.")
+                    continue
+                vid = self.db.execute("""INSERT INTO visits(clinic_id, patient_id, visit_type, status, reason, location, arrived_at, note, created_by)
+                                         VALUES (?,?,?,'in',?,?,?,?,?)""",
+                                      (self.cid, pid, kind, reason, place, arrived, "From the old system", self.user_id)).lastrowid
+                free = self.db.execute("""SELECT b.id FROM beds b JOIN wards w ON w.id = b.ward_id
+                                          WHERE b.clinic_id = ? AND w.active = 1 AND b.active = 1 AND b.needs_cleaning = 0
+                                            AND LOWER(w.name) = LOWER(?) AND LOWER(b.label) = LOWER(?)
+                                            AND NOT EXISTS (SELECT 1 FROM bed_stays s WHERE s.bed_id = b.id AND s.ended_at IS NULL)""",
+                                       (self.cid, ward, bed)).fetchone() if ward and bed else None
+                if free:
+                    self.db.execute("INSERT INTO bed_stays(clinic_id, visit_id, bed_id, started_at, created_by) VALUES (?,?,?,?,?)",
+                                    (self.cid, vid, free["id"], max(now, arrived), self.user_id))
+                else:
+                    self.no_bed += 1
+            self.remember("visits", sid, vid)
+            self.counts["visits"] += 1
+
     def go(self):
         for kind in ORDER:
             self.kind = kind
             getattr(self, kind)()
         self.problems.sort(key=lambda p: 0 if p["kind"] == "allergies" else 1)                      # an allergy that cannot be read comes first
-        return {"counts": self.counts, "already": self.already, "skipped": self.skipped, "problems": self.problems, "no_phone": self.no_phone,
+        return {"counts": self.counts, "already": self.already, "skipped": self.skipped, "problems": self.problems, "no_phone": self.no_phone, "no_bed": self.no_bed,
                 "problem_total": sum(t["problems"] for t in self.tally.values()), "matched": self.tally["patients"]["matched"],
                 "possible": self.possible, "count": self.reconcile(), "left_files": self.left_files(),
                 "files": [{k: v for k, v in f.items() if k != "header"} | {"header": f["header"][:60]} for f in self.info]}
