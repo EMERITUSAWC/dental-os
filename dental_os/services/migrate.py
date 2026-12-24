@@ -33,6 +33,8 @@ was, with its own dates, and the books-closed date does not apply to it. No web 
                 or could not be read. "Not accounted for" should always be 0.
   The file      its SHA-256 and size are kept and written to the activity log when it is uploaded, and checked again before
                 each preview and import, so a changed file is refused. It is never changed, and it is deleted when the run ends."""
+import base64
+import binascii
 import csv
 import datetime
 import gzip
@@ -54,9 +56,10 @@ KINDS = {"patients": "Patients", "providers": "Dentists and hygienists", "codes"
          "treatment": "Treatment, done and planned", "appointments": "Appointments", "payments": "Payments", "adjustments": "Adjustments",
          "balances": "Opening balances", "recalls": "Recalls", "notes": "Notes and contact history", "allergies": "Allergies",
          "diagnoses": "Diagnoses (problem list)", "medicines": "Current medicines",
-         "results": "Lab results", "vitals": "Vital signs", "visits": "Visits and ward stays"}
+         "results": "Lab results", "vitals": "Vital signs", "visits": "Visits and ward stays",
+         "imaging": "Imaging reports"}
 ORDER = ("providers", "chairs", "codes", "patients", "appointments", "treatment", "payments", "adjustments", "balances", "recalls", "notes",
-         "allergies", "diagnoses", "medicines", "results", "vitals", "visits")
+         "allergies", "diagnoses", "medicines", "results", "vitals", "visits", "imaging")
 
 # Plain column names for our own layout, and the other names people use for them.
 FIELDS = {
@@ -120,6 +123,10 @@ FIELDS = {
                "end": {"end", "left", "discharged", "discharge date", "end date"}, "ward": {"ward", "unit"}, "bed": {"bed", "bed number", "bed label"},
                "triage": {"triage", "triage level", "manchester"}, "outcome": {"outcome", "disposition", "discharge disposition"},
                "reason": {"reason", "complaint", "presenting complaint", "reason for visit"}},
+    "imaging": {"id": {"id", "report id", "imaging id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
+                "exam": {"exam", "study", "examination", "test"}, "modality": {"modality", "kind", "type"},
+                "done_at": {"date", "done", "done at", "study date", "performed", "reported"}, "status": {"status"},
+                "report": {"report", "findings", "conclusion", "impression", "result"}},
     "diagnoses": {"id": {"id", "condition id", "diagnosis id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
                  "code": {"code", "icd10", "icd 10", "icd-10", "icd code", "diagnosis code"}, "title": {"title", "diagnosis", "description", "name"},
                  "onset": {"onset", "onset date", "start", "since"}, "status": {"status", "clinical status"},
@@ -129,7 +136,7 @@ NEEDED = {"patients": ("id", "first_name", "last_name"), "providers": ("id",), "
           "treatment": ("patient_id", "status"), "appointments": ("patient_id", "start"), "payments": ("patient_id", "amount", "date"),
           "adjustments": ("patient_id", "amount", "date"), "balances": ("patient_id", "balance"), "recalls": ("patient_id", "due"),
           "notes": ("patient_id", "note"), "allergies": ("patient_id", "allergy"), "diagnoses": ("patient_id", "code"), "medicines": ("patient_id", "medicine"), "results": ("patient_id", "code", "value"), "vitals": ("patient_id", "taken_at"),
-          "visits": ("patient_id", "start")}
+          "visits": ("patient_id", "start"), "imaging": ("patient_id", "report")}
 
 # Open Dental tables, recognised by two of their columns, and the kind each becomes.
 OPEN_DENTAL = [({"patnum", "lname", "fname"}, "patients"), ({"provnum", "abbr"}, "providers"), ({"codenum", "proccode"}, "codes"),
@@ -146,7 +153,8 @@ FILE_NAMES = {"patient": "patients", "patients": "patients", "provider": "provid
               "medicines": "medicines", "medications": "medicines", "medicationstatement": "medicines",
               "medicationrequest": "medicines", "results": "results", "labresults": "results", "observation": "results",
               "vitals": "vitals", "vitalsigns": "vitals", "visits": "visits", "visit": "visits", "encounters": "visits",
-              "encounter": "visits", "admissions": "visits"}
+              "encounter": "visits", "admissions": "visits", "imaging": "imaging", "imagingreports": "imaging", "radiology": "imaging",
+              "diagnosticreport": "imaging"}
 
 OD_PROC = {"1": "planned", "2": "done", "3": "existing", "4": "existing", "5": "referred", "6": "deleted", "7": "condition", "8": "planned",
            "tp": "planned", "c": "done", "ec": "existing", "eo": "existing", "r": "referred", "d": "deleted", "cn": "condition", "tpi": "planned"}
@@ -472,6 +480,7 @@ FHIR_TABLES = {
     "MedicationStatement": ("medicines.fhir", ["id", "patient_id", "medicine", "dose", "status"]),
     "MedicationRequest": ("medicines.fhir", ["id", "patient_id", "medicine", "dose", "status"]),
     "Observation": ("results.fhir", ["id", "patient_id", "code", "name", "value", "units", "ref_range", "flag", "status", "observed_at"]),
+    "DiagnosticReport": ("imaging reports.fhir", ["id", "patient_id", "exam", "modality", "done_at", "status", "report"]),
     "Encounter": ("visits.fhir", ["id", "patient_id", "type", "status", "start", "end", "ward", "bed", "triage", "outcome", "reason"]),
 }
 VITALS_HEADER = ["id", "patient_id", "taken_at", "bp_systolic", "bp_diastolic", "pulse", "temperature_c", "spo2", "resp_rate", "other"]
@@ -494,6 +503,15 @@ VISIT_OUTCOME = {"home": "home", "alt-home": "home", "other-hcf": "transferred",
                  "psy": "transferred", "rehab": "transferred", "snf": "transferred", "aadvice": "left_against_advice", "exp": "died",
                  "transferred": "transferred", "referred": "referred", "died": "died", "dead": "died", "left against advice": "left_against_advice",
                  "absconded": "left_against_advice", "discharged home": "home", "admitted": "admitted"}
+# 0.235: imaging reports. A DiagnosticReport is an imaging one when its category is an imaging section of the v2-0074 diagnostic service
+# section codes (terminology.hl7.org, version 5.3.0, read 24 December 2026). Other reports (laboratory ones) are counted, because their
+# results come in from the Observations.
+IMAGING_SECTION = {"RX": "xray", "XRC": "xray", "CT": "ct", "NMR": "mri", "RUS": "ultrasound", "OUS": "ultrasound", "VUS": "ultrasound",
+                   "CUS": "ultrasound", "RAD": "other", "IMG": "other", "NMS": "other"}
+IMAGING_WORDS = {"x-ray": "xray", "xray": "xray", "x ray": "xray", "radiograph": "xray", "opg": "opg", "panoramic": "opg", "cbct": "cbct",
+                 "cone beam ct": "cbct", "ct": "ct", "cat scan": "ct", "mri": "mri", "ultrasound": "ultrasound", "scan": "other", "other": "other"}
+REPORT_CAP = 20000          # characters of a report kept; a longer one is cut and says so
+CUT_NOTE = "The rest of this report is in the old system."
 OUTCOME_NOT_GIVEN = "From the old system. The outcome was not given there."
 ICD10_SYSTEMS = ("http://hl7.org/fhir/sid/icd-10", "http://hl7.org/fhir/sid/icd-10-cm", "http://hl7.org/fhir/sid/icd-10-who")
 
@@ -631,6 +649,25 @@ def _fhir_encounter(r, places):
             _txt(period.get("end")), ward, bed, "", outcome, reason]
 
 
+def _fhir_report(r):
+    """An imaging report, or None for any other kind of DiagnosticReport. The report is the conclusion and any plain text attached."""
+    codes = [_txt(cd.get("code")).upper() for c in r.get("category") or [] for cd in _codings(c)]
+    section = next((c for c in codes if c in IMAGING_SECTION), None)
+    if not section:
+        return None
+    parts = [_txt(r.get("conclusion"))]
+    for form in r.get("presentedForm") or []:
+        if isinstance(form, dict) and _txt(form.get("contentType")).lower().startswith("text/plain") and _txt(form.get("data")):
+            try:
+                parts.append(base64.b64decode(form["data"], validate=True).decode("utf-8").strip())
+            except (binascii.Error, ValueError):
+                pass
+    report = "\n\n".join(p for p in parts if p)
+    return [_txt(r.get("id")), _ref(r.get("subject")), _concept(r.get("code")), IMAGING_SECTION[section],
+            _txt(r.get("effectiveDateTime")) or _txt((r.get("effectivePeriod") or {}).get("start") if isinstance(r.get("effectivePeriod"), dict) else "") or _txt(r.get("issued")),
+            _txt(r.get("status")), report]
+
+
 def _fhir_vitals(r):
     """A vital signs observation as one row of readings, or None when it is not one."""
     cats = [cd for c in r.get("category") or [] for cd in _codings(c)]
@@ -658,7 +695,8 @@ def _fhir_vitals(r):
 
 
 _FHIR_ROW = {"Patient": _fhir_patient, "AllergyIntolerance": _fhir_allergy, "Condition": _fhir_condition, "MedicationStatement": _fhir_medicine,
-             "MedicationRequest": _fhir_medicine, "Observation": _fhir_observation}
+             "MedicationRequest": _fhir_medicine, "Observation": _fhir_observation,
+             "DiagnosticReport": _fhir_report}
 
 
 def _fhir(parts):
@@ -692,6 +730,9 @@ def _fhir(parts):
                 vitals.append(vital)
             elif kind == "Location":
                 continue                            # read above, to place visits
+            elif kind == "DiagnosticReport":
+                other["DiagnosticReport (not imaging: its results come from the Observations)"] = other.get(
+                    "DiagnosticReport (not imaging: its results come from the Observations)", 0) + 1
             elif kind == "Observation":
                 other["Observation (not a lab result)"] = other.get("Observation (not a lab result)", 0) + 1
             else:
@@ -1555,6 +1596,41 @@ class _Run:
                     self.no_bed += 1
             self.remember("visits", sid, vid)
             self.counts["visits"] += 1
+
+    def imaging(self):
+        """0.235. An imaging report from the old system comes in as history on the person's imaging page: no order, no charge and no review
+        step. A report not final, or entered in error or cancelled, is left out and counted."""
+        status_map = {"final": "final", "amended": "corrected", "corrected": "corrected", "appended": "corrected"}
+        for f, line, r in self.records("imaging"):
+            sid = r.get("id") or f"{r.get('patient_id')}:{r.get('done_at')}:{(r.get('exam') or '')[:40]}"
+            if self.link("imaging", sid):
+                self.already["imaging"] += 1
+                continue
+            pid = self._patient(f, line, r)
+            if not pid:
+                continue
+            said = (r.get("status") or "final").strip().lower()
+            if said in ("cancelled", "entered-in-error"):
+                self.skip("Imaging reports cancelled or entered in error")
+                continue
+            if said not in status_map:
+                self.skip("Imaging reports not final")
+                continue
+            report = (r.get("report") or "").strip()
+            if not report:
+                self.problem(f["name"], line, "An imaging report with no words in it.")
+                continue
+            modality = (r.get("modality") or "").strip()
+            modality = modality if modality in IMAGING_SECTION.values() else IMAGING_WORDS.get(modality.lower(), "other")
+            when = (r.get("done_at") or "").strip()
+            day = _date(when, self.order)
+            self.db.execute("""INSERT INTO old_imaging_reports(clinic_id, patient_id, exam, modality, done_at, status, report, created_by)
+                               VALUES (?,?,?,?,?,?,?,?)""",
+                            (self.cid, pid, (r.get("exam") or "").strip()[:200], modality,
+                             (day + " " + (_time(when) or "00:00")) if day else None, status_map[said],
+                             report if len(report) <= REPORT_CAP else report[:REPORT_CAP] + "\n[" + CUT_NOTE + "]", self.user_id))
+            self.remember("imaging", sid, pid)
+            self.counts["imaging"] += 1
 
     def go(self):
         for kind in ORDER:
