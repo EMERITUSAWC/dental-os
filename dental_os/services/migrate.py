@@ -56,10 +56,10 @@ KINDS = {"patients": "Patients", "providers": "Dentists and hygienists", "codes"
          "treatment": "Treatment, done and planned", "appointments": "Appointments", "payments": "Payments", "adjustments": "Adjustments",
          "balances": "Opening balances", "recalls": "Recalls", "notes": "Notes and contact history", "allergies": "Allergies",
          "diagnoses": "Diagnoses (problem list)", "medicines": "Current medicines",
-         "results": "Lab results", "vitals": "Vital signs", "visits": "Visits and ward stays",
+         "results": "Lab results", "vitals": "Vital signs", "beds": "Wards and beds", "visits": "Visits and ward stays",
          "imaging": "Imaging reports"}
 ORDER = ("providers", "chairs", "codes", "patients", "appointments", "treatment", "payments", "adjustments", "balances", "recalls", "notes",
-         "allergies", "diagnoses", "medicines", "results", "vitals", "visits", "imaging")
+         "allergies", "diagnoses", "medicines", "results", "vitals", "beds", "visits", "imaging")
 
 # Plain column names for our own layout, and the other names people use for them.
 FIELDS = {
@@ -123,6 +123,8 @@ FIELDS = {
                "end": {"end", "left", "discharged", "discharge date", "end date"}, "ward": {"ward", "unit"}, "bed": {"bed", "bed number", "bed label"},
                "triage": {"triage", "triage level", "manchester"}, "outcome": {"outcome", "disposition", "discharge disposition"},
                "reason": {"reason", "complaint", "presenting complaint", "reason for visit"}},
+    "beds": {"id": {"id", "location id", "bed id"}, "ward": {"ward", "ward name", "unit"}, "bed": {"bed", "bed label", "bed number", "bed name"},
+             "status": {"status"}},
     "imaging": {"id": {"id", "report id", "imaging id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
                 "exam": {"exam", "study", "examination", "test"}, "modality": {"modality", "kind", "type"},
                 "done_at": {"date", "done", "done at", "study date", "performed", "reported"}, "status": {"status"},
@@ -136,7 +138,7 @@ NEEDED = {"patients": ("id", "first_name", "last_name"), "providers": ("id",), "
           "treatment": ("patient_id", "status"), "appointments": ("patient_id", "start"), "payments": ("patient_id", "amount", "date"),
           "adjustments": ("patient_id", "amount", "date"), "balances": ("patient_id", "balance"), "recalls": ("patient_id", "due"),
           "notes": ("patient_id", "note"), "allergies": ("patient_id", "allergy"), "diagnoses": ("patient_id", "code"), "medicines": ("patient_id", "medicine"), "results": ("patient_id", "code", "value"), "vitals": ("patient_id", "taken_at"),
-          "visits": ("patient_id", "start"), "imaging": ("patient_id", "report")}
+          "visits": ("patient_id", "start"), "imaging": ("patient_id", "report"), "beds": ("ward",)}
 
 # Open Dental tables, recognised by two of their columns, and the kind each becomes.
 OPEN_DENTAL = [({"patnum", "lname", "fname"}, "patients"), ({"provnum", "abbr"}, "providers"), ({"codenum", "proccode"}, "codes"),
@@ -154,7 +156,7 @@ FILE_NAMES = {"patient": "patients", "patients": "patients", "provider": "provid
               "medicationrequest": "medicines", "results": "results", "labresults": "results", "observation": "results",
               "vitals": "vitals", "vitalsigns": "vitals", "visits": "visits", "visit": "visits", "encounters": "visits",
               "encounter": "visits", "admissions": "visits", "imaging": "imaging", "imagingreports": "imaging", "radiology": "imaging",
-              "diagnosticreport": "imaging"}
+              "diagnosticreport": "imaging", "beds": "beds", "wards": "beds", "wardsandbeds": "beds", "location": "beds", "locations": "beds"}
 
 OD_PROC = {"1": "planned", "2": "done", "3": "existing", "4": "existing", "5": "referred", "6": "deleted", "7": "condition", "8": "planned",
            "tp": "planned", "c": "done", "ec": "existing", "eo": "existing", "r": "referred", "d": "deleted", "cn": "condition", "tpi": "planned"}
@@ -703,7 +705,7 @@ def _fhir(parts):
     """[(file name, text)] of NDJSON to tables: one for each kind read, and one listing the kinds that were not read."""
     rows = {k: [] for k in FHIR_TABLES}
     other, vitals = {}, []
-    places = {}                                     # Location resources, read first so a visit can find its ward and bed
+    places, live = {}, {}                           # Location resources, read first so a visit can find its ward and bed
     for name, text in parts:
         for line in text.splitlines():
             try:
@@ -713,6 +715,7 @@ def _fhir(parts):
             if isinstance(res, dict) and res.get("resourceType") == "Location" and _txt(res.get("id")):
                 kind = next((_txt(cd.get("code")) for cd in _codings(res.get("physicalType")) if _txt(cd.get("code"))), "")
                 places[_txt(res["id"])] = (_txt(res.get("name")), kind, _loc_id(res.get("partOf")))
+                live[_txt(res["id"])] = _txt(res.get("status"))
     for name, text in parts:
         for n, line in enumerate(text.splitlines(), start=1):
             if not line.strip():
@@ -745,6 +748,22 @@ def _fhir(parts):
     out = [(name, header, got) for name, (header, got) in merged.items()]
     if vitals:
         out.append(("vital signs.fhir", VITALS_HEADER, vitals))
+    beds = []                                       # 0.236: wards and beds, from the Location resources
+    for lid, (lname, lkind, parent) in places.items():
+        if lkind == "wa":
+            beds.append([lid, lname, "", live[lid]])
+        elif lkind == "bd":
+            ward, seen = "", set()
+            while parent and parent not in seen and not ward:
+                seen.add(parent)
+                pname, pkind, parent2 = places.get(parent, ("", "", ""))
+                ward = pname if pkind == "wa" else ""
+                parent = parent2
+            beds.append([lid, ward, lname, live[lid]])
+        else:
+            other["Location (not a ward or bed)"] = other.get("Location (not a ward or bed)", 0) + 1
+    if beds:
+        out.append(("wards and beds.fhir", ["id", "ward", "bed", "status"], beds))
     if other:
         out.append(("other resources.fhir", ["resource type", "count"], [[k, str(v)] for k, v in sorted(other.items())]))
     return out
@@ -1509,6 +1528,40 @@ class _Run:
                                             [self.cid, pid, stamp] + list(vals.values()) + ["From the old system", self.user_id]).lastrowid
             self.remember("vitals", sid, pid)
             self.counts["vitals"] += 1
+
+    def beds(self):
+        """0.236. Wards and beds from the old system, so people still on a ward can be put in their bed (0.234). A ward or bed already here
+        with the same name (whatever the case) is used, not made twice. A new ward is a general ward: change the kind on the ward set-up page.
+        Wards and beds no longer in use in the old system are left out and counted."""
+        rows = sorted(self.records("beds"), key=lambda t: 0 if not (t[2].get("bed") or "").strip() else 1)    # wards before their beds
+        for f, line, r in rows:
+            ward, bed = (r.get("ward") or "").strip(), (r.get("bed") or "").strip()
+            sid = r.get("id") or f"{ward}:{bed}"
+            if self.link("beds", sid):
+                self.already["beds"] += 1
+                continue
+            if (r.get("status") or "active").strip().lower() in ("inactive", "suspended", "closed"):
+                self.skip("Wards and beds no longer in use")
+                continue
+            if not ward:
+                self.problem(f["name"], line, "A bed with no ward.")
+                continue
+            if len(ward) > 60 or len(bed) > 20:
+                self.problem(f["name"], line, "A ward name over 60 characters or a bed label over 20.")
+                continue
+            w = self.db.execute("SELECT id FROM wards WHERE clinic_id = ? AND LOWER(name) = LOWER(?)", (self.cid, ward)).fetchone()
+            wid = w["id"] if w else self.db.execute("INSERT INTO wards(clinic_id, name, kind) VALUES (?,?, 'general')", (self.cid, ward)).lastrowid
+            new = not w
+            made = wid
+            if bed:
+                b = self.db.execute("SELECT id FROM beds WHERE clinic_id = ? AND ward_id = ? AND LOWER(label) = LOWER(?)", (self.cid, wid, bed)).fetchone()
+                made = b["id"] if b else self.db.execute("INSERT INTO beds(clinic_id, ward_id, label) VALUES (?,?,?)", (self.cid, wid, bed)).lastrowid
+                new = not b
+            self.remember("beds", sid, made)
+            if new:
+                self.counts["beds"] += 1
+            else:
+                self.already["beds"] += 1
 
     def visits(self):
         """0.234. A finished visit comes in as history. A person still on a ward or in a day unit in the old system comes in as here now, and

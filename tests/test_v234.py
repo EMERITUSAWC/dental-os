@@ -36,7 +36,9 @@ def loc(lid, name, kind, part=None):
 PATIENTS = nd({"resourceType": "Patient", "id": "p1", "name": [{"family": "Darko", "given": ["Abena"]}], "birthDate": "1980-02-02"},
               {"resourceType": "Patient", "id": "p2", "name": [{"family": "Boateng", "given": ["Yaw"]}], "birthDate": "1975-05-05"},
               {"resourceType": "Patient", "id": "p3", "name": [{"family": "Asante", "given": ["Efua"]}], "birthDate": "1990-09-09"})
-PLACES = nd(loc("w1", "Ward A", "wa"), loc("b1", "A3", "bd", part="w1"), loc("w2", "Ward B", "wa"), loc("b2", "B9", "bd", part="w2"))
+PLACES = nd(loc("w1", "Ward A", "wa"), loc("b1", "A3", "bd", part="w1"))
+BD = {"coding": [{"system": LT, "code": "bd"}]}
+WA = {"coding": [{"system": LT, "code": "wa"}]}
 VISITS = nd(
     enc("e1", "AMB", "finished", "2024-03-01T09:00:00Z", "2024-03-01T09:40:00Z", reason="Cough"),
     enc("e2", "IMP", "finished", "2024-04-01T10:00:00Z", "2024-04-05T12:00:00Z", outcome="exp"),
@@ -44,7 +46,8 @@ VISITS = nd(
     enc("e4", "IMP", "in-progress", "2026-12-20T07:30:00Z", locs=[
         {"location": {"reference": "Location/b9"}, "status": "completed"},
         {"location": {"reference": "Location/b1"}, "status": "active"}]),
-    enc("e5", "IMP", "in-progress", "2026-12-21T11:00:00Z", locs=[{"location": {"reference": "Location/b2"}, "status": "active"}], pat="p2"),
+    enc("e5", "IMP", "in-progress", "2026-12-21T11:00:00Z", locs=[{"location": {"display": "B9"}, "physicalType": BD, "status": "active"},
+                                                                  {"location": {"display": "Ward B"}, "physicalType": WA, "status": "active"}], pat="p2"),
     enc("e6", "EMER", "finished", "2024-06-01T01:00:00Z", "2024-06-01T03:00:00Z"),
     enc("e7", "AMB", "in-progress", "2026-12-23T09:00:00Z", pat="p3"),
     enc("e8", "AMB", "planned", "2027-01-10T09:00:00Z"),
