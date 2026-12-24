@@ -56,7 +56,7 @@ VISITS = nd(
 )
 
 
-class Visits(Move):
+class Setup(Move):
     def setUp(self):
         super().setUp()
         c = self.c()
@@ -70,6 +70,8 @@ class Visits(Move):
     def pid(self, first):
         return self.conn.execute("SELECT id FROM patients WHERE first_name = ?", (first,)).fetchone()[0]
 
+
+class Visits(Setup):
     def test_read_into_a_table(self):
         tables = {f[0]: f[2] for f in self.files()}
         rows = tables["visits.fhir"]
@@ -182,3 +184,32 @@ class Visits(Move):
                                ("inpatient", "in", None, "", "2026-12-20 10:00", None)])
         self.assertEqual(self.count("bed_stays"), 1)                                             # names match whatever the case
         self.assertEqual(res["no_bed"], 0)
+
+
+class Edges(Setup):
+    def test_an_unknown_status_is_left_out(self):
+        res = MI.run(self.conn, self.c(), 1, self.files(nd(enc("u1", "IMP", "unknown", "2026-12-20T07:30:00Z"))), keep=True)
+        self.balanced(res)
+        self.assertEqual(res["skipped"], {"Visits still to come or with an unknown status": 1})
+        self.assertEqual(self.count("visits"), 0)
+
+    def test_a_place_with_no_type_is_taken_as_the_ward(self):
+        tables = {f[0]: f[2] for f in self.files(nd(enc("u2", "IMP", "in-progress", "2026-12-20T07:30:00Z",
+                                                         locs=[{"location": {"display": "Ward C"}, "status": "active"}])))}
+        self.assertEqual(tables["visits.fhir"][0][6:8], ["Ward C", ""])
+
+    def test_admitted_is_only_an_outcome_of_an_emergency_visit(self):
+        files = MI.files_in("all.zip", zipped({"patients.csv": "ID,First name,Last name\n9,Esi,Owusu\n",
+                                               "visits.csv": "Patient ID,Type,Status,Start,End,Outcome\n9,Inpatient,Finished,05/03/2024 14:20,07/03/2024 10:00,Admitted\n"}))
+        MI.run(self.conn, self.c(), 1, files, keep=True)
+        r = self.conn.execute("SELECT disposition, note FROM visits").fetchone()
+        self.assertEqual((r["disposition"], r["note"]), ("home", MI.OUTCOME_NOT_GIVEN))
+
+    def test_a_closed_ward_or_bed_is_not_used(self):
+        for sql in ("UPDATE wards SET active = 0 WHERE name = 'Ward A'", "UPDATE beds SET active = 0 WHERE label = 'A3'"):
+            self.conn.execute("UPDATE wards SET active = 1")
+            self.conn.execute("UPDATE beds SET active = 1")
+            self.conn.execute(sql)
+            self.conn.commit()
+            res = MI.run(self.conn, self.c(), 1, self.files())
+            self.assertEqual(res["no_bed"], 2, sql)

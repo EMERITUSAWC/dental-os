@@ -27,6 +27,6 @@ HL7 FHIR R4 Encounter (hl7.org/fhir/R4/encounter.html): status, class, period, l
 
 ## Tests
 
-`tests.test_v234` (11 tests): the encounters read into a table with the ward taken from the bed's partOf, finished visits as history with each outcome and every left-out and listed case, a person on a ward put in the bed of the same name with the stay starting at the move, a taken bed and a bed waiting to be cleaned not given, another clinic's bed not used, a person with a visit already open here, the same export run twice, a preview that stores nothing, no webhook or HL7 message for a visit brought in, and a plain CSV with a triage level and an outcome.
+`tests.test_v234` (15 tests): the encounters read into a table with the ward taken from the bed's partOf, finished visits as history with each outcome and every left-out and listed case, a person on a ward put in the bed of the same name with the stay starting at the move, a taken bed and a bed waiting to be cleaned not given, another clinic's bed not used, a person with a visit already open here, the same export run twice, a preview that stores nothing, no webhook or HL7 message for a visit brought in, a plain CSV with a triage level and an outcome, an unknown status left out, a place with no type taken as the ward, admitted kept only as an emergency outcome, and a closed ward or bed not used. `tests.test_v230` now uses a Procedure as the resource that is not read, because an Encounter is read now.
 
 What was run: see the pull request.
