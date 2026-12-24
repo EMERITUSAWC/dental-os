@@ -5862,7 +5862,7 @@ CREATE TABLE IF NOT EXISTS payer_drug_prices (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (payer_id, drug_id, effective_from)
 );
-CREATE INDEX IF NOT EXISTS idx_drug_payer_prices_lookup ON drug_payer_prices(clinic_id, drug_id, payer_id, effective_from);
+CREATE INDEX IF NOT EXISTS idx_payer_drug_prices_lookup ON payer_drug_prices(clinic_id, payer_id, drug_id, effective_from);
 CREATE TABLE IF NOT EXISTS bed_settings (                -- 0.222: whether a bed that is let go must be marked clean before it is given again
   clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
   cleaning_step INTEGER NOT NULL DEFAULT 0 CHECK (cleaning_step IN (0,1)),

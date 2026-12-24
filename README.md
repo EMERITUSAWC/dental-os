@@ -319,8 +319,9 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.216: births on the month's hospital figures and in its spreadsheet.
 - 0.217: twelve months of hospital figures side by side, with a spreadsheet.
 - 0.218: the clinic's own late-start limit in theatre.
-- 0.219: a medicine's price from a given day.
-- 0.220: a payer's price for a medicine.
+- 0.219: medicine prices by day and by payer: a manager can give the clinic's price for a medicine a start day, and give a payer its own price for a
+  medicine from a day, on the pharmacy set-up page. A person is charged the clinic's price on the day it is handed over; a claim uses the payer's price.
+- 0.220: not used (its work, a payer's price for a medicine, came in with 0.219).
 - 0.221: visit events for other systems (HL7 ADT A01, A02, A03).
 - 0.222: beds marked clean between patients.
 - 0.223: transfer requests between wards.
