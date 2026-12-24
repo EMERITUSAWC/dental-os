@@ -76,7 +76,8 @@ FIELDS = {
                  "ghana_card": {"ghana card", "ghana card number", "ghanacard", "national id", "nia pin", "ghana card pin"},
                  "nhis": {"nhis", "nhis number", "nhis membership number", "nhia number", "nhis no"}},
     "providers": {"id": {"id", "provider id", "provnum", "provider number"}, "name": {"name", "provider", "dentist", "full name"},
-                  "first_name": {"first name", "fname"}, "last_name": {"last name", "lname"}, "abbr": {"abbr", "short name", "initials"}},
+                  "first_name": {"first name", "fname"}, "last_name": {"last name", "lname"}, "abbr": {"abbr", "short name", "initials"},
+                  "active": {"active", "is active"}},
     "chairs": {"id": {"id", "chair id", "operatorynum", "op"}, "name": {"name", "chair", "opname", "operatory", "room"}},
     "codes": {"id": {"id", "codenum", "code id"}, "code": {"code", "proccode", "procedure code", "item code"},
               "name": {"name", "description", "descript", "procedure", "treatment"}, "fee": {"fee", "price", "standard fee"}},
@@ -122,7 +123,8 @@ FIELDS = {
                "start": {"start", "arrived", "admitted", "admission date", "start date", "date"},
                "end": {"end", "left", "discharged", "discharge date", "end date"}, "ward": {"ward", "unit"}, "bed": {"bed", "bed number", "bed label"},
                "triage": {"triage", "triage level", "manchester"}, "outcome": {"outcome", "disposition", "discharge disposition"},
-               "reason": {"reason", "complaint", "presenting complaint", "reason for visit"}},
+               "reason": {"reason", "complaint", "presenting complaint", "reason for visit"},
+               "clinician": {"clinician", "doctor", "consultant", "attending", "provider", "provider id", "practitioner"}},
     "beds": {"id": {"id", "location id", "bed id"}, "ward": {"ward", "ward name", "unit"}, "bed": {"bed", "bed label", "bed number", "bed name"},
              "status": {"status"}},
     "imaging": {"id": {"id", "report id", "imaging id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
@@ -146,6 +148,7 @@ OPEN_DENTAL = [({"patnum", "lname", "fname"}, "patients"), ({"provnum", "abbr"},
                ({"paynum", "payamt"}, "payments"), ({"adjnum", "adjamt"}, "adjustments"), ({"recallnum", "datedue"}, "recalls"),
                ({"commlognum", "note"}, "notes")]
 FILE_NAMES = {"patient": "patients", "patients": "patients", "provider": "providers", "providers": "providers", "dentists": "providers",
+              "staff": "providers", "practitioner": "providers", "practitioners": "providers",
               "chairs": "chairs", "operatory": "chairs", "codes": "codes", "procedurecode": "codes", "treatment": "treatment",
               "procedures": "treatment", "procedurelog": "treatment", "appointments": "appointments", "appointment": "appointments",
               "payments": "payments", "payment": "payments", "adjustments": "adjustments", "adjustment": "adjustments",
@@ -483,7 +486,8 @@ FHIR_TABLES = {
     "MedicationRequest": ("medicines.fhir", ["id", "patient_id", "medicine", "dose", "status"]),
     "Observation": ("results.fhir", ["id", "patient_id", "code", "name", "value", "units", "ref_range", "flag", "status", "observed_at"]),
     "DiagnosticReport": ("imaging reports.fhir", ["id", "patient_id", "exam", "modality", "done_at", "status", "report"]),
-    "Encounter": ("visits.fhir", ["id", "patient_id", "type", "status", "start", "end", "ward", "bed", "triage", "outcome", "reason"]),
+    "Encounter": ("visits.fhir", ["id", "patient_id", "type", "status", "start", "end", "ward", "bed", "triage", "outcome", "reason", "clinician"]),
+    "Practitioner": ("staff.fhir", ["id", "first_name", "last_name", "active"]),
 }
 VITALS_HEADER = ["id", "patient_id", "taken_at", "bp_systolic", "bp_diastolic", "pulse", "temperature_c", "spo2", "resp_rate", "other"]
 # The LOINC codes of the FHIR vital signs profile (hl7.org/fhir/observation-vitalsigns.html, read 21 December 2026). Oxygen saturation
@@ -620,6 +624,19 @@ def _loc_id(ref):
     return m.group(1) if m else ""
 
 
+def _prac(ref):
+    m = re.search(r"(?:^|/)Practitioner/([A-Za-z0-9\-.]{1,64})$", _txt(ref.get("reference")) if isinstance(ref, dict) else "")
+    return m.group(1) if m else ""
+
+
+def _fhir_practitioner(r):
+    """0.237: a member of staff, so a visit can name its clinician."""
+    names = [n for n in r.get("name") or [] if isinstance(n, dict)]
+    name = next((n for n in names if n.get("use") == "official"), names[0] if names else {})
+    given = " ".join(_txt(g) for g in name.get("given") or [] if _txt(g))
+    return [_txt(r.get("id")), given, _txt(name.get("family")) or _txt(name.get("text")), "false" if r.get("active") is False else ""]
+
+
 def _fhir_encounter(r, places):
     """One visit. `places` is {Location id: (name, physical type code, part of id)} from the Location resources in the export. The ward
     and bed are taken from the location the person is in now (status active), else the last one listed."""
@@ -647,8 +664,11 @@ def _fhir_encounter(r, places):
                 parent = parent2
         elif kind == "wa" or (not kind and not ward):
             ward = name
+    people = [p for p in r.get("participant") or [] if isinstance(p, dict) and _prac(p.get("individual"))]
+    roles = lambda p: {_txt(cd.get("code")) for t in p.get("type") or [] for cd in _codings(t)}                       # noqa: E731
+    lead = next((p for p in people if "ATND" in roles(p)), None) or next((p for p in people if "PPRF" in roles(p)), None) or (people[0] if people else None)
     return [_txt(r.get("id")), _ref(r.get("subject")), _txt(cls.get("code")), _txt(r.get("status")), _txt(period.get("start")),
-            _txt(period.get("end")), ward, bed, "", outcome, reason]
+            _txt(period.get("end")), ward, bed, "", outcome, reason, _prac(lead.get("individual")) if lead else ""]
 
 
 def _fhir_report(r):
@@ -696,7 +716,7 @@ def _fhir_vitals(r):
     return [row[k] for k in VITALS_HEADER]
 
 
-_FHIR_ROW = {"Patient": _fhir_patient, "AllergyIntolerance": _fhir_allergy, "Condition": _fhir_condition, "MedicationStatement": _fhir_medicine,
+_FHIR_ROW = {"Practitioner": _fhir_practitioner, "Patient": _fhir_patient, "AllergyIntolerance": _fhir_allergy, "Condition": _fhir_condition, "MedicationStatement": _fhir_medicine,
              "MedicationRequest": _fhir_medicine, "Observation": _fhir_observation,
              "DiagnosticReport": _fhir_report}
 
@@ -981,7 +1001,9 @@ class _Run:
                 self.problem(f["name"], line, "No name.")
                 continue
             same = self.db.execute("SELECT id FROM providers WHERE clinic_id = ? AND LOWER(name) = LOWER(?)", (self.cid, name[:80])).fetchone()
-            pid = same["id"] if same else self.db.execute("INSERT INTO providers(clinic_id, name) VALUES (?,?)", (self.cid, name[:80])).lastrowid
+            off = (r.get("active") or "").strip().lower() in ("false", "0", "no", "inactive")                        # 0.237
+            pid = same["id"] if same else self.db.execute("INSERT INTO providers(clinic_id, name, active) VALUES (?,?,?)",
+                                                          (self.cid, name[:80], 0 if off else 1)).lastrowid
             self.remember("providers", sid, pid)
             self.counts["providers"] += 1
 
@@ -1614,6 +1636,7 @@ class _Run:
                     self.skip("Emergency visits with no triage level from 1 to 5")
                     continue
             reason = (r.get("reason") or "").strip()[:200]
+            clinician = self._provider((r.get("clinician") or "").strip()) if (r.get("clinician") or "").strip() else None    # 0.237
             if status in VISIT_DONE:
                 if not left:
                     self.problem(f["name"], line, "A finished visit with no end time.")
@@ -1623,9 +1646,9 @@ class _Run:
                 if outcome == "admitted" and kind != "emergency":
                     outcome = None
                 vid = self.db.execute("""INSERT INTO visits(clinic_id, patient_id, visit_type, status, reason, location, triage_level, arrived_at,
-                                         ended_at, disposition, note, created_by) VALUES (?,?,?,'finished',?,?,?,?,?,?,?,?)""",
+                                         ended_at, disposition, note, created_by, provider_id) VALUES (?,?,?,'finished',?,?,?,?,?,?,?,?,?)""",
                                       (self.cid, pid, kind, reason, place, triage, arrived, left, outcome or "home",
-                                       "From the old system" if outcome else OUTCOME_NOT_GIVEN, self.user_id)).lastrowid
+                                       "From the old system" if outcome else OUTCOME_NOT_GIVEN, self.user_id, clinician)).lastrowid
             else:
                 if kind in ("outpatient", "emergency"):
                     self.problem(f["name"], line, "An outpatient or emergency visit still open in the old system. Finish it there or register it here by hand.")
@@ -1634,9 +1657,9 @@ class _Run:
                                    (self.cid, pid, kind)).fetchone():
                     self.problem(f["name"], line, "This person already has a visit open here of the same kind.")
                     continue
-                vid = self.db.execute("""INSERT INTO visits(clinic_id, patient_id, visit_type, status, reason, location, arrived_at, note, created_by)
-                                         VALUES (?,?,?,'in',?,?,?,?,?)""",
-                                      (self.cid, pid, kind, reason, place, arrived, "From the old system", self.user_id)).lastrowid
+                vid = self.db.execute("""INSERT INTO visits(clinic_id, patient_id, visit_type, status, reason, location, arrived_at, note, created_by,
+                                         provider_id) VALUES (?,?,?,'in',?,?,?,?,?,?)""",
+                                      (self.cid, pid, kind, reason, place, arrived, "From the old system", self.user_id, clinician)).lastrowid
                 free = self.db.execute("""SELECT b.id FROM beds b JOIN wards w ON w.id = b.ward_id
                                           WHERE b.clinic_id = ? AND w.active = 1 AND b.active = 1 AND b.needs_cleaning = 0
                                             AND LOWER(w.name) = LOWER(?) AND LOWER(b.label) = LOWER(?)

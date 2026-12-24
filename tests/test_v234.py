@@ -80,7 +80,7 @@ class Visits(Setup):
         rows = tables["visits.fhir"]
         self.assertEqual(len(rows), 13)
         self.assertNotIn("other resources.fhir", tables)                                   # Location resources are read, not listed
-        self.assertEqual(rows[0], ["e1", "p1", "AMB", "finished", "2024-03-01T09:00:00Z", "2024-03-01T09:40:00Z", "", "", "", "", "Cough"])
+        self.assertEqual(rows[0], ["e1", "p1", "AMB", "finished", "2024-03-01T09:00:00Z", "2024-03-01T09:40:00Z", "", "", "", "", "Cough", ""])
         self.assertEqual(rows[1][9], "exp")
         self.assertEqual(rows[3][6:8], ["Ward A", "A3"])                                    # the active location, its ward from partOf
         self.assertEqual(rows[4][6:8], ["Ward B", "B9"])
