@@ -4,6 +4,7 @@ from flask import Blueprint, Response, abort, flash, g, redirect, render_templat
 from .auth import clinical_required, manager_required
 from .db import get_db
 from .services import bedcharges as BC, dischargeplan as D, visits as V, wards as W, wardstaff as WS, infection as INF
+from .services import bedclean as BCL, transfers as TR
 from .services.timeutil import now_local
 
 bp = Blueprint("wards", __name__)
@@ -37,7 +38,7 @@ def _do(work, done, back):
         work()
         db.commit()
         flash(done, "ok")
-    except (W.WardError, D.PlanError, WS.StaffError) as exc:
+    except (W.WardError, D.PlanError, WS.StaffError, BCL.CleaningError, TR.TransferError) as exc:
         db.rollback()
         flash(str(exc), "error")
     return redirect(back)
@@ -49,8 +50,11 @@ def board():
     b = W.board(get_db(), g.clinic)
     ids = [bed["occupant"]["visit_id"] for w in b["wards"] for bed in w["beds"] if bed["occupant"]]
     pids = [bed["occupant"]["patient_id"] for w in b["wards"] for bed in w["beds"] if bed["occupant"]]
+    transfers = TR.waiting(get_db(), g.clinic)                                                            # 0.223
     return render_template("ward_board.html", b=b, kinds=W.KINDS, types=V.TYPES, edd=D.days_for_visits(get_db(), g.clinic["id"], ids),   # 0.190
-                           infection=INF.open_for(get_db(), g.clinic["id"], pids))   # 0.193
+                           infection=INF.open_for(get_db(), g.clinic["id"], pids),   # 0.193
+                           transfers=transfers, moving={t["visit_id"] for t in transfers}, transfer_reasons=TR.REASONS,
+                           decline_reasons=TR.DECLINE_REASONS, active_wards=[w for w in b["wards"] if w["active"]])
 
 
 @bp.post("/wards/assign")
@@ -103,7 +107,8 @@ def setup():
     for r in BC.bed_rate_changes(db, cid):
         bed_changes.setdefault(r["bed_id"], []).append(r)
     return render_template("ward_setup.html", wards=b["wards"], kinds=W.KINDS, rates=rates, today=today, today_rate=today_rate, changes=changes,
-                           bed_today=bed_today, bed_changes=bed_changes, out=out, ward_out=ward_out, close_reasons=W.CLOSE_REASONS)
+                           bed_today=bed_today, bed_changes=bed_changes, out=out, ward_out=ward_out, close_reasons=W.CLOSE_REASONS,
+                           cleaning_step=BCL.is_on(db, cid), split=BC.split_on(db, cid))
 
 
 @bp.post("/wards/setup/ward")
@@ -277,7 +282,7 @@ def staffing():
                              WHERE s.clinic_id = ? AND s.cancel_reason = '' AND s.ends_at > ? ORDER BY s.starts_at, s.id LIMIT 100""",
                           (g.clinic["id"], now_local(g.clinic["timezone"]).strftime("%Y-%m-%d %H:%M"))).fetchall()
     return render_template("ward_staffing.html", b=WS.board(db, g.clinic), r=r, start=start, end=end, staff=staff, wards=wards, upcoming=upcoming,
-                           roles=WS.ROLES, reasons=WS.CANCEL_REASONS)
+                           roles=WS.ROLES, reasons=WS.CANCEL_REASONS, swaps=WS.swaps(db, g.clinic["id"], 10), today=today.isoformat())
 
 
 @bp.post("/wards/staffing/shift")
@@ -296,6 +301,37 @@ def staffing_add():
 @clinical_required
 def staffing_cancel(sid):
     return _do(lambda: WS.cancel_shift(get_db(), g.clinic, g.user, sid, request.form.get("reason")), "The shift is cancelled.", url_for("wards.staffing"))
+
+
+# 0.228: rotas
+def _whole(text):
+    text = (text or "").strip()
+    return int(text) if text.isascii() and text.isdigit() and len(text) < 10 else -1
+
+
+@bp.post("/wards/staffing/copy-week")
+@clinical_required
+def staffing_copy_week():
+    f = request.form
+    db = get_db()
+    try:
+        out = WS.copy_week(db, g.clinic, g.user, _whole(f.get("ward_id")), f.get("week_start") or "", _whole(f.get("weeks")))
+        db.commit()
+        from .services import i18n
+        flash(i18n.t(g.get("lang") or "en", "%(a)s shifts copied. Left out: %(c)s that would clash, %(f)s too far ahead.",
+                     a=out["added"], c=out["clash"], f=out["too_far"]), "ok")
+    except WS.StaffError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("wards.staffing"))
+
+
+@bp.post("/wards/staffing/swap")
+@clinical_required
+def staffing_swap():
+    f = request.form
+    return _do(lambda: WS.swap(get_db(), g.clinic, g.user, _whole(f.get("shift_a")), _whole(f.get("shift_b"))), "The shifts are swapped.",
+               url_for("wards.staffing"))
 
 
 @bp.post("/wards/staffing/<int:wid>/targets")
@@ -388,3 +424,59 @@ def hospital_year_csv():
         return redirect(url_for("wards.hospital_year"))
     return Response(HM.year_csv(y), mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="hospital-figures-12-months-to-{y["last"]}.csv"'})
 
+
+
+# 0.222: beds marked clean before they are given again
+@bp.post("/wards/beds/<int:bid>/clean")
+@clinical_required
+def bed_clean(bid):
+    return _do(lambda: BCL.clean(get_db(), g.clinic, g.user, bid), "The bed is marked clean.", url_for("wards.board"))
+
+
+@bp.post("/wards/setup/cleaning")
+@manager_required
+def cleaning_step():
+    on = request.form.get("cleaning_step") == "on"
+    return _do(lambda: BCL.set_on(get_db(), g.clinic, g.user, on),
+               "Beds must now be marked clean before they are given again." if on else "Beds no longer need to be marked clean.", url_for("wards.setup"))
+
+
+# 0.223: transfer requests between wards
+def _num(name):
+    text = (request.form.get(name) or "").strip()
+    return int(text) if text.isascii() and text.isdigit() and len(text) < 10 else None
+
+
+@bp.post("/wards/transfers")
+@clinical_required
+def transfer_request():
+    return _do(lambda: TR.request(get_db(), g.clinic, g.user, _num("visit_id"), _num("ward_id"), request.form.get("reason")),
+               "The transfer is asked for.", url_for("wards.board"))
+
+
+@bp.post("/wards/transfers/<int:tid>/accept")
+@clinical_required
+def transfer_accept(tid):
+    return _do(lambda: TR.accept(get_db(), g.clinic, g.user, tid, _num("bed_id")), "The person is moved.", url_for("wards.board"))
+
+
+@bp.post("/wards/transfers/<int:tid>/decline")
+@clinical_required
+def transfer_decline(tid):
+    return _do(lambda: TR.decline(get_db(), g.clinic, g.user, tid, request.form.get("reason")), "The transfer is declined.", url_for("wards.board"))
+
+
+@bp.post("/wards/transfers/<int:tid>/cancel")
+@clinical_required
+def transfer_cancel(tid):
+    return _do(lambda: TR.cancel(get_db(), g.clinic, g.user, tid), "The transfer is cancelled.", url_for("wards.board"))
+
+
+# 0.224: how a stay over a rate change is charged
+@bp.post("/wards/setup/bed-charges")
+@manager_required
+def bed_charge_rule():
+    on = request.form.get("split") == "on"
+    return _do(lambda: BC.set_split(get_db(), g.clinic, g.user, on),
+               "A stay over a rate change is now charged night by night." if on else "A stay is now charged at the rate on the day it ended.",
+               url_for("wards.setup"))

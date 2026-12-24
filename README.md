@@ -1,4 +1,4 @@
-# Dental OS, version 0.219
+# Dental OS, version 0.233
 
 A web-first practice management system for dental clinics. It is built to be sold to clinics in many countries,
 starting with Ghana and West Africa, then the rest of Africa, then Europe and the US. It is not built for one clinic.
@@ -146,7 +146,7 @@ Ireland, Germany, France, United States, Canada. Adding one is a line in `dental
   happens. Private networks are refused (checked again when sending). Failures retry five times, then can be retried by hand.
   Run `flask deliver-webhooks` every minute or two. The how-to page is under Tools, API and webhooks.
 
-### Added in versions 0.76 to 0.219: the first steps towards Aukhenz HealthOS
+### Added in versions 0.76 to 0.233: the first steps towards Aukhenz HealthOS
 
 Dental OS is the base that Aukhenz HealthOS grows from. These versions add what a hospital needs, one step at a time. Each has its own
 change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
@@ -321,6 +321,20 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.218: the clinic's own late-start limit in theatre.
 - 0.219: medicine prices by day and by payer: a manager can give the clinic's price for a medicine a start day, and give a payer its own price for a
   medicine from a day, on the pharmacy set-up page. A person is charged the clinic's price on the day it is handed over; a claim uses the payer's price.
+- 0.220: not used (its work, a payer's price for a medicine, came in with 0.219).
+- 0.221: visit events for other systems (HL7 ADT A01, A02, A03).
+- 0.222: beds marked clean between patients.
+- 0.223: transfer requests between wards.
+- 0.224: bed stays charged night by night over a rate change, as a setting.
+- 0.225: the WHO checklist questions can be required.
+- 0.226: a prompt to consider a sepsis screen from a high NEWS2.
+- 0.227: anaesthetic drugs taken from stock.
+- 0.228: ward rotas: copy a week of shifts ahead, and swap two shifts.
+- 0.229: the controlled drugs register: a line for each stock move with the running balance, a second-person witness, and confirmed stock checks.
+- 0.230: bringing a hospital's records in from a FHIR R4 bulk export: people, allergies, current medicines and ICD-10 diagnoses.
+- 0.231: Ghana Card, NHIS, passport and other numbers on a person: one owner per number, found by search, used by the move-in tool.
+- 0.232: lab results from the old system come in as history, with no review task.
+- 0.233: vital signs from the old system, joined by the time they were taken.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

@@ -2926,6 +2926,7 @@ CREATE TABLE IF NOT EXISTS beds (
   label TEXT NOT NULL,
   active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  needs_cleaning INTEGER NOT NULL DEFAULT 0,             -- 0.222: let go and waiting to be cleaned (only when the clinic uses the step)
   UNIQUE (ward_id, label)
 );
 CREATE INDEX IF NOT EXISTS idx_beds_ward ON beds(clinic_id, ward_id);
@@ -4736,7 +4737,8 @@ CREATE TABLE IF NOT EXISTS anaesthetic_drugs (
   drug TEXT NOT NULL CHECK (length(drug) BETWEEN 1 AND 60),
   dose TEXT NOT NULL CHECK (length(dose) BETWEEN 1 AND 30),
   recorded_by INTEGER NOT NULL REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  theatre_use_id INTEGER                                   -- 0.227: the theatre item use (stock and price) it was taken from, when picked
 );
 CREATE INDEX IF NOT EXISTS idx_anaesthetic_drugs_record ON anaesthetic_drugs(clinic_id, record_id);
 
@@ -5861,3 +5863,136 @@ CREATE TABLE IF NOT EXISTS payer_drug_prices (
   UNIQUE (payer_id, drug_id, effective_from)
 );
 CREATE INDEX IF NOT EXISTS idx_payer_drug_prices_lookup ON payer_drug_prices(clinic_id, payer_id, drug_id, effective_from);
+CREATE TABLE IF NOT EXISTS bed_settings (                -- 0.222: whether a bed that is let go must be marked clean before it is given again
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  cleaning_step INTEGER NOT NULL DEFAULT 0 CHECK (cleaning_step IN (0,1)),
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS bed_cleanings (               -- 0.222: each time a bed was let go and then marked clean
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  bed_id INTEGER NOT NULL REFERENCES beds(id),
+  freed_at TEXT NOT NULL,
+  cleaned_at TEXT,
+  cleaned_by INTEGER REFERENCES users(id),
+  CHECK (cleaned_at IS NULL OR cleaned_at >= freed_at)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_cleaning_per_bed ON bed_cleanings(bed_id) WHERE cleaned_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_bed_cleanings_clinic ON bed_cleanings(clinic_id, freed_at);
+CREATE TABLE IF NOT EXISTS ward_transfers (              -- 0.223: a request for a person to go to another ward, and how it ended
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  from_ward_id INTEGER REFERENCES wards(id),
+  to_ward_id INTEGER NOT NULL REFERENCES wards(id),
+  reason TEXT NOT NULL CHECK (reason IN ('step_up','step_down','specialty','isolation','capacity','other')),
+  status TEXT NOT NULL DEFAULT 'requested' CHECK (status IN ('requested','done','declined','cancelled')),
+  requested_by INTEGER NOT NULL REFERENCES users(id),
+  requested_at TEXT NOT NULL,
+  closed_by INTEGER REFERENCES users(id),
+  closed_at TEXT,
+  decline_reason TEXT CHECK (decline_reason IS NULL OR decline_reason IN ('no_bed','not_suitable','staffing','other')),
+  bed_id INTEGER REFERENCES beds(id),
+  CHECK ((status = 'requested') = (closed_at IS NULL)),
+  CHECK ((status = 'declined') = (decline_reason IS NOT NULL)),
+  CHECK ((status = 'done') = (bed_id IS NOT NULL)),
+  CHECK (closed_at IS NULL OR closed_at >= requested_at),
+  CHECK (from_ward_id IS NULL OR from_ward_id != to_ward_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_transfer_per_visit ON ward_transfers(visit_id) WHERE status = 'requested';
+CREATE INDEX IF NOT EXISTS idx_ward_transfers_open ON ward_transfers(clinic_id, status, requested_at);
+CREATE INDEX IF NOT EXISTS idx_ward_transfers_patient ON ward_transfers(clinic_id, patient_id);
+CREATE TABLE IF NOT EXISTS bed_charge_settings (         -- 0.224: whether a stay over a rate change is charged night by night at each night's rate
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  split_at_change INTEGER NOT NULL DEFAULT 0 CHECK (split_at_change IN (0,1)),
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS theatre_rules (               -- 0.225: whether the WHO checklist questions must be answered at sign in, time out and sign out
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  checklist_required INTEGER NOT NULL DEFAULT 0 CHECK (checklist_required IN (0,1)),
+  changed_by INTEGER REFERENCES users(id),
+  changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS sepsis_prompt_settings (      -- 0.226: the clinic's NEWS2 score from which the sepsis board prompts a screen (none: no prompt)
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  news2_from INTEGER NOT NULL CHECK (news2_from BETWEEN 1 AND 20),
+  changed_by INTEGER REFERENCES users(id),
+  changed_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS sepsis_prompt_dismissals (    -- 0.226: a set of readings a clinician marked as not needing a sepsis screen
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  observation_id INTEGER NOT NULL UNIQUE REFERENCES nursing_observations(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  reason TEXT NOT NULL CHECK (reason IN ('no_infection','known_cause','end_of_life','other')),
+  made_by INTEGER NOT NULL REFERENCES users(id),
+  made_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_sepsis_prompt_dismissals_patient ON sepsis_prompt_dismissals(clinic_id, patient_id);
+CREATE TABLE IF NOT EXISTS ward_shift_swaps (            -- 0.228: two shifts whose people changed places, and who made the swap
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  shift_a INTEGER NOT NULL REFERENCES ward_shifts(id),
+  shift_b INTEGER NOT NULL REFERENCES ward_shifts(id),
+  user_a INTEGER NOT NULL REFERENCES users(id),
+  user_b INTEGER NOT NULL REFERENCES users(id),
+  made_by INTEGER NOT NULL REFERENCES users(id),
+  made_at TEXT NOT NULL,
+  CHECK (shift_a != shift_b AND user_a != user_b)
+);
+CREATE INDEX IF NOT EXISTS idx_ward_shift_swaps ON ward_shift_swaps(clinic_id, made_at);
+
+-- 0.229: the controlled drugs register. Each stock move of an item on the register is a line; a second member of the clinical staff
+-- witnesses it once, and never the person who made it. A stock check is confirmed by a second person. No typed words are kept here.
+CREATE TABLE IF NOT EXISTS cd_items (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  added_by INTEGER NOT NULL REFERENCES users(id),
+  added_at TEXT NOT NULL,
+  before_move_id INTEGER NOT NULL DEFAULT 0,             -- the item's last stock move when it was put on the register: older lines need no witness
+  UNIQUE (clinic_id, item_id)
+);
+CREATE TABLE IF NOT EXISTS cd_witnesses (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  move_id INTEGER NOT NULL UNIQUE REFERENCES stock_moves(id),
+  witness_by INTEGER NOT NULL REFERENCES users(id),
+  witnessed_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cd_witnesses ON cd_witnesses(clinic_id, witnessed_at);
+CREATE TABLE IF NOT EXISTS cd_checks (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  item_id INTEGER NOT NULL REFERENCES stock_items(id),
+  book_qty INTEGER NOT NULL,
+  counted_qty INTEGER NOT NULL CHECK (counted_qty >= 0),
+  checked_by INTEGER NOT NULL REFERENCES users(id),
+  checked_at TEXT NOT NULL,
+  confirmed_by INTEGER REFERENCES users(id),
+  confirmed_at TEXT,
+  CHECK ((confirmed_by IS NULL) = (confirmed_at IS NULL)),
+  CHECK (confirmed_by IS NULL OR confirmed_by != checked_by)
+);
+CREATE INDEX IF NOT EXISTS idx_cd_checks_item ON cd_checks(clinic_id, item_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_cd_check ON cd_checks(item_id) WHERE confirmed_by IS NULL;
+CREATE TABLE IF NOT EXISTS cd_settings (
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  check_every_days INTEGER CHECK (check_every_days IS NULL OR check_every_days BETWEEN 1 AND 31)
+);
+
+-- 0.231: a person's numbers from outside the clinic (Ghana Card, NHIS, passport, other). A number belongs to one person in a clinic.
+CREATE TABLE IF NOT EXISTS patient_identifiers (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  kind TEXT NOT NULL CHECK (kind IN ('ghana_card','nhis','passport','other')),
+  value TEXT NOT NULL CHECK (length(value) BETWEEN 3 AND 40),
+  added_by INTEGER REFERENCES users(id),
+  added_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (clinic_id, kind, value)
+);
+CREATE INDEX IF NOT EXISTS idx_patient_identifiers_patient ON patient_identifiers(clinic_id, patient_id);

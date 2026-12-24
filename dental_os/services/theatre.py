@@ -325,11 +325,41 @@ def bring_in(db, clinic, user, case_id, at=None, now=None):
     _step(db, clinic, user, case_id, "bring_in", at, now)
 
 
-def sign_in(db, clinic, user, case_id, at=None, now=None):
+CHECKLIST_NEEDED = "This clinic asks the WHO checklist questions at this step. Answer them to do the step."
+
+
+def checklist_required(db, cid):
+    """0.225: whether sign in, time out and sign out can only be done by answering the WHO checklist questions (services/whochecklist.py)."""
+    row = db.execute("SELECT checklist_required FROM theatre_rules WHERE clinic_id = ?", (cid,)).fetchone()
+    return bool(row and row["checklist_required"])
+
+
+def set_checklist_required(db, clinic, user, on):
+    cid = clinic["id"]
+    if not user or user["role"] != "manager":
+        raise TheatreError("Only a manager can change the theatre rules.")
+    if not isinstance(on, bool):
+        raise TheatreError("Choose whether the checklist questions are needed.")
+    if db.execute("SELECT 1 FROM theatre_rules WHERE clinic_id = ?", (cid,)).fetchone():
+        db.execute("UPDATE theatre_rules SET checklist_required = ?, changed_by = ?, changed_at = datetime('now') WHERE clinic_id = ?",
+                   (int(on), user["id"], cid))
+    else:
+        db.execute("INSERT INTO theatre_rules(clinic_id, checklist_required, changed_by) VALUES (?,?,?)", (cid, int(on), user["id"]))
+    audit.log(db, cid, user["id"], "theatre.checklist_rule", "clinic", cid, "required" if on else "optional")
+
+
+def _checklist_gate(db, clinic, checked):
+    if not checked and checklist_required(db, clinic["id"]):
+        raise TheatreError(CHECKLIST_NEEDED)
+
+
+def sign_in(db, clinic, user, case_id, at=None, now=None, checked=False):
+    _checklist_gate(db, clinic, checked)
     _step(db, clinic, user, case_id, "sign_in", at, now)
 
 
-def time_out(db, clinic, user, case_id, at=None, now=None):
+def time_out(db, clinic, user, case_id, at=None, now=None, checked=False):
+    _checklist_gate(db, clinic, checked)
     _step(db, clinic, user, case_id, "time_out", at, now)
 
 
@@ -341,7 +371,8 @@ def end(db, clinic, user, case_id, at=None, now=None):
     _step(db, clinic, user, case_id, "end", at, now)
 
 
-def sign_out(db, clinic, user, case_id, at=None, now=None):
+def sign_out(db, clinic, user, case_id, at=None, now=None, checked=False):
+    _checklist_gate(db, clinic, checked)
     _step(db, clinic, user, case_id, "sign_out", at, now)
 
 

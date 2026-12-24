@@ -14,6 +14,11 @@ Rates for one bed (0.196). A bed can have its own daily rate from a day, for a p
 bed's rate in force on the day it ended; before the bed's first day, or for a bed with none, the ward's rate is used. A bed that has its own
 rate does not follow a later change to the ward's rate: its own latest rate stays until a manager gives it another or removes it. A zero rate
 on a bed means the stay cannot be charged, as it does for a ward. Charges already made never change.
+Splitting at a rate change (0.224). A clinic can choose to charge a stay night by night instead: each night is charged at the rate in
+force on the evening it began (the bed's own, else the ward's), so a stay over a price change pays the old price for the nights before it
+and the new price after. A stay of no night is charged one day at the rate of the day it ended, as before. It is off until a manager turns
+it on, so the rule above stays the default. A split charge is still one piece of work on the account; it is kept as one line for each rate,
+all pointing to that work, so voiding it voids the whole charge.
 Audit entries say what happened and never carry words typed by anyone."""
 import datetime
 import re
@@ -171,6 +176,45 @@ def remove_bed_rate_change(db, clinic, user_id, change_id):
     audit.log(db, cid, user_id, "bed.rate_change_remove", "bed", row["bed_id"])
 
 
+def split_on(db, cid):
+    row = db.execute("SELECT split_at_change FROM bed_charge_settings WHERE clinic_id = ?", (cid,)).fetchone()
+    return bool(row and row["split_at_change"])
+
+
+def set_split(db, clinic, user, on):
+    cid = clinic["id"]
+    if not user or user["role"] != "manager":
+        raise BedChargeError("Only a manager can change how bed stays are charged.")
+    if not isinstance(on, bool):
+        raise BedChargeError("Choose how a stay over a rate change is charged.")
+    if db.execute("SELECT 1 FROM bed_charge_settings WHERE clinic_id = ?", (cid,)).fetchone():
+        db.execute("UPDATE bed_charge_settings SET split_at_change = ?, updated_by = ?, updated_at = datetime('now') WHERE clinic_id = ?",
+                   (int(on), user["id"], cid))
+    else:
+        db.execute("INSERT INTO bed_charge_settings(clinic_id, split_at_change, updated_by) VALUES (?,?,?)", (cid, int(on), user["id"]))
+    audit.log(db, cid, user["id"], "bed.charge_rule", "clinic", cid, "split" if on else "whole")
+
+
+def parts(db, cid, bed_id, ward_id, started_at, ended_at):
+    """How a stay is charged: a list of (days, daily rate), one for each run of nights at the same rate. A rate is None when there is none
+    to charge by. Without the split, one part: every day at the rate on the day the stay ended."""
+    if not split_on(db, cid):
+        return [(bed_days(started_at, ended_at), stay_rate(db, cid, bed_id, ward_id, ended_at[:10]))]
+    first, last = datetime.date.fromisoformat(started_at[:10]), datetime.date.fromisoformat(ended_at[:10])
+    if last <= first:
+        return [(1, stay_rate(db, cid, bed_id, ward_id, ended_at[:10]))]
+    out = []
+    day = first
+    while day < last:
+        r = stay_rate(db, cid, bed_id, ward_id, day.isoformat())
+        if out and out[-1][1] == r:
+            out[-1] = (out[-1][0] + 1, r)
+        else:
+            out.append((1, r))
+        day += datetime.timedelta(days=1)
+    return out
+
+
 def bed_days(started_at, ended_at):
     """Nights between going in and leaving ('YYYY-MM-DD HH:MM' text), at least one."""
     nights = (datetime.date.fromisoformat(ended_at[:10]) - datetime.date.fromisoformat(started_at[:10])).days
@@ -220,20 +264,21 @@ def charge(db, clinic, user_id, stay_id):
         raise BedChargeError("That bed stay was not found.")
     if not stay["ended_at"]:
         raise BedChargeError("The person is still in the bed. Charge the stay once they have left it.")
-    daily = stay_rate(db, cid, stay["bed_id"], stay["ward_id"], stay["ended_at"][:10])
-    if not daily:
+    bands = parts(db, cid, stay["bed_id"], stay["ward_id"], stay["started_at"], stay["ended_at"])
+    if not all(rate_p for _days, rate_p in bands):
         raise BedChargeError("This ward has no daily rate. Ask a manager to set one first.")
     if _live(db, cid, stay["id"]):
         raise BedChargeError("That stay is already charged.")
     done_on = stay["ended_at"][:10]
     periodlock.check(db, clinic, done_on, BedChargeError)
-    days = bed_days(stay["started_at"], stay["ended_at"])
-    amount = days * daily
+    days = sum(d for d, _r in bands)
+    amount = sum(d * r for d, r in bands)
     pid = db.execute(
         """INSERT INTO procedures(clinic_id, patient_id, code_id, status, fee_p, planned_on, done_on, created_by)
            VALUES (?,?,?,'done',?,?,?,?)""", (cid, stay["patient_id"], _code(db, cid), amount, done_on, done_on, user_id)).lastrowid
-    db.execute("""INSERT INTO bed_stay_charges(clinic_id, bed_stay_id, procedure_id, days, rate_p, amount_p, created_by)
-                  VALUES (?,?,?,?,?,?,?)""", (cid, stay["id"], pid, days, daily, amount, user_id))
+    for d, r in bands:                                                                                    # 0.224: one line for each rate
+        db.execute("""INSERT INTO bed_stay_charges(clinic_id, bed_stay_id, procedure_id, days, rate_p, amount_p, created_by)
+                      VALUES (?,?,?,?,?,?,?)""", (cid, stay["id"], pid, d, r, d * r, user_id))
     audit.log(db, cid, user_id, "bed.charge", "bed_stay", stay["id"], f"{days} days")
     return pid
 
@@ -267,10 +312,13 @@ def unbilled(db, clinic, patient_id):
            ORDER BY s.started_at, s.id""", (cid, patient_id)).fetchall()
     out = []
     for r in rows:
-        days = bed_days(r["started_at"], r["ended_at"])
-        daily = stay_rate(db, cid, r["bed_id"], r["ward_id"], r["ended_at"][:10]) or None
+        bands = parts(db, cid, r["bed_id"], r["ward_id"], r["started_at"], r["ended_at"])
+        days = sum(d for d, _r in bands)
+        ok = all(rate_p for _d, rate_p in bands)
         out.append({"stay_id": r["stay_id"], "ward_id": r["ward_id"], "ward": r["ward"], "bed": r["bed"], "started_at": r["started_at"],
-                    "ended_at": r["ended_at"], "days": days, "rate_p": daily, "amount_p": days * daily if daily else None})
+                    "ended_at": r["ended_at"], "days": days, "rate_p": bands[0][1] if ok and len(bands) == 1 else None,
+                    "amount_p": sum(d * rate_p for d, rate_p in bands) if ok else None,
+                    "parts": [{"days": d, "rate_p": rate_p} for d, rate_p in bands] if ok and len(bands) > 1 else []})
     return out
 
 

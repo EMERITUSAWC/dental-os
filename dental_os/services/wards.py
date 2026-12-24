@@ -3,10 +3,11 @@ can be put in a bed, moved to another, and released from it.
 
 The rules that keep the record honest: a bed holds one person at a time, a person has one bed at a time (the database refuses both even if
 this code were bypassed), a bed or ward that is out of use cannot be given, a bed cannot be taken out of use while somebody is in it, an
-outpatient visit does not use a bed, and a visit that finishes always releases its bed, at the minute the person left.
+outpatient visit does not use a bed, and a visit that finishes always releases its bed, at the minute the person left. From 0.222 a clinic
+can require a bed that is let go to be marked clean before it is given again (services/bedclean.py).
 Ward names are used once in a clinic and bed labels once in a ward, whatever the letter case.
 Audit entries say what happened and never carry the names that were typed."""
-from . import audit, visits as V
+from . import audit, bedclean, visitevents, visits as V
 from .timeutil import now_local, parse_dt, to_str
 
 KINDS = {"general": "General", "surgical": "Surgical", "maternity": "Maternity", "paediatric": "Paediatric", "intensive_care": "Intensive care",
@@ -204,6 +205,8 @@ def _usable(db, clinic, bid):
         raise WardError("That bed is not in use.")
     if db.execute("SELECT 1 FROM bed_stays WHERE bed_id = ? AND ended_at IS NULL", (bid,)).fetchone():
         raise WardError("That bed is taken.")
+    if bed["needs_cleaning"]:
+        raise WardError("That bed is waiting to be cleaned.")                                            # 0.222
     return bed
 
 
@@ -222,6 +225,7 @@ def assign(db, clinic, user_id, visit_id, bed_id, now=None):
     sid = db.execute("INSERT INTO bed_stays(clinic_id, visit_id, bed_id, started_at, created_by) VALUES (?,?,?,?,?)",
                      (cid, visit_id, bed_id, stamp, user_id)).lastrowid
     audit.log(db, cid, user_id, "bed.assign", "visit", visit_id, visit["visit_type"])
+    visitevents.notify(db, cid, visit_id, "visit.moved", stamp)                                          # 0.221: ADT A02 with no bed before
     return sid
 
 
@@ -239,8 +243,11 @@ def move(db, clinic, user_id, visit_id, bed_id, now=None):
     if stamp < current["started_at"]:
         raise WardError("A move cannot be dated before the person went into their bed.")
     db.execute("UPDATE bed_stays SET ended_at = ? WHERE id = ? AND clinic_id = ?", (stamp, current["id"], cid))
+    bedclean.freed(db, cid, [current["bed_id"]], stamp)                                                  # 0.222
     db.execute("INSERT INTO bed_stays(clinic_id, visit_id, bed_id, started_at, created_by) VALUES (?,?,?,?,?)", (cid, visit_id, bed_id, stamp, user_id))
     audit.log(db, cid, user_id, "bed.move", "visit", visit_id, visit["visit_type"])
+    was = db.execute("SELECT w.name, b.label FROM beds b JOIN wards w ON w.id = b.ward_id WHERE b.id = ?", (current["bed_id"],)).fetchone()
+    visitevents.notify(db, cid, visit_id, "visit.moved", stamp, prior=(was["name"], was["label"]))
 
 
 def release(db, clinic, user_id, visit_id, at=None, now=None):
@@ -262,13 +269,16 @@ def release(db, clinic, user_id, visit_id, at=None, now=None):
     if end > now:
         raise WardError("A bed cannot be released in the future.")
     db.execute("UPDATE bed_stays SET ended_at = ? WHERE id = ? AND clinic_id = ?", (to_str(end), current["id"], cid))
+    bedclean.freed(db, cid, [current["bed_id"]], to_str(end))                                            # 0.222
     audit.log(db, cid, user_id, "bed.release", "visit", visit_id, visit["visit_type"])
 
 
 def release_for_visit(db, cid, visit_id, ended_at):
     """Called when a visit finishes: the bed is let go at the minute the person left, and never before it was taken."""
+    beds = bedclean.open_beds(db, cid, visit_id)
     db.execute("""UPDATE bed_stays SET ended_at = CASE WHEN started_at > ? THEN started_at ELSE ? END
                   WHERE clinic_id = ? AND visit_id = ? AND ended_at IS NULL""", (ended_at, ended_at, cid, visit_id))
+    bedclean.freed(db, cid, beds, ended_at)
 
 
 # ------------------------------------------------------------------------------------------------------------------------------ looking
@@ -290,7 +300,7 @@ def board(db, clinic, now=None):
     wards.sort(key=lambda w: (w["name"].lower(), w["id"]))
     by_id = {w["id"]: w for w in wards}
     for w in wards:
-        w["beds"], w["total"], w["occupied"], w["free"] = [], 0, 0, 0
+        w["beds"], w["total"], w["occupied"], w["free"], w["cleaning"] = [], 0, 0, 0, 0
     people = {r["bed_id"]: r for r in db.execute("""SELECT s.bed_id, s.started_at AS bed_since, v.id AS visit_id, v.patient_id, v.visit_type, v.arrived_at,
                                                     p.first_name, p.last_name FROM bed_stays s JOIN visits v ON v.id = s.visit_id
                                                     JOIN patients p ON p.id = v.patient_id AND p.clinic_id = v.clinic_id
@@ -305,15 +315,18 @@ def board(db, clinic, now=None):
         if who:
             occupant = {"visit_id": who["visit_id"], "patient_id": who["patient_id"], "name": f"{who['first_name']} {who['last_name']}",
                         "visit_type": who["visit_type"], "since": who["bed_since"], "days": V.days_so_far(who, now)}
-        w["beds"].append({"id": b["id"], "label": b["label"], "active": b["active"], "occupant": occupant})
+        cleaning = bool(b["needs_cleaning"]) and not occupant
+        w["beds"].append({"id": b["id"], "label": b["label"], "active": b["active"], "occupant": occupant, "cleaning": cleaning})
         if b["active"]:
             w["total"] += 1
             if occupant:
                 w["occupied"] += 1
+            elif cleaning:
+                w["cleaning"] += 1                                                                        # 0.222: not free until cleaned
             else:
                 w["free"] += 1
                 if w["active"]:
-                    free_beds.append({"id": b["id"], "label": b["label"], "ward_name": w["name"]})
+                    free_beds.append({"id": b["id"], "label": b["label"], "ward_name": w["name"], "ward_id": w["id"]})
     free_beds.sort(key=lambda x: (x["ward_name"].lower(), x["id"]))
     waiting = []
     for r in db.execute("""SELECT v.id AS visit_id, v.patient_id, v.arrived_at, p.first_name, p.last_name FROM visits v
@@ -330,4 +343,4 @@ def board(db, clinic, now=None):
                                      WHERE v.clinic_id = ? AND v.visit_type IN ('day_case','emergency') AND v.status = 'in'
                                      AND NOT EXISTS (SELECT 1 FROM bed_stays s WHERE s.visit_id = v.id AND s.ended_at IS NULL)
                                      ORDER BY v.arrived_at, v.id""", (cid,)).fetchall()]
-    return {"wards": wards, "free_beds": free_beds, "waiting": waiting, "others": others}
+    return {"wards": wards, "free_beds": free_beds, "waiting": waiting, "others": others, "cleaning_step": bedclean.is_on(db, cid)}

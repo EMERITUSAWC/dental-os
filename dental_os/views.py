@@ -175,12 +175,12 @@ def patient_view(pid):
         """SELECT a.*, pr.name AS provider_name FROM appointments a LEFT JOIN providers pr ON pr.id = a.provider_id
            WHERE a.clinic_id = ? AND a.patient_id = ? ORDER BY COALESCE(a.start_at, a.created_at) DESC LIMIT 30""",
         (cid, pid)).fetchall()
-    from .services import deaths as _deaths, referrals as _ref, team as _team
+    from .services import deaths as _deaths, identifiers as _ids, referrals as _ref, team as _team
     return render_template("patient.html", p=patient, head=head, dependants=dependants, appts=appts, died=_deaths.died(db, cid, pid),
                            msgs=messaging.history(db, cid, pid), bal=billing.totals(db, cid, pid),
                            referrers=_ref.list_referrers(db, cid, active_only=True), sources=_ref.SOURCES,
                            ptasks=_patient_tasks(db, pid), staff=db.execute("SELECT id, display_name FROM users WHERE clinic_id = ? AND active = 1 ORDER BY display_name", (cid,)).fetchall(),
-                           team_notes=_team.about_patient(db, g.user, pid)[:10])
+                           team_notes=_team.about_patient(db, g.user, pid)[:10], idents=_ids.for_patient(db, cid, pid), id_kinds=_ids.KINDS)
 
 
 @bp.post("/patients/<int:pid>/archive")
@@ -189,6 +189,36 @@ def patient_archive(pid):
     restore = request.form.get("restore") == "1"
     P.set_archived(get_db(), g.clinic["id"], g.user["id"], pid, archived=not restore)
     flash("Patient restored." if restore else "Patient archived. Their records are kept.", "ok")
+    return redirect(url_for("views.patient_view", pid=pid))
+
+
+@bp.post("/patients/<int:pid>/identifiers")
+def patient_identifier_add(pid):
+    from .services import identifiers as IDS
+    _patient_or_404(pid)
+    db = get_db()
+    try:
+        IDS.add(db, g.clinic, g.user["id"], pid, request.form.get("kind"), request.form.get("value"))
+        db.commit()
+        flash("The number is added.", "ok")
+    except IDS.IdentifierError as exc:
+        db.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for("views.patient_view", pid=pid))
+
+
+@bp.post("/patients/<int:pid>/identifiers/<int:iid>/remove")
+def patient_identifier_remove(pid, iid):
+    from .services import identifiers as IDS
+    _patient_or_404(pid)
+    db = get_db()
+    try:
+        IDS.remove(db, g.clinic, g.user["id"], pid, iid)
+        db.commit()
+        flash("The number is removed.", "ok")
+    except IDS.IdentifierError as exc:
+        db.rollback()
+        flash(str(exc), "error")
     return redirect(url_for("views.patient_view", pid=pid))
 
 

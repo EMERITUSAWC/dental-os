@@ -5,6 +5,17 @@
 <p class="muted small">{{ _("Suspected sepsis in people aged 16 or over, sorted by the NEWS2 score and the clinician's criteria (NICE NG253). High risk: antibiotics within 1 hour. Moderate risk: a review with the lactate result within 1 hour. Low risk: a review within 1 hour, and antibiotics may wait up to 6 hours.") }}
   <a href="{{ url_for('emergency.board') }}">{{ _("Emergency department") }}</a></p>
 {% set due_words = {'antibiotics': _("Antibiotics overdue"), 'review': _("Review overdue"), 'lactate': _("Lactate overdue"), 'decision': _("Antibiotics decision overdue")} %}
+{% if prompt_from %}<section class="card"><h2>{{ _("May need a sepsis screen") }} ({{ prompts|length }})</h2>
+  <p class="muted small">{{ _("People aged 16 or over whose latest readings score NEWS2 %(n)s or more, with no screen since. Consider whether an infection is suspected.", n=prompt_from) }}</p>
+  {% if prompts %}<div class="tbl-wrap"><table><tr><th>{{ _("Person") }}</th><th>{{ _("NEWS2") }}</th><th>{{ _("Taken") }}</th><th>{{ _("Actions") }}</th></tr>
+  {% for q in prompts %}<tr><td><a href="{{ url_for('sepsis.patient', pid=q.patient_id) }}">{{ q.name }}</a></td><td><span class="pill warn">{{ q.news2 }}</span></td>
+    <td class="nw small">{{ _("%(n)s minutes ago", n=q.minutes) }}</td>
+    <td><a href="{{ url_for('sepsis.patient', pid=q.patient_id) }}">{{ _("Make a screen") }}</a>
+      <form method="post" action="{{ url_for('sepsis.prompt_dismiss', oid=q.observation_id) }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <select name="reason" aria-label="{{ _('Why %(name)s needs no screen', name=q.name) }}">{% for k, v in dismiss_reasons.items() %}<option value="{{ k }}">{{ _(v) }}</option>{% endfor %}</select>
+        <button type="submit">{{ _("No screen needed") }}</button></form></td></tr>{% endfor %}
+  </table></div>{% else %}<p class="muted">{{ _("Nobody's latest readings reach that score without a screen.") }}</p>{% endif %}
+</section>{% endif %}
 <section class="card"><h2>{{ _("Open screens") }}</h2>
 {% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Person") }}</th><th>{{ _("Risk") }}</th><th>{{ _("Since the screen") }}</th><th>{{ _("Overdue") }}</th></tr>
   {% for s in rows %}<tr><td><a href="{{ url_for('sepsis.patient', pid=s.patient_id) }}">{{ s.first_name }} {{ s.last_name }}</a></td>
@@ -25,4 +36,9 @@
   <tr><td>{{ _("Median minutes to antibiotics, high risk") }}</td><td>{{ r.high_abx_median if r.high_abx_median is not none else "-" }}</td></tr>
   <tr><td>{{ _("Moderate and low risk reviewed within 1 hour") }}</td><td>{{ (r.reviewed_in_hour ~ "%") if r.reviewed_in_hour is not none else "-" }}</td></tr>
 </table></div>{% endif %}</section>
+{% if user.role == 'manager' %}<form method="post" action="{{ url_for('sepsis.prompt_setting') }}" class="card"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <h2>{{ _("Prompt a screen from a NEWS2 score") }}</h2>
+  <p class="muted small">{{ _("Set the NEWS2 score from your clinic's policy. Leave it blank for no prompt. For reference, the Royal College of Physicians' NEWS2 summary calls a score of 5 or more the key threshold for urgent clinical review and says to think sepsis at that score, and NICE NG253 uses 5 or 6 for moderate risk and 7 or more for high risk when an infection is suspected.") }}</p>
+  <label for="sp-from">{{ _("NEWS2 score from") }}</label><input id="sp-from" name="news2_from" inputmode="numeric" size="3" value="{{ prompt_from or '' }}">
+  <button type="submit">{{ _("Save") }}</button></form>{% endif %}
 {% endblock %}

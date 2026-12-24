@@ -6,7 +6,7 @@
 {{ tabs(p, 'results') }}
 <p class="muted small">{{ _("These came from other systems (a laboratory or a hospital) as HL7 messages. They are shown as they were sent and are kept apart from the clinic's own records. A corrected result keeps the value it replaced.") }}</p>
 {% for grp in groups %}
-<section class="card"><h2>{{ grp.title }}</h2>
+<section class="card"><h2>{{ _(grp.title) }}</h2>
   <p class="muted small">{{ _("From %(source)s", source=grp.source) }}{% if grp.number %}, {{ _("order %(n)s", n=grp.number) }}{% endif %}</p>
   <div class="tbl-wrap"><table><tr><th>{{ _("Test") }}</th><th>{{ _("Result") }}</th><th>{{ _("Normal range") }}</th><th>{{ _("Status") }}</th><th>{{ _("When") }}</th></tr>
   {% for r in grp.rows %}<tr{% if r.status == 'cancelled' %} class="muted"{% endif %}>

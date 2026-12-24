@@ -3,6 +3,20 @@
 {% block body %}
 <h1>{{ _("Set up wards and beds") }}</h1>
 <p class="muted small">{{ _("A ward name is used once in the clinic, and a bed label once in a ward. A bed or ward can be taken out of use only when nobody is in it.") }} <a href="{{ url_for('wards.board') }}">{{ _("Back to the board") }}</a></p>
+<form method="post" action="{{ url_for('wards.cleaning_step') }}" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <h2>{{ _("Cleaning between patients") }}</h2>
+  <label class="check"><input type="checkbox" name="cleaning_step" value="on" {{ 'checked' if cleaning_step }}><span>{{ _("A bed that is let go must be marked clean before it is given again") }}</span></label>
+  <p class="muted small">{{ _("When this is on, a bed shows as waiting to be cleaned after a person moves, leaves the bed or goes home, and it is not offered until someone marks it clean on the board. Turning it off marks every waiting bed clean.") }}</p>
+  <p><button type="submit">{{ _("Save") }}</button></p>
+</form>
+<form method="post" action="{{ url_for('wards.bed_charge_rule') }}" class="card">
+  <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <h2>{{ _("Charging a stay over a rate change") }}</h2>
+  <label class="check"><input type="checkbox" name="split" value="on" {{ 'checked' if split }}><span>{{ _("Charge each night at the rate in force that night") }}</span></label>
+  <p class="muted small">{{ _("When this is off, the whole stay is charged at the rate on the day it ended. When it is on, the nights before a rate change are charged at the old rate and the nights after at the new one. Charges already made never change.") }}</p>
+  <p><button type="submit">{{ _("Save") }}</button></p>
+</form>
 <form method="post" action="{{ url_for('wards.add_ward') }}" class="card">
   <input type="hidden" name="_csrf" value="{{ csrf_token }}">
   <h2>{{ _("Add a ward") }}</h2>

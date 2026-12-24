@@ -67,7 +67,8 @@ def _back(default):
 
 
 def _words():
-    return {"priorities": T.PRIORITIES, "cancel_reasons": T.CANCEL_REASONS, "status_words": T.STATUS_WORDS, "step_words": T.STEP_WORDS, "next_step": T.next_step}
+    return {"priorities": T.PRIORITIES, "cancel_reasons": T.CANCEL_REASONS, "status_words": T.STATUS_WORDS, "step_words": T.STEP_WORDS, "next_step": T.next_step,
+            "checklist_required": T.checklist_required(get_db(), g.clinic["id"])}
 
 
 @bp.get("/theatre")
@@ -161,7 +162,8 @@ def step(cid, slug):
 @bp.get("/theatre/setup")
 @manager_required
 def setup():
-    return render_template("theatre_setup.html", rows=T.theatres(get_db(), g.clinic["id"]), late=T.late_minutes(get_db(), g.clinic["id"]))
+    return render_template("theatre_setup.html", rows=T.theatres(get_db(), g.clinic["id"]), late=T.late_minutes(get_db(), g.clinic["id"]),
+                           checklist_required=T.checklist_required(get_db(), g.clinic["id"]))
 
 
 # 0.218: the clinic's own late-start limit
@@ -169,6 +171,16 @@ def setup():
 @manager_required
 def late_limit():
     return _do(lambda: T.set_late_minutes(get_db(), g.clinic, g.user, request.form.get("minutes")), "The late-start limit is saved.", url_for("theatre.setup"))
+
+
+# 0.225: the WHO checklist questions at every step that has them
+@bp.post("/theatre/setup/checklist")
+@manager_required
+def checklist_rule():
+    on = request.form.get("required") == "on"
+    return _do(lambda: T.set_checklist_required(get_db(), g.clinic, g.user, on),
+               "The checklist questions are now needed at sign in, time out and sign out." if on else "The checklist questions are now optional.",
+               url_for("theatre.setup"))
 
 
 @bp.post("/theatre/setup/add")
@@ -208,7 +220,10 @@ def anaesthesia(cid):
     staff = [u for u in db.execute("SELECT id, display_name, role FROM users WHERE clinic_id = ? AND active = 1 ORDER BY display_name", (g.clinic["id"],))
              if permissions.can_clinical(u) and u["id"] != g.user["id"]]
     now = now_local(g.clinic["timezone"]).replace(second=0, microsecond=0).strftime("%Y-%m-%dT%H:%M")
-    return render_template("anaesthesia.html", c=case, p=p, a=AN.for_case(db, g.clinic, cid), staff=staff, now=now, **_awords(), **_words())
+    from .services import theatreitems as TI
+    stock_drugs = [r for r in TI.price_list(db, g.clinic["id"], active_only=True) if r["kind"] == "consumable"]      # 0.227
+    return render_template("anaesthesia.html", c=case, p=p, a=AN.for_case(db, g.clinic, cid), staff=staff, now=now, stock_drugs=stock_drugs,
+                           **_awords(), **_words())
 
 
 def _an(cid, name, done, build):
@@ -251,7 +266,10 @@ def an_reading(cid):
 @bp.post("/theatre/case/<int:cid>/anaesthesia/drug")
 @clinical_required
 def an_drug(cid):
-    return _an(cid, "drug", "The drug is recorded.", lambda AN, f, at: AN.add_drug(get_db(), g.clinic, g.user, cid, f.get("drug") or "", f.get("dose") or "", at))
+    item = _whole(request.form.get("item_id"))                                                         # 0.227: taken from stock when picked
+    return _an(cid, "drug", "The drug is recorded.",
+               lambda AN, f, at: AN.add_drug(get_db(), g.clinic, g.user, cid, f.get("drug") or "", f.get("dose") or "", at,
+                                             item_id=item, qty=_whole(f.get("qty")) if item is not None else None))
 
 
 @bp.post("/theatre/case/<int:cid>/anaesthesia/end")
