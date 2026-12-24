@@ -17,7 +17,7 @@ Visits brought in by 0.234 named no clinician. This step brings in the hospital'
 
 ## Sources
 
-HL7 FHIR R4 Practitioner (name, active) and Encounter.participant (type, individual), with the v3 ParticipationType codes ATND (attender) and PPRF (primary performer), read on 24 December 2026 with the Encounter pages used for 0.234.
+HL7 FHIR R4 Practitioner (name, active) and Encounter.participant (type, individual), with the v3 ParticipationType codes ATND (attender) and PPRF (primary performer) (terminology.hl7.org, version 5.3.0), read on 24 December 2026.
 
 ## Tests
 
