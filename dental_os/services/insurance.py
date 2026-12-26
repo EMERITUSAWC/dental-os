@@ -286,9 +286,9 @@ def unclaimed(db, cid, pid, kind, cover_id=None):
     With no cover given: not on any such claim at all."""
     status = "done" if kind == "claim" else "planned"
     # 0.301: a claim brought in from the old system may have no cover; it still holds its work for the same payer
-    same = ("AND (cl.cover_id = ? OR (cl.cover_id IS NULL AND cl.payer_id = (SELECT payer_id FROM patient_cover WHERE id = ?)))"
+    same = ("AND (cl.cover_id = ? OR (cl.cover_id IS NULL AND cl.payer_id = (SELECT payer_id FROM patient_cover WHERE id = ? AND clinic_id = ?)))"
             if cover_id else "")
-    args = [cid, pid, status, kind] + ([cover_id, cover_id] if cover_id else [])
+    args = [cid, pid, status, kind] + ([cover_id, cover_id, cid] if cover_id else [])
     return db.execute(
         f"""SELECT pr.*, c.name AS code_name FROM procedures pr JOIN procedure_codes c ON c.id = pr.code_id
            WHERE pr.clinic_id = ? AND pr.patient_id = ? AND pr.status = ? AND NOT EXISTS (

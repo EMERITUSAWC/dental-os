@@ -2026,10 +2026,33 @@ class _Run:
         return out
 
 
+DEMO_MARK = "DEMO-"        # 0.300: every Ghana Card and NHIS number in the made-up demo pack (tools/demo_move_in.py) starts with this
+
+
+def is_demo_pack(files):
+    """0.300: whether the files are the made-up demo pack: some person's Ghana Card or NHIS number starts with DEMO-."""
+    for _name, header, rows in files:
+        names = FIELDS["patients"]["ghana_card"] | FIELDS["patients"]["nhis"]
+        cols = [i for i, h in enumerate(header or []) if _norm(h) in names]
+        for cells in rows if cols else ():
+            if any(i < len(cells) and str(cells[i] or "").strip().upper().startswith(DEMO_MARK) for i in cols):
+                return True
+    return False
+
+
+def real_people(db, cid):
+    """0.300: people in the clinic who are not from the demo pack (no Ghana Card or NHIS number starting with DEMO-)."""
+    return db.execute("""SELECT COUNT(*) FROM patients p WHERE p.clinic_id = ? AND NOT EXISTS (
+                           SELECT 1 FROM patient_identifiers i WHERE i.clinic_id = p.clinic_id AND i.patient_id = p.id AND upper(i.value) LIKE 'DEMO-%')""",
+                      (cid,)).fetchone()[0]
+
+
 def run(db, clinic, user_id, files, overrides=None, notation="universal", keep=False, rid=None):
     """Bring the files in. With keep=False everything is undone at the end, so the result is a true preview."""
     if notation not in teeth.NOTATIONS:
         raise MigrateError("Pick how the old system numbers teeth.")
+    if is_demo_pack(files) and real_people(db, clinic["id"]):
+        raise MigrateError("This is the made-up demo pack. Bring it into an empty demo clinic only, never into a clinic with real patients.")
     if not db.in_transaction:
         db.execute("BEGIN")
     try:
