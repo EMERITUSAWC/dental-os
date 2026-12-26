@@ -562,7 +562,7 @@ def adt_a04(patient, clinic, control_id, now=None, event="A04", processing="P"):
 
 
 PATIENT_CLASS = {"inpatient": "I", "day_case": "I", "emergency": "E", "outpatient": "O"}      # HL7 table 0004; a day case is admitted care
-VISIT_EVENTS = ("A01", "A02", "A03", "A04")
+VISIT_EVENTS = ("A01", "A02", "A03", "A04", "A12")
 # How the person left, in HL7 table 0112 (the UB-04 codes), for PV1-36 of a discharge (0.238). Leaving without being seen or leaving early
 # has no honest code, so it goes out empty rather than as a wrong one.
 DISCHARGE_CODE = {"home": "01", "referred": "05", "transferred": "02", "admitted": "09", "left_against_advice": "07",
@@ -571,11 +571,12 @@ DISCHARGE_CODE = {"home": "01", "referred": "05", "transferred": "02", "admitted
 
 def adt_visit(patient, clinic, control_id, event, visit, now=None):
     """A visit for another system to follow: A01 admit (inpatient or day case), A04 register (emergency or outpatient), A02 transfer (a bed
-    given or changed) or A03 discharge (the visit ended). visit is anything that answers v.get(key) for id, visit_type, at, arrived_at,
+    given or changed), A03 discharge (the visit ended) or A12 cancel transfer (the last bed step taken back, 0.239). visit is anything that answers v.get(key) for id, visit_type, at, arrived_at,
     ended_at, disposition, provider (the doctor's name), ward, bed, prior_ward and prior_bed. PV1-3 and PV1-6 carry the ward and the bed
-    (point of care, room left blank, bed), PV1-7 the doctor and, on a discharge, PV1-36 how the person left (HL7 table 0112)."""
+    (point of care, room left blank, bed), PV1-7 the doctor and, on a discharge, PV1-36 how the person left (HL7 table 0112). On an A12 PV1-3 is the
+    bed the person went back to (empty if none), as the standard asks, and PV1-6 is left empty."""
     if event not in VISIT_EVENTS:
-        raise ValueError("event must be A01, A02, A03 or A04")
+        raise ValueError("event must be A01, A02, A03, A04 or A12")
     code = f"CLINIC{clinic['id']}"
     where = lambda ward, bed: [ward or "", "", bed or ""] if (ward or bed) else ""
     pv1 = {1: "1", 2: PATIENT_CLASS.get(visit.get("visit_type"), "U"), 3: where(visit.get("ward"), visit.get("bed")),

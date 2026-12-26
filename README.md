@@ -340,6 +340,7 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.236: wards and beds from the old system, read before visits so people land in their bed.
 - 0.237: staff from the old system, and the clinician of each visit brought in.
 - 0.238: HL7 visit messages say how the person left (PV1-36) and name the doctor (PV1-7).
+- 0.239: the last bed step can be taken back for an hour, and an HL7 address hears it as ADT A12 (cancel transfer).
 - 0.300: a demo pack for moving a hospital in: a made-up hospital's FHIR export and a ten-minute script (`docs/DEMO-MOVE-IN.md`).
 - 0.301: claims from the old system still waiting for payment, NHIS included, come in as sent claims.
 - 0.302: patients' insurance covers, NHIS included, come in with the member number and the share the payer pays.
