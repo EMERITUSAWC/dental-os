@@ -85,7 +85,9 @@ def render(db, delivery, clinic, now=None):
             adt = "A01" if H.PATIENT_CLASS.get(data.get("visit_type")) == "I" else "A04"
         else:
             adt = "A02" if event == "visit.moved" else "A03"
-        return H.adt_visit(patient, clinic, cid, adt, data, now)
+        doctor = db.execute("SELECT name FROM providers WHERE id = ? AND clinic_id = ?", (data.get("provider_id"), delivery["clinic_id"])).fetchone() \
+            if data.get("provider_id") else None                                                          # 0.238: the name from this clinic's own list
+        return H.adt_visit(patient, clinic, cid, adt, dict(data, provider=doctor["name"] if doctor else ""), now)
     raise Unsendable("This kind of event has no HL7 form. Only patient, appointment and visit events can be sent as HL7.")
 
 
