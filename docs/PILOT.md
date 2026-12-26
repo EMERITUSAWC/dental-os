@@ -73,6 +73,16 @@ If any of these fail, the pilot did its job: it found the next thing to fix. Do 
 - The helper (suggested replies, who may not come) uses fixed pattern rules, not an outside AI service. It suggests and a person decides.
 - Procedure codes are Dental OS's own short codes, not licensed code sets.
 
+### Tested with the internet cut off (26 December 2026)
+
+Run inside a sandbox with no network at all (not even a route out). Result: the internet check reported "no internet" at once
+instead of hanging, every page a manager can reach opened without error, and the money-day, role-rule and full-restore tests passed
+(28 tests). The app loads no outside scripts, fonts or images, so screens do not wait on the web.
+
+Not tested: a real browser on a real clinic network with the router or Wi-Fi switched off. If the staff screens reach the clinic
+computer over Wi-Fi, switching Wi-Fi off cuts them from it too. Use a wired link or a router that stays on. Rehearse this once on
+site before the pilot starts.
+
 ## 7. Lab, pharmacy and results on the phone (only for a clinic with its own lab or dispensary)
 
 These parts are built on separate, unmerged branches (the newest is `feat/security-pass-2026-12-20`, which holds all of them). Install
