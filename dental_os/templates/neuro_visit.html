@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Neurological observations") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a>: {{ _("neurological observations") }}</h1>
+<p class="small"><a href="{{ url_for('neuro.board') }}">{{ _("Neurological observations") }}</a></p>
+<section class="card"><h2>{{ _("Glasgow Coma Scale and pupils") }}</h2>
+{% if sets %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("Eye opening") }}</th><th>{{ _("Verbal response") }}</th><th>{{ _("Motor response") }}</th><th>{{ _("Total") }}</th><th>{{ _("Pupils, left and right") }}</th><th>{{ _("GCS-P") }}</th></tr>
+  {% for s in sets %}<tr><td class="nw">{{ s.taken_at }}</td>
+    <td>{% if s.eye is none %}{{ _("Not testable") }}{% else %}{{ s.eye }} {{ _(eyes[s.eye]) }}{% endif %}</td>
+    <td>{% if s.verbal is none %}{{ _("Not testable") }}{% else %}{{ s.verbal }} {{ _(verbals[s.verbal]) }}{% endif %}</td>
+    <td>{% if s.motor is none %}{{ _("Not testable") }}{% else %}{{ s.motor }} {{ _(motors[s.motor]) }}{% endif %}</td>
+    <td>{{ s.short }}{% if s.total is not none %} = {{ s.total }}{% if s.change is not none %} {% if s.change < 0 %}<span class="pill bad">{{ s.change }}</span>{% elif s.change > 0 %}<span class="muted small">+{{ s.change }}</span>{% endif %}{% endif %}{% endif %}</td>
+    <td class="small">{{ _(pupils[s.left_pupil]) }}{% if s.left_mm %} {{ s.left_mm }} mm{% endif %}; {{ _(pupils[s.right_pupil]) }}{% if s.right_mm %} {{ s.right_mm }} mm{% endif %}{% if s.reason %}<div class="muted small">{{ s.reason }}</div>{% endif %}</td>
+    <td>{% if s.gcs_p is not none %}{{ s.gcs_p }}{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No neurological observations yet.") }}</p>{% endif %}
+{% if v.status == 'in' and v.visit_type in visit_types %}<form method="post" action="{{ url_for('neuro.record', vid=v.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label for="no-e">{{ _("Eye opening") }}</label><select id="no-e" name="eye"><option value="">-</option>{% for k, l in eyes.items() %}<option value="{{ k }}">{{ k }} {{ _(l) }}</option>{% endfor %}<option value="nt">{{ _("Not testable") }}</option></select>
+  <label for="no-v">{{ _("Verbal response") }}</label><select id="no-v" name="verbal"><option value="">-</option>{% for k, l in verbals.items() %}<option value="{{ k }}">{{ k }} {{ _(l) }}</option>{% endfor %}<option value="nt">{{ _("Not testable") }}</option></select>
+  <label for="no-m">{{ _("Motor response") }}</label><select id="no-m" name="motor"><option value="">-</option>{% for k, l in motors.items() %}<option value="{{ k }}">{{ k }} {{ _(l) }}</option>{% endfor %}<option value="nt">{{ _("Not testable") }}</option></select>
+  <label for="no-l">{{ _("Left pupil") }}</label><select id="no-l" name="left"><option value="">-</option>{% for k, l in pupils.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <input name="left_mm" inputmode="numeric" maxlength="1" placeholder="{{ _('Left pupil size in mm, if measured') }}" aria-label="{{ _('Left pupil size in mm') }}">
+  <label for="no-r">{{ _("Right pupil") }}</label><select id="no-r" name="right"><option value="">-</option>{% for k, l in pupils.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <input name="right_mm" inputmode="numeric" maxlength="1" placeholder="{{ _('Right pupil size in mm, if measured') }}" aria-label="{{ _('Right pupil size in mm') }}">
+  <input name="reason" maxlength="80" placeholder="{{ _('If something could not be tested, why') }}" aria-label="{{ _('Why something could not be tested') }}">
+  <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the set') }}">
+  <button class="primary" type="submit">{{ _("Record the set") }}</button></form>{% endif %}
+</section>
+<p class="muted small">{{ _("A response that cannot be tested is recorded as NT, and then no total is given. GCS-P is the total less the number of pupils with no reaction to light. No limit is set here for when a fall needs a doctor: follow the clinic's own policy.") }}</p>
+<p class="muted small">{{ sources }}</p>
+{% endblock %}
