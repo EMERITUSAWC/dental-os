@@ -126,6 +126,19 @@ def _gender(v):
     return "Female" if v in ("f", "female", "woman", "girl") else "Male" if v in ("m", "male", "man", "boy") else ""
 
 
+def already_on_file(db, clinic_id, data):
+    """Is this row a person the clinic already has? Only the same name with the same phone, or the same name with the same
+    birth date. A phone number alone is not enough: a family shares one, and the import has no way to ask the manager about
+    each row, so treating a shared phone as a repeat dropped every family member after the first without a word."""
+    return db.execute(
+        """SELECT 1 FROM patients
+           WHERE clinic_id = ? AND status = 'active'
+             AND lower(first_name) = lower(?) AND lower(last_name) = lower(?)
+             AND (phone = ? OR (dob IS NOT NULL AND dob = ?))
+           LIMIT 1""",
+        (clinic_id, data["first_name"], data["last_name"], data["phone"], data["dob"])).fetchone() is not None
+
+
 def analyse(db, clinic, text):
     """Read CSV text. Returns {'rows': [...], 'errors': [...], 'duplicates': [...], 'headers': {...}}. Adds nothing."""
     if len(text.encode("utf-8", "ignore")) > MAX_IMPORT_BYTES:
@@ -169,11 +182,14 @@ def analyse(db, clinic, text):
         if problems or data is None:
             errors.append({"line": line_no, "problems": problems})
             continue
-        key = (data["phone"], data["last_name"].lower(), data["first_name"].lower())
-        if key in seen or P.duplicates(db, clinic["id"], data):
+        name = (data["last_name"].lower(), data["first_name"].lower())
+        keys = {(data["phone"],) + name}
+        if data["dob"]:
+            keys.add((data["dob"],) + name)
+        if keys & seen or already_on_file(db, clinic["id"], data):
             duplicates.append({"line": line_no, "name": f"{data['first_name']} {data['last_name']}"})
             continue
-        seen.add(key)
+        seen |= keys
         data["reminders_ok"] = 0      # consent is never imported. It has to come from the patient.
         data["offers_ok"] = 0
         rows.append({"line": line_no, "data": data})
@@ -216,7 +232,7 @@ def commit(db, clinic, user_id, batch_id):
     added = skipped = 0
     for item in payload["rows"]:
         data = item["data"]
-        if P.duplicates(db, clinic["id"], data):
+        if already_on_file(db, clinic["id"], data):
             skipped += 1
             continue
         P.create(db, clinic["id"], user_id, data, allow_duplicates=True)

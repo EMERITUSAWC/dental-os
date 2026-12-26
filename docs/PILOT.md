@@ -31,7 +31,7 @@ own tests (1,384 passing, 9 skipped, on 20 December 2026, on the branch that hol
 ## 3. The first day
 
 - Walk the manager through Today, the Diary, a patient, the tooth chart and billing. The guided tours start by themselves the first time each screen opens.
-- Import the patient list from CSV (Tools, Import). Imported patients never start with permission to message them.
+- Import the patient list from CSV (Tools, Import). Imported patients never start with permission to message them. Family members who share one phone are all imported; a row counts as already on file only when the name matches and either the phone or the birth date does too. The preview shows unreadable rows by line number, and the count it shows is the count that confirming adds.
 - Book three real appointments together and take one real payment, with a receipt.
 
 ## 4. The ten working days
