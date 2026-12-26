@@ -10,6 +10,7 @@
   {% for k, v in kinds.items() %}{% if result.counts[k] or result.already[k] %}<tr><td>{{ _(v) }}</td><td>{{ result.counts[k] }}</td><td>{{ result.already[k] }}</td></tr>{% endif %}{% endfor %}</tbody></table>
   {% if result.no_phone %}<p class="flash error">{{ result.no_phone }} {{ _("patients have no phone number that could be read. They are brought in with the phone empty; add it when they next call or visit.") }}</p>{% endif %}
   {% if result.no_bed %}<p class="flash error">{{ result.no_bed }} {{ _("people still on a ward in the old system came in as here now with no bed, because the ward or bed was not found here or was not free. Give each a bed on the ward board.") }}</p>{% endif %}
+  {% if result.claim_lines_unmatched %}<p class="flash error">{{ result.claim_lines_unmatched }} {{ _("treatment lines named on claims from the old system were not found here, or were already on another claim, so those claims came in without them. Check each claim against the old system before the payer pays.") }}</p>{% endif %}
   {% if result.skipped %}<h3>{{ _("Left out on purpose") }}</h3>{% for why, n in result.skipped.items() %}<p class="small">{{ _(why) }}: {{ n }}</p>{% endfor %}{% endif %}
   {% with res = result, rid = r.id %}{% include "_migrate_report.html" %}{% endwith %}
   {% if result.problems %}<h3>{{ _("Lines that could not be read") }} ({{ result.problem_total }})</h3>

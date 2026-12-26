@@ -6,7 +6,7 @@ This is a script for showing a hospital how HealthOS brings its records across. 
 
 1. Make the pack as one file to upload: `python tools/demo_move_in.py --zip demo-hospital.zip`. The same files, one for each kind of record, are in `docs/demo-move-in/`.
 2. Use an empty demo clinic, so the counts on screen match this script.
-3. Sign in as a manager.
+3. Sign in as a manager. If Claims is not in the menu, switch on Insurance under Settings.
 
 ## The demo
 
@@ -16,11 +16,13 @@ This is a script for showing a hospital how HealthOS brings its records across. 
    - 6 people, with their Ghana Card and NHIS numbers kept as numbers, not guessed from names.
    - 3 staff, 2 wards and 5 beds (the Medical Ward with M1 to M3, the Children's Ward with C1 and C2).
    - 5 visits, 2 allergies, 3 diagnoses with ICD-10 codes, 2 current medicines, 3 lab results, 6 sets of vital signs and 2 imaging reports.
+   - 1 NHIS claim still waiting for payment: Kwabena Demo-Owusu's ward stay, 650 claimed and 200 paid so far.
    - One emergency visit is left out on purpose and counted, because it has no triage level from 1 to 5. Point out that nothing is dropped quietly: every row is new, already here, left out with a reason, or listed to check.
 4. **Import for real (30 seconds).** Press Import for real. Say that running the same file again adds nothing new.
 5. **The ward board (2 minutes).** Open Wards (`/wards`). Yaw Demo-Boakye is in bed M2 on the Medical Ward and Adjoa Demo-Quaye in C1 on the Children's Ward, as they were in the old system. Their bed stays start at the move, so the nights before stay on the old system's bill.
 6. **One person's record (2 minutes).** Open Yaw Demo-Boakye: his sulfonamide allergy, his diabetes, his metformin, his glucose result, his blood pressure readings, and the CT head report on his imaging page, marked as from the old system.
-7. **Close.** "Your records come with you on day one, and your staff can check every line before anything is kept."
+7. **The NHIS claim (1 minute).** Open Claims. Kwabena's claim is there as part paid, with 450 still to come. When the NHIS pays, the money is recorded against this claim, so no claim from before the move is lost.
+8. **Close.** "Your records come with you on day one, and your staff can check every line before anything is kept."
 
 ## After the demo
 

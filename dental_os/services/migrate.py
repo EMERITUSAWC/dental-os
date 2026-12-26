@@ -57,9 +57,9 @@ KINDS = {"patients": "Patients", "providers": "Dentists and hygienists", "codes"
          "balances": "Opening balances", "recalls": "Recalls", "notes": "Notes and contact history", "allergies": "Allergies",
          "diagnoses": "Diagnoses (problem list)", "medicines": "Current medicines",
          "results": "Lab results", "vitals": "Vital signs", "beds": "Wards and beds", "visits": "Visits and ward stays",
-         "imaging": "Imaging reports"}
+         "imaging": "Imaging reports", "claims": "Claims waiting for payment"}
 ORDER = ("providers", "chairs", "codes", "patients", "appointments", "treatment", "payments", "adjustments", "balances", "recalls", "notes",
-         "allergies", "diagnoses", "medicines", "results", "vitals", "beds", "visits", "imaging")
+         "allergies", "diagnoses", "medicines", "results", "vitals", "beds", "visits", "imaging", "claims")
 
 # Plain column names for our own layout, and the other names people use for them.
 FIELDS = {
@@ -131,6 +131,14 @@ FIELDS = {
                 "exam": {"exam", "study", "examination", "test"}, "modality": {"modality", "kind", "type"},
                 "done_at": {"date", "done", "done at", "study date", "performed", "reported"}, "status": {"status"},
                 "report": {"report", "findings", "conclusion", "impression", "result"}},
+    "claims": {"id": {"id", "claim id", "claim number", "claim no", "claimnum"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
+               "payer": {"payer", "insurer", "insurance", "scheme", "carrier", "carriername", "insurance company"},
+               "sent_on": {"sent", "sent on", "date sent", "datesent", "submitted", "date submitted", "submitted on", "claim date"},
+               "claimed": {"claimed", "amount claimed", "claim amount", "claimfee", "total", "total claimed", "fee billed"},
+               "expected": {"expected", "amount expected", "insest", "insurance estimate", "estimate", "approved", "amount approved"},
+               "paid": {"paid", "amount paid", "paid so far", "inspayamt", "received", "amount received"},
+               "status": {"status", "claim status", "claimstatus"}, "reference": {"reference", "payer reference", "payer ref", "claim reference", "claimidentifier"},
+               "treatment": {"treatment", "treatment ids", "procedures", "procedure ids", "lines", "procnums"}, "currency": {"currency"}},
     "diagnoses": {"id": {"id", "condition id", "diagnosis id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
                  "code": {"code", "icd10", "icd 10", "icd-10", "icd code", "diagnosis code"}, "title": {"title", "diagnosis", "description", "name"},
                  "onset": {"onset", "onset date", "start", "since"}, "status": {"status", "clinical status"},
@@ -140,7 +148,8 @@ NEEDED = {"patients": ("id", "first_name", "last_name"), "providers": ("id",), "
           "treatment": ("patient_id", "status"), "appointments": ("patient_id", "start"), "payments": ("patient_id", "amount", "date"),
           "adjustments": ("patient_id", "amount", "date"), "balances": ("patient_id", "balance"), "recalls": ("patient_id", "due"),
           "notes": ("patient_id", "note"), "allergies": ("patient_id", "allergy"), "diagnoses": ("patient_id", "code"), "medicines": ("patient_id", "medicine"), "results": ("patient_id", "code", "value"), "vitals": ("patient_id", "taken_at"),
-          "visits": ("patient_id", "start"), "imaging": ("patient_id", "report"), "beds": ("ward",)}
+          "visits": ("patient_id", "start"), "imaging": ("patient_id", "report"), "beds": ("ward",),
+          "claims": ("patient_id", "payer", "claimed")}
 
 # Open Dental tables, recognised by two of their columns, and the kind each becomes.
 OPEN_DENTAL = [({"patnum", "lname", "fname"}, "patients"), ({"provnum", "abbr"}, "providers"), ({"codenum", "proccode"}, "codes"),
@@ -159,7 +168,8 @@ FILE_NAMES = {"patient": "patients", "patients": "patients", "provider": "provid
               "medicationrequest": "medicines", "results": "results", "labresults": "results", "observation": "results",
               "vitals": "vitals", "vitalsigns": "vitals", "visits": "visits", "visit": "visits", "encounters": "visits",
               "encounter": "visits", "admissions": "visits", "imaging": "imaging", "imagingreports": "imaging", "radiology": "imaging",
-              "diagnosticreport": "imaging", "beds": "beds", "wards": "beds", "wardsandbeds": "beds", "location": "beds", "locations": "beds"}
+              "diagnosticreport": "imaging", "beds": "beds", "wards": "beds", "wardsandbeds": "beds", "location": "beds", "locations": "beds",
+              "claims": "claims", "claim": "claims", "openclaims": "claims", "insuranceclaims": "claims", "claimswaiting": "claims"}
 
 OD_PROC = {"1": "planned", "2": "done", "3": "existing", "4": "existing", "5": "referred", "6": "deleted", "7": "condition", "8": "planned",
            "tp": "planned", "c": "done", "ec": "existing", "eo": "existing", "r": "referred", "d": "deleted", "cn": "condition", "tpi": "planned"}
@@ -488,7 +498,23 @@ FHIR_TABLES = {
     "DiagnosticReport": ("imaging reports.fhir", ["id", "patient_id", "exam", "modality", "done_at", "status", "report"]),
     "Encounter": ("visits.fhir", ["id", "patient_id", "type", "status", "start", "end", "ward", "bed", "triage", "outcome", "reason", "clinician"]),
     "Practitioner": ("staff.fhir", ["id", "first_name", "last_name", "active"]),
+    "Claim": ("claims.fhir", ["id", "patient_id", "payer", "sent_on", "claimed", "expected", "paid", "status", "reference", "treatment", "currency"]),
 }
+# 0.239: what a claim's status says, from a claims file or FHIR (hl7.org/fhir/R4/claim.html and codesystem-remittance-outcome.html,
+# read 26 December 2026). Open Dental's letters: U unsent, H hold, W waiting to send, I hold until the first payer pays, S sent, R received.
+CLAIM_OPEN = {"", "sent", "s", "submitted", "waiting", "pending", "awaiting payment", "open", "active", "queued", "partial", "partly paid",
+              "partially paid", "part paid"}
+CLAIM_LEFT = {"paid": "Claims already paid in full", "r": "Claims already paid in full", "received": "Claims already paid in full",
+              "closed": "Claims already paid in full", "settled": "Claims already paid in full",
+              "complete": "Claims the payer has already answered in full",
+              "u": "Claims never sent to the payer", "unsent": "Claims never sent to the payer", "draft": "Claims never sent to the payer",
+              "w": "Claims never sent to the payer", "h": "Claims never sent to the payer", "i": "Claims never sent to the payer",
+              "hold": "Claims never sent to the payer", "waiting to send": "Claims never sent to the payer",
+              "rejected": "Claims rejected, cancelled or entered in error", "denied": "Claims rejected, cancelled or entered in error",
+              "error": "Claims rejected, cancelled or entered in error", "cancelled": "Claims rejected, cancelled or entered in error",
+              "canceled": "Claims rejected, cancelled or entered in error", "entered-in-error": "Claims rejected, cancelled or entered in error",
+              "preauthorization": "Pre-authorisations and estimates, not claims", "predetermination": "Pre-authorisations and estimates, not claims"}
+CLAIM_NOTE = "From the old system: sent there and still waiting for payment."
 VITALS_HEADER = ["id", "patient_id", "taken_at", "bp_systolic", "bp_diastolic", "pulse", "temperature_c", "spo2", "resp_rate", "other"]
 # The LOINC codes of the FHIR vital signs profile (hl7.org/fhir/observation-vitalsigns.html, read 21 December 2026). Oxygen saturation
 # 2708-6 replaces 59408-5; both are read. Height, weight, head circumference and BMI have no place on the vitals record.
@@ -716,6 +742,47 @@ def _fhir_vitals(r):
     return [row[k] for k in VITALS_HEADER]
 
 
+def _org(ref):
+    m = re.search(r"(?:^|/)Organization/([A-Za-z0-9\-.]{1,64})$", _txt(ref.get("reference")) if isinstance(ref, dict) else "")
+    return m.group(1) if m else ""
+
+
+def _claim_ref(ref):
+    m = re.search(r"(?:^|/)Claim/([A-Za-z0-9\-.]{1,64})$", _txt(ref.get("reference")) if isinstance(ref, dict) else "")
+    return m.group(1) if m else ""
+
+
+def _amount(m):
+    """A Money as (value text, currency), or ('', '')."""
+    if not isinstance(m, dict) or not isinstance(m.get("value"), (int, float)) or isinstance(m.get("value"), bool):
+        return "", ""
+    return str(m["value"]), _txt(m.get("currency")).upper()
+
+
+def _fhir_claim(r, orgs, answers):
+    """0.239: one claim. `orgs` is {Organization id: name}; `answers` is {Claim id: ClaimResponse}. The status column says what is
+    known: the claim's own use and status first, then the payer's answer (its outcome), else active."""
+    cid = _txt(r.get("id"))
+    insurer = r.get("insurer") if isinstance(r.get("insurer"), dict) else {}
+    payer = orgs.get(_org(insurer), "") or _txt(insurer.get("display"))
+    total, cur = _amount(r.get("total"))
+    if not total:
+        nets = [_amount(i.get("net")) for i in r.get("item") or [] if isinstance(i, dict)]
+        if nets and all(v for v, _ in nets):
+            total, cur = str(sum(float(v) for v, _ in nets)), next((c for _, c in nets if c), "")
+    use, status = _txt(r.get("use")), _txt(r.get("status"))
+    paid, said = "", status
+    if use and use != "claim":
+        said = use
+    elif status == "active":
+        ans = answers.get(cid)
+        said = _txt(ans.get("outcome")) if ans else "active"
+        if ans and said in ("partial", "queued"):
+            paid = _amount(ans.get("payment").get("amount") if isinstance(ans.get("payment"), dict) else None)[0]
+    ref = next((_txt(i.get("value")) for i in r.get("identifier") or [] if isinstance(i, dict) and _txt(i.get("value"))), "")
+    return [cid, _ref(r.get("patient")), payer, _txt(r.get("created")), total, "", paid, said or "", ref, "", cur]
+
+
 _FHIR_ROW = {"Practitioner": _fhir_practitioner, "Patient": _fhir_patient, "AllergyIntolerance": _fhir_allergy, "Condition": _fhir_condition, "MedicationStatement": _fhir_medicine,
              "MedicationRequest": _fhir_medicine, "Observation": _fhir_observation,
              "DiagnosticReport": _fhir_report}
@@ -726,12 +793,17 @@ def _fhir(parts):
     rows = {k: [] for k in FHIR_TABLES}
     other, vitals = {}, []
     places, live = {}, {}                           # Location resources, read first so a visit can find its ward and bed
+    orgs, answers = {}, {}                          # 0.239: payers' names and their answers, read first so a claim can use them
     for name, text in parts:
         for line in text.splitlines():
             try:
-                res = json.loads(line) if '"Location"' in line else None
+                res = json.loads(line) if ('"Location"' in line or '"Organization"' in line or '"ClaimResponse"' in line) else None
             except ValueError:
                 res = None
+            if isinstance(res, dict) and res.get("resourceType") == "Organization" and _txt(res.get("id")):
+                orgs[_txt(res["id"])] = _txt(res.get("name"))
+            if isinstance(res, dict) and res.get("resourceType") == "ClaimResponse" and _claim_ref(res.get("request")):
+                answers[_claim_ref(res["request"])] = res
             if isinstance(res, dict) and res.get("resourceType") == "Location" and _txt(res.get("id")):
                 kind = next((_txt(cd.get("code")) for cd in _codings(res.get("physicalType")) if _txt(cd.get("code"))), "")
                 places[_txt(res["id"])] = (_txt(res.get("name")), kind, _loc_id(res.get("partOf")))
@@ -745,7 +817,8 @@ def _fhir(parts):
             except ValueError:
                 raise MigrateError(f"Line {n} of {name} is not a FHIR resource. Check the export is complete.")
             kind = res.get("resourceType") if isinstance(res, dict) else None
-            row = (_fhir_encounter(res, places) if kind == "Encounter" else _FHIR_ROW[kind](res)) if kind in rows else None
+            row = (_fhir_encounter(res, places) if kind == "Encounter" else _fhir_claim(res, orgs, answers) if kind == "Claim"
+                   else _FHIR_ROW[kind](res)) if kind in rows else None
             vital = _fhir_vitals(res) if kind == "Observation" and row is None else None
             if row is not None:
                 rows[kind].append(row)
@@ -753,6 +826,10 @@ def _fhir(parts):
                 vitals.append(vital)
             elif kind == "Location":
                 continue                            # read above, to place visits
+            elif kind == "ClaimResponse" and not _claim_ref(res.get("request")):
+                other["ClaimResponse (names no claim)"] = other.get("ClaimResponse (names no claim)", 0) + 1
+            elif kind in ("Organization", "ClaimResponse"):
+                continue                            # read above, for the claims; counted below when no claim used them
             elif kind == "DiagnosticReport":
                 other["DiagnosticReport (not imaging: its results come from the Observations)"] = other.get(
                     "DiagnosticReport (not imaging: its results come from the Observations)", 0) + 1
@@ -784,6 +861,14 @@ def _fhir(parts):
             other["Location (not a ward or bed)"] = other.get("Location (not a ward or bed)", 0) + 1
     if beds:
         out.append(("wards and beds.fhir", ["id", "ward", "bed", "status"], beds))
+    claimed = {row[0] for row in rows["Claim"]}
+    payers = {row[2] for row in rows["Claim"]}
+    for oid, oname in orgs.items():
+        if not oname or oname not in payers:
+            other["Organization (not a payer on a claim)"] = other.get("Organization (not a payer on a claim)", 0) + 1
+    for ref in answers:
+        if ref not in claimed:
+            other["ClaimResponse (its claim is not in the export)"] = other.get("ClaimResponse (its claim is not in the export)", 0) + 1
     if other:
         out.append(("other resources.fhir", ["resource type", "count"], [[k, str(v)] for k, v in sorted(other.items())]))
     return out
@@ -948,6 +1033,7 @@ class _Run:
         self.problems = []
         self.no_phone = 0
         self.no_bed = 0                        # 0.234: people still on a ward who came in without a bed
+        self.claim_lines_unmatched = 0         # 0.239: treatment named on an old claim that was not found here
         self.cache = {}
         self.kind = None
         self.tally = {k: {"read": 0, "matched": 0, "left_out": {}, "problems": 0} for k in KINDS}
@@ -1708,12 +1794,112 @@ class _Run:
             self.remember("imaging", sid, pid)
             self.counts["imaging"] += 1
 
+    def _payer(self, name):
+        """0.239: the payer here of that name, whatever the case. A new NHIS is set up as the NHIS starter does; any other new
+        payer comes in as an insurer, to check under Payers."""
+        key = ("payer", name.lower())
+        if key not in self.cache:
+            row = self.db.execute("SELECT id FROM payers WHERE clinic_id = ? AND lower(name) = ?", (self.cid, name.lower())).fetchone()
+            nhis = re.sub(r"[^a-z]", "", name.lower()) in ("nhis", "nhia", "nationalhealthinsurance", "nationalhealthinsurancescheme")
+            if not row and nhis:
+                row = self.db.execute("SELECT id FROM payers WHERE clinic_id = ? AND name = 'NHIS'", (self.cid,)).fetchone()
+            if row:
+                self.cache[key] = row["id"]
+            elif nhis:
+                from . import ghclaims
+                self.cache[key] = ghclaims.add_nhis(self.db, self.clinic, self.user_id)
+            else:
+                self.cache[key] = self.db.execute("INSERT INTO payers(clinic_id, name, kind, notes) VALUES (?,?, 'insurer', ?)",
+                                                  (self.cid, name[:80], "Added when moving in from the old system. Check its details.")).lastrowid
+        return self.cache[key]
+
+    def claims(self):
+        """0.239. A claim sent in the old system and not yet paid in full comes in as a sent claim here, so the payer's money is
+        recorded against it when it arrives and it shows in what payers still owe. Money the payer already paid stays the old system's:
+        it is noted on the claim, and no payment is made here. Treatment it names that came in from the treatment file goes on it, so
+        the same work cannot be claimed twice."""
+        for f, line, r in self.records("claims"):
+            sid = r.get("id") or f"{r.get('patient_id')}:{r.get('payer')}:{r.get('sent_on')}:{r.get('claimed')}"
+            if self.link("claims", sid):
+                self.already["claims"] += 1
+                continue
+            said = (r.get("status") or "").strip().lower()
+            if said in CLAIM_LEFT:
+                self.skip(CLAIM_LEFT[said])
+                continue
+            if said not in CLAIM_OPEN:
+                self.problem(f["name"], line, "A claim whose status is not known. Give sent, partly paid, paid or rejected.")
+                continue
+            pid = self._patient(f, line, r)
+            if not pid:
+                continue
+            payer = (r.get("payer") or "").strip()
+            if not payer:
+                self.problem(f["name"], line, "A claim needs the payer's name.")
+                continue
+            cur = (r.get("currency") or "").strip().upper()
+            if cur and cur != (self.clinic["currency"] or "").upper():
+                self.problem(f["name"], line, "A claim in another currency. Bring it in by hand.")
+                continue
+            claimed, expected, paid = (_money(r.get(k), self.digits) for k in ("claimed", "expected", "paid"))
+            expected = claimed if not _blank(r.get("expected")) else expected
+            paid = 0 if not _blank(r.get("paid")) else paid
+            if claimed is None or expected is None or paid is None:
+                self.problem(f["name"], line, "An amount on the claim is not a number.")
+                continue
+            if claimed <= 0 or expected < 0 or paid < 0:
+                self.problem(f["name"], line, "A claim needs an amount claimed above zero, and no amount below zero.")
+                continue
+            if expected > claimed:
+                self.problem(f["name"], line, "The amount expected is more than the amount claimed.")
+                continue
+            if paid >= expected:
+                self.skip("Claims already paid in full")
+                continue
+            sent = _date(r.get("sent_on"), self.order)
+            if not sent:
+                self.problem(f["name"], line, "A claim needs the day it was sent.")
+                continue
+            payer_id = self._payer(payer)
+            lines = []
+            for old in re.split(r"[;,| ]+", r.get("treatment") or ""):
+                if not old:
+                    continue
+                pr = self.link("treatment", old)
+                row = self.db.execute("SELECT * FROM procedures WHERE id = ? AND clinic_id = ? AND patient_id = ? AND status = 'done'",
+                                      (pr, self.cid, pid)).fetchone() if pr and pr > 0 else None
+                taken = row and self.db.execute("""SELECT 1 FROM claim_items ci JOIN claims c ON c.id = ci.claim_id WHERE ci.procedure_id = ?
+                                                   AND c.kind = 'claim' AND c.status NOT IN ('rejected','cancelled')""", (row["id"],)).fetchone()
+                if row and not taken and row["id"] not in {x["id"] for x in lines}:
+                    lines.append(row)
+                else:
+                    self.claim_lines_unmatched += 1
+            no = self.db.execute("SELECT COALESCE(MAX(claim_no), 0) + 1 FROM claims WHERE clinic_id = ?", (self.cid,)).fetchone()[0]
+            cover = self.db.execute("SELECT id FROM patient_cover WHERE clinic_id = ? AND patient_id = ? AND payer_id = ? AND active = 1 ORDER BY cover_rank",
+                                    (self.cid, pid, payer_id)).fetchone()
+            ref = (r.get("reference") or r.get("id") or "").strip()[:80] or None
+            note = CLAIM_NOTE + (f" Paid there so far: {paid / 10 ** self.digits:.{self.digits}f}." if paid else "")
+            claim = self.db.execute("""INSERT INTO claims(clinic_id, claim_no, patient_id, payer_id, cover_id, kind, status, submitted_on,
+                                       total_fee_p, estimate_p, paid_p, payer_ref, note, created_by) VALUES (?,?,?,?,?, 'claim', ?,?,?,?,?,?,?,?)""",
+                                    (self.cid, no, pid, payer_id, cover["id"] if cover else None, "partly_paid" if paid else "submitted", sent,
+                                     claimed, expected, paid, ref, note, self.user_id)).lastrowid
+            fees = sum(x["fee_p"] for x in lines)
+            left = expected
+            for n, x in enumerate(lines):
+                share = left if n == len(lines) - 1 else (expected * x["fee_p"] // fees if fees else 0)
+                left -= share
+                self.db.execute("""INSERT INTO claim_items(clinic_id, claim_id, procedure_id, fee_p, allowed_p, estimate_p, dx_code)
+                                   VALUES (?,?,?,?,?,?,?)""", (self.cid, claim, x["id"], x["fee_p"], x["fee_p"], share, x["dx_code"]))
+            self.remember("claims", sid, claim)
+            self.counts["claims"] += 1
+
     def go(self):
         for kind in ORDER:
             self.kind = kind
             getattr(self, kind)()
         self.problems.sort(key=lambda p: 0 if p["kind"] == "allergies" else 1)                      # an allergy that cannot be read comes first
         return {"counts": self.counts, "already": self.already, "skipped": self.skipped, "problems": self.problems, "no_phone": self.no_phone, "no_bed": self.no_bed,
+                "claim_lines_unmatched": self.claim_lines_unmatched,
                 "problem_total": sum(t["problems"] for t in self.tally.values()), "matched": self.tally["patients"]["matched"],
                 "possible": self.possible, "count": self.reconcile(), "left_files": self.left_files(),
                 "files": [{k: v for k, v in f.items() if k != "header"} | {"header": f["header"][:60]} for f in self.info]}

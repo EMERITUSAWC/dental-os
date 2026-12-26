@@ -126,6 +126,14 @@ def pack():
             {"resourceType": "DiagnosticReport", "id": "r2", "status": "final", "category": [{"coding": [{"system": SEC, "code": "RX"}]}],
              "code": {"text": "Chest X-ray"}, "subject": {"reference": "Patient/p6"}, "effectiveDateTime": "2026-12-05T03:00:00Z",
              "conclusion": "Made-up demo report: heart size normal, lungs clear."}],
+        "Organization.ndjson": [{"resourceType": "Organization", "id": "nhis", "name": "NHIS"}],
+        "Claim.ndjson": [  # 0.239: Kwabena's ward stay, sent to the NHIS and part paid
+            {"resourceType": "Claim", "id": "cl1", "status": "active", "use": "claim", "patient": {"reference": "Patient/p2"},
+             "created": "2026-11-20T09:00:00Z", "insurer": {"reference": "Organization/nhis"}, "identifier": [{"value": "DEMO-CLAIM-0001"}],
+             "insurance": [{"sequence": 1, "focal": True, "coverage": {"display": "NHIS"}}], "total": {"value": 650, "currency": "GHS"}}],
+        "ClaimResponse.ndjson": [
+            {"resourceType": "ClaimResponse", "id": "cr1", "status": "active", "use": "claim", "patient": {"reference": "Patient/p2"},
+             "request": {"reference": "Claim/cl1"}, "outcome": "partial", "payment": {"amount": {"value": 200, "currency": "GHS"}}}],
     }
 
 

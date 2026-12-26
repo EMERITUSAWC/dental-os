@@ -1,0 +1,1 @@
+{"resourceType": "ClaimResponse", "id": "cr1", "status": "active", "use": "claim", "patient": {"reference": "Patient/p2"}, "request": {"reference": "Claim/cl1"}, "outcome": "partial", "payment": {"amount": {"value": 200, "currency": "GHS"}}}

@@ -24,7 +24,7 @@ class DemoPack(Move):
         self.assertEqual(res["problems"], [])
         c = res["counts"]
         self.assertEqual((c["patients"], c["providers"], c["beds"], c["visits"], c["allergies"], c["diagnoses"], c["medicines"],
-                          c["results"], c["vitals"], c["imaging"]), (6, 3, 7, 5, 2, 3, 2, 3, 6, 2))
+                          c["results"], c["vitals"], c["imaging"], c["claims"]), (6, 3, 7, 5, 2, 3, 2, 3, 6, 2, 1))
         self.assertEqual(res["skipped"], {"Emergency visits with no triage level from 1 to 5": 1})
         self.assertEqual(res["no_bed"], 0)
         beds = sorted(tuple(r) for r in self.conn.execute("""SELECT p.first_name, w.name, b.label FROM bed_stays s JOIN beds b ON b.id = s.bed_id
@@ -33,11 +33,13 @@ class DemoPack(Move):
         self.assertEqual(beds, [("Adjoa", "Children's Ward", "C1"), ("Yaw", "Medical Ward", "M2")])
         self.assertEqual(self.conn.execute("""SELECT COUNT(*) FROM patient_identifiers i JOIN patients p ON p.id = i.patient_id
                                               WHERE p.last_name LIKE 'Demo-%'""").fetchone()[0], 12)
+        claim = self.conn.execute("SELECT c.status, c.estimate_p, c.paid_p, p.name FROM claims c JOIN payers p ON p.id = c.payer_id WHERE c.payer_ref = 'DEMO-CLAIM-0001'").fetchone()
+        self.assertEqual(tuple(claim), ("partly_paid", 65000, 20000, "NHIS"))
         again = MI.run(self.conn, self.c(), 1, MI.files_in("demo.zip", D.zipped()), keep=True)
         self.balanced(again)
         self.assertEqual(sum(again["counts"].values()), 0)
 
     def test_the_demo_script_is_there(self):
         text = (ROOT / "docs" / "DEMO-MOVE-IN.md").read_text(encoding="utf-8")
-        for words in ("made up", "Medical Ward", "python tools/demo_move_in.py --zip"):
+        for words in ("made up", "Medical Ward", "python tools/demo_move_in.py --zip", "NHIS claim"):
             self.assertIn(words, text)
