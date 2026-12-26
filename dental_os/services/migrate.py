@@ -138,7 +138,12 @@ FIELDS = {
                "share": {"share", "coverage", "coverage percent", "percent covered", "payer share", "% covered", "percent", "covered percent"},
                "valid_from": {"valid from", "start", "from", "effective", "effective date", "start date"},
                "valid_to": {"valid to", "end", "to", "expires", "expiry", "expiry date", "end date"},
-               "holder": {"holder", "policy holder", "subscriber", "holder name"}, "status": {"status"}},
+               "holder": {"holder", "policy holder", "subscriber", "holder name"}, "status": {"status"},
+               "annual_max": {"yearly maximum", "annual maximum", "annual max", "annual limit", "yearly limit", "yearly max"},
+               "excess": {"excess", "deductible"}, "ortho_max": {"orthodontic limit", "ortho max", "ortho maximum", "orthodontic maximum"},
+               "year_start": {"benefit year starts", "year starts", "benefit year start", "year start month"},
+               "waiting_from": {"waiting from", "waiting periods from", "waiting start"},
+               "waiting": {"waiting periods", "waiting", "waiting months"}, "currency": {"currency"}},
     "claims": {"id": {"id", "claim id", "claim number", "claim no", "claimnum"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
                "payer": {"payer", "insurer", "insurance", "scheme", "carrier", "carriername", "insurance company"},
                "sent_on": {"sent", "sent on", "date sent", "datesent", "submitted", "date submitted", "submitted on", "claim date"},
@@ -507,7 +512,7 @@ FHIR_TABLES = {
     "DiagnosticReport": ("imaging reports.fhir", ["id", "patient_id", "exam", "modality", "done_at", "status", "report"]),
     "Encounter": ("visits.fhir", ["id", "patient_id", "type", "status", "start", "end", "ward", "bed", "triage", "outcome", "reason", "clinician"]),
     "Practitioner": ("staff.fhir", ["id", "first_name", "last_name", "active"]),
-    "Coverage": ("covers.fhir", ["id", "patient_id", "payer", "member_no", "share", "valid_from", "valid_to", "holder", "status"]),
+    "Coverage": ("covers.fhir", ["id", "patient_id", "payer", "member_no", "share", "valid_from", "valid_to", "holder", "status", "excess", "currency"]),
     "Claim": ("claims.fhir", ["id", "patient_id", "payer", "sent_on", "claimed", "expected", "paid", "status", "reference", "treatment", "currency"]),
 }
 # 0.240: what a claim's status says, from a claims file or FHIR (hl7.org/fhir/R4/claim.html and codesystem-remittance-outcome.html,
@@ -787,8 +792,10 @@ def _fhir_coverage(r, orgs):
     if payors and all(person(p) for p in payors) and status in ("", "active"):
         status = "selfpay"
     member = _txt(r.get("subscriberId")) or next((_txt(i.get("value")) for i in r.get("identifier") or [] if isinstance(i, dict) and _txt(i.get("value"))), "")
-    share = ""
+    share, excess, cur = "", "", ""
     for c in [c for c in r.get("costToBeneficiary") or [] if isinstance(c, dict)]:
+        if any(cd.get("code") == "deductible" and cd.get("system") in (None, COPAY_TYPES) for cd in _codings(c.get("type"))):
+            excess, cur = _amount(c.get("valueMoney"))                    # 0.242: the excess the person pays first
         q = c.get("valueQuantity")
         if any(cd.get("code") == "copaypct" and cd.get("system") in (None, COPAY_TYPES) for cd in _codings(c.get("type"))) and isinstance(q, dict) \
                 and isinstance(q.get("value"), (int, float)) and not isinstance(q.get("value"), bool) and q["value"] == int(q["value"]) \
@@ -797,7 +804,7 @@ def _fhir_coverage(r, orgs):
     period = r.get("period") if isinstance(r.get("period"), dict) else {}
     sub = r.get("subscriber") if isinstance(r.get("subscriber"), dict) else {}
     return [_txt(r.get("id")), _ref(r.get("beneficiary")), payer, member, share, _txt(period.get("start")), _txt(period.get("end")),
-            _txt(sub.get("display")), status]
+            _txt(sub.get("display")), status, excess, cur]
 
 
 def _fhir_claim(r, orgs, answers):
@@ -1895,6 +1902,9 @@ class _Run:
             if not re.fullmatch(r"\d{1,3}(\.0+)?", raw) or int(float(raw)) > 100:
                 self.problem(f["name"], line, "The share should be a whole number from 0 to 100.")
                 continue
+            terms = self._cover_terms(f, line, r)
+            if terms is None:
+                continue
             payer_id = self._payer(payer)
             member = (r.get("member_no") or "").strip()
             same = self.db.execute("""SELECT id FROM patient_cover WHERE clinic_id = ? AND patient_id = ? AND payer_id = ? AND active = 1
@@ -1904,12 +1914,60 @@ class _Run:
                 self.already["covers"] += 1
                 continue
             try:
-                new = INS.add_cover(self.db, self.clinic, self.user_id, pid, payer_id, member, r.get("holder") or "", int(float(raw)), None, start, end)
+                new = INS.add_cover(self.db, self.clinic, self.user_id, pid, payer_id, member, r.get("holder") or "", int(float(raw)),
+                                    terms["annual_max"], start, end)
+                if terms["set"]:
+                    INS.save_benefit_terms(self.db, self.clinic, self.user_id, new, terms["excess"], False, terms["year_start"] or 1,
+                                           terms["ortho_max"], terms["waiting_from"], {c: (None, m) for c, m in terms["waiting"].items()}, [])
             except INS.InsuranceError as exc:
                 self.problem(f["name"], line, str(exc))
                 continue
             self.remember("covers", sid, new)
             self.counts["covers"] += 1
+
+    def _cover_terms(self, f, line, r):
+        """0.242: the yearly maximum, excess, orthodontic limit, benefit year and waiting periods a cover row gives, checked, or None
+        (with the problem noted) when one cannot be used. Waiting periods are written as category=months, separated by ;. Nothing is
+        guessed: what the file leaves out stays as a cover added by hand starts."""
+        cur = (r.get("currency") or "").strip().upper()
+        if cur and cur != (self.clinic["currency"] or "").upper():
+            self.problem(f["name"], line, "A cover in another currency. Bring it in by hand.")
+            return None
+        out = {"set": False, "waiting": {}}
+        for key in ("annual_max", "excess", "ortho_max"):
+            raw = _blank(r.get(key))
+            out[key] = _money(raw, self.digits) if raw else None
+            if raw and out[key] is None:
+                self.problem(f["name"], line, "An amount on the cover is not a number.")
+                return None
+        if (out["annual_max"] is not None and out["annual_max"] <= 0) or (out["ortho_max"] is not None and out["ortho_max"] <= 0) \
+                or (out["excess"] is not None and out["excess"] < 0):
+            self.problem(f["name"], line, "A yearly or orthodontic limit must be above zero, and an excess cannot be below zero.")
+            return None
+        month = (r.get("year_start") or "").strip().lower()
+        names = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+        out["year_start"] = (int(month) if month.isdigit() else next((n + 1 for n, x in enumerate(names) if len(month) >= 3 and x.startswith(month[:3])), 0)) if month else None
+        if month and out["year_start"] not in range(1, 13):
+            self.problem(f["name"], line, "The month the benefit year starts should be 1 to 12 or a month's name.")
+            return None
+        raw = _blank(r.get("waiting_from"))
+        out["waiting_from"] = _date(raw, self.order) if raw else None
+        if raw and not out["waiting_from"]:
+            self.problem(f["name"], line, "A date on the cover could not be read.")
+            return None
+        cats = {x[0].lower(): x[0] for x in self.db.execute("SELECT DISTINCT category FROM procedure_codes WHERE clinic_id = ? AND category IS NOT NULL",
+                                                             (self.cid,)) if x[0]}
+        for part in [p.strip() for p in (r.get("waiting") or "").split(";") if p.strip()]:
+            m = re.fullmatch(r"(.+?)\s*[=:]\s*(\d{1,3})(?:\s*months?)?", part, re.I)
+            if not m or int(m.group(2)) > 60:
+                self.problem(f["name"], line, "Write waiting periods as category=months, 0 to 60, separated by ;.")
+                return None
+            if m.group(1).strip().lower() not in cats:
+                self.problem(f["name"], line, "A waiting period names a treatment category not used here.")
+                return None
+            out["waiting"][cats[m.group(1).strip().lower()]] = int(m.group(2))
+        out["set"] = any(out[k] is not None for k in ("excess", "ortho_max", "year_start", "waiting_from")) or bool(out["waiting"])
+        return out
 
     def claims(self):
         """0.240. A claim sent in the old system and not yet paid in full comes in as a sent claim here, so the payer's money is
