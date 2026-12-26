@@ -72,10 +72,12 @@
           <button class="primary" type="submit">{{ _("Done") }}</button>
         </form>
         <div class="row" style="margin-top:6px">
+          {% if user.role in ('manager', 'dentist') %}
           <form method="post" action="{{ url_for('clinical.procedure_action', proc_id=r.id, action='fee') }}" class="row">
             <input type="hidden" name="_csrf" value="{{ csrf_token }}">
             <input name="fee" value="{{ r.fee_p|plain }}" inputmode="decimal" aria-label="{{ _('Fee') }}" style="width:90px"><button type="submit">{{ _("Set fee") }}</button>
           </form>
+          {% endif %}
           <form method="post" action="{{ url_for('clinical.procedure_action', proc_id=r.id, action='cancel') }}">
             <input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Drop") }}</button></form>
         </div>

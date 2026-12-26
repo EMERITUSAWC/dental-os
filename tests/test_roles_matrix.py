@@ -58,7 +58,7 @@ FRONT_DESK_CAN_SUBMIT = [
 ]
 
 # The front desk may not archive a patient or add planned treatment (a mistyped fee reaches the estimate): dentist and manager only.
-FRONT_DESK_MUST_BE_REFUSED = ["/patients/1/archive", "/patients/1/treatment"]
+FRONT_DESK_MUST_BE_REFUSED = ["/patients/1/archive", "/patients/1/treatment", "/procedures/1/fee"]
 
 
 def _login(app, role):

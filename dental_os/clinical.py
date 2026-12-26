@@ -84,6 +84,8 @@ def _proc_or_404(proc_id):
 @bp.post("/procedures/<int:proc_id>/<action>")
 def procedure_action(proc_id, action):
     db, cid, uid = get_db(), g.clinic["id"], g.user["id"]
+    if action == "fee" and g.user["role"] not in ("manager", "dentist"):
+        abort(403)
     proc = _proc_or_404(proc_id)
     try:
         if action == "done":
@@ -97,6 +99,8 @@ def procedure_action(proc_id, action):
         elif action == "cancel":
             TR.cancel(db, cid, uid, proc_id)
         elif action == "fee":
+            if g.user["role"] not in ("manager", "dentist"):
+                abort(403)
             TR.set_fee(db, cid, uid, proc_id, money.parse_money(request.form.get("fee", ""), g.clinic["currency"], allow_zero=True))
         elif action == "void":
             if g.user["role"] != "manager":
