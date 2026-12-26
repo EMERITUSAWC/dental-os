@@ -1,11 +1,11 @@
-"""French for version 0.241: patients' insurance covers from the old system."""
+"""French for version 0.302: patients' insurance covers from the old system."""
 
-STAFF187 = {
+STAFF301 = {
     "Insurance covers": "Couvertures d'assurance",
     "So do patients' insurance covers, NHIS included, with the member number and the share the payer pays.": "De même pour les couvertures d'assurance des patients, NHIS compris, avec le numéro d'adhérent et la part prise en charge par l'organisme.",
 }
 
-MESSAGES187 = {
+MESSAGES301 = {
     "Covers ended, cancelled or entered in error": "Couvertures terminées, annulées ou saisies par erreur",
     "Covers not yet in force": "Couvertures pas encore en vigueur",
     "Covers paid by the person themselves": "Couvertures payées par la personne elle-même",

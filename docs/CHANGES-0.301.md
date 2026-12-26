@@ -1,4 +1,4 @@
-# Dental OS 0.240: claims from the old system still waiting for payment
+# Dental OS 0.301: claims from the old system still waiting for payment
 
 A clinic that changes system usually has claims out with the NHIS and other payers that have not been paid yet. If they are left in the old system, the money is easy to lose track of. This step brings them across as sent claims.
 
@@ -27,4 +27,4 @@ From a file: sent, submitted, waiting, pending, open or partly paid means still 
 
 ## Tests
 
-`tests.test_v240` (6 tests), and `tests.test_v239` for the demo pack's claim. What was run: see the pull request.
+`tests.test_v301` (6 tests), and `tests.test_v300` for the demo pack's claim. What was run: see the pull request.

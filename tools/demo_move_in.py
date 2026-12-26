@@ -127,12 +127,12 @@ def pack():
              "code": {"text": "Chest X-ray"}, "subject": {"reference": "Patient/p6"}, "effectiveDateTime": "2026-12-05T03:00:00Z",
              "conclusion": "Made-up demo report: heart size normal, lungs clear."}],
         "Organization.ndjson": [{"resourceType": "Organization", "id": "nhis", "name": "NHIS"}],
-        "Coverage.ndjson": [  # 0.241: Kwabena's NHIS card; the NHIS pays all of what it covers (the person's own share is 0%)
+        "Coverage.ndjson": [  # 0.302: Kwabena's NHIS card; the NHIS pays all of what it covers (the person's own share is 0%)
             {"resourceType": "Coverage", "id": "cov1", "status": "active", "beneficiary": {"reference": "Patient/p2"},
              "payor": [{"reference": "Organization/nhis"}], "subscriberId": "DEMO-NHIS-0002", "period": {"start": "2026-01-01", "end": "2027-12-31"},
              "costToBeneficiary": [{"type": {"coding": [{"system": "http://terminology.hl7.org/CodeSystem/coverage-copay-type", "code": "copaypct"}]},
                                     "valueQuantity": {"value": 0, "unit": "%"}}]}],
-        "Claim.ndjson": [  # 0.240: Kwabena's ward stay, sent to the NHIS and part paid
+        "Claim.ndjson": [  # 0.301: Kwabena's ward stay, sent to the NHIS and part paid
             {"resourceType": "Claim", "id": "cl1", "status": "active", "use": "claim", "patient": {"reference": "Patient/p2"},
              "created": "2026-11-20T09:00:00Z", "insurer": {"reference": "Organization/nhis"}, "identifier": [{"value": "DEMO-CLAIM-0001"}],
              "insurance": [{"sequence": 1, "focal": True, "coverage": {"display": "NHIS"}}], "total": {"value": 650, "currency": "GHS"}}],

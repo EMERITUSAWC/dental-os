@@ -1,4 +1,4 @@
-"""v0.240: claims sent in the old system and still waiting for payment come in as sent claims, from a claims file or FHIR Claim
+"""v0.301: claims sent in the old system and still waiting for payment come in as sent claims, from a claims file or FHIR Claim
 resources, so the payer's money is recorded against them and the same work cannot be claimed twice. All data here is made up."""
 import json
 

@@ -1,4 +1,4 @@
-"""v0.239: the demo move-in pack (tools/demo_move_in.py, docs/demo-move-in) comes in whole: every row is accounted for, the two people
+"""v0.300: the demo move-in pack (tools/demo_move_in.py, docs/demo-move-in) comes in whole: every row is accounted for, the two people
 still on a ward land in their beds, and the files kept in docs are the ones the tool writes. All data here is made up."""
 import sys
 from pathlib import Path

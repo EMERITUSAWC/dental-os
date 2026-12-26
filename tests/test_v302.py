@@ -1,10 +1,10 @@
-"""v0.241: patients' insurance covers, NHIS included, come in from a covers file or FHIR Coverage resources, with the member number
+"""v0.302: patients' insurance covers, NHIS included, come in from a covers file or FHIR Coverage resources, with the member number
 and the share the payer pays. The share is never guessed. A claim brought in with them is tied to the cover. All data here is made up."""
 import json
 
 from tests.test_v91 import Move
 from tests.test_v48 import zipped
-from tests.test_v240 import PATIENTS, TREATMENT
+from tests.test_v301 import PATIENTS, TREATMENT
 from dental_os.services import insurance as INS, migrate as MI
 
 COVERS = ("Cover ID,Patient ID,Payer,Member number,Share,Valid from,Valid to,Holder,Status\n"
