@@ -40,7 +40,7 @@ made for it, A12 (cancel transfer).
   half done.
 - `hl7v2.adt_visit` accepts A12. `webhooks._wants` sends `visit.move_cancelled` to an address that asked for `visit.moved`.
 - French: one button label and eight messages in `i18n_fr_staff186.py`. Patient-facing words did not change.
-- Two existing tests changed: `tests.test_v77` counts the events an HL7 address takes by default (7 to 8).
+- One existing test changed: `tests.test_v77` counts the events an HL7 address takes by default (7 to 8).
 
 ## Not in this version
 
@@ -54,4 +54,9 @@ made for it, A12 (cancel transfer).
 
 ## What was checked
 
-(Filled in below, once the runs are done.)
+- Tests first: `tests.test_v239` was run before any code was written. 35 of its 37 tests failed (5 failures, 30 errors, the missing function, the missing event and the missing route and button). After the code, 5 of those tests were wrong in their own data (a patient field name, a status word, an audit column name, the seconds in an HL7 time) and were corrected, not the code. The module now has 41 tests: 4 were added after the first break-run showed refusals nothing pinned down.
+- Whole suite on SQLite, on this tree: 226 modules, 4,183 tests, none failed.
+- Whole suite on PostgreSQL 16, on this tree: 226 modules. All passed except `tests.test_v14` (28 tests, 1 failure), the failure `CLAUDE.md` says to expect on a server built without ICU. This server's ICU build was not checked, so that reason is not confirmed here. `tests.test_all` errored in that run because the PostgreSQL server took more than 60 seconds to start for the first module; it was run again alone afterwards: 43 tests, OK.
+- Deliberate breaks: 48 changes were made on purpose to the A12 builder, the renderer, the event lists, the receiver filter, every refusal in `wards.undo_last`, the stay and cleaning updates, the audit line, the message, the route guard and the button. 38 were caught by the tests as first written. 7 more were caught after tests were added for the gaps they showed (the visit-finished message, a released bed, someone else using the bed and leaving, the ward out of use, the bed out of use, and a bed flagged for cleaning for another reason). 3 were not caught and do not change behaviour: the clinic filter on the latest-stay query (visit numbers are unique across clinics and the visit is already checked against the clinic), one of two conditions that always agree (an open stay in that bed always started at or after the earlier stay ended), and an edit that changed nothing. Three of the first break-run results were wrong, because the change hit the identical line in `assign`; they were run again against the right line.
+- Related modules run again on SQLite before the full run: `test_v09`, `test_v10`, `test_v66`, `test_v81`, `test_v221` to `test_v224`, `test_v238`, `test_v76`, `test_v67`, `test_v03`, `test_v04`. `tests.test_v77` first failed (the HL7 default events went from 7 to 8) and the test was changed to say 8.
+- Not checked: messages read by any other HL7 engine, the ward board in a real browser, GitHub Actions (the account is locked for billing, so CI has never started a job), and nothing is clinician-reviewed.
