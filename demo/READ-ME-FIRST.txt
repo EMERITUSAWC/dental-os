@@ -1,0 +1,19 @@
+DENTAL OS DEMO FOR WINDOWS
+
+1. Right-click the zip file and choose Extract All.
+2. In the folder that opens, double-click Start Demo.
+3. Type the phone number that should get the WhatsApp reminder, and answer y.
+
+Your browser opens on the Today page, already signed in. Keep the black window open
+during the demo, and close it when you have finished.
+
+What it does to this computer:
+- It installs nothing. Python and everything else it needs are inside this folder.
+- It keeps the made-up clinic and the phone number you typed in the folder
+  DentalOSDemo under AppData\Local. Each start replaces the clinic with a new one.
+- It answers only on this computer. Nobody else on the network can open it.
+
+To remove it, delete this folder and the DentalOSDemo folder.
+
+Every patient is made up. Never type a real patient into it.
+Do not give this folder to a clinic: it holds the Dental OS source code.
