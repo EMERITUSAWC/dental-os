@@ -146,7 +146,14 @@ class Undo(Service):
         vid = self.moved()
         V.finish(self.conn, self.clinic, 1, vid, "home", now=NOW)
         before = self.snapshot()
-        self.assertIn("here", self.refused("bed_stays", self.undo, vid).lower())
+        self.assertIn("only a person who is here", self.refused("bed_stays", self.undo, vid).lower())
+        self.assertEqual(self.snapshot(), before)
+
+    def test_a_released_bed_is_not_taken_back_here(self):
+        vid = self.moved()
+        W.release(self.conn, self.clinic, 1, vid, now=NOW)
+        before = self.snapshot()
+        self.assertIn("nothing to take back", self.refused("bed_stays", self.undo, vid).lower())
         self.assertEqual(self.snapshot(), before)
 
     def test_a_person_with_no_bed_step_has_nothing_to_take_back(self):
@@ -169,6 +176,23 @@ class Undo(Service):
         self.assign(other, self.b1)                                                                       # someone else took it
         before = self.snapshot()
         self.assertIn("taken", self.refused("bed_stays", self.undo, vid).lower())
+        self.assertEqual(self.snapshot(), before)
+
+    def test_the_old_bed_must_not_have_been_used_by_someone_else_since(self):
+        vid = self.moved()
+        other = self.stay(pid=2)
+        self.assign(other, self.b1)
+        W.release(self.conn, self.clinic, 1, other, now=NOW + datetime.timedelta(minutes=5))          # they came and went
+        before = self.snapshot()
+        self.assertIn("taken", self.refused("bed_stays", self.undo, vid, now=NOW + datetime.timedelta(minutes=10)).lower())
+        self.assertEqual(self.snapshot(), before)
+
+    def test_the_old_ward_must_still_be_in_use(self):
+        vid = self.moved()
+        other_ward = self.conn.execute("SELECT ward_id FROM beds WHERE id = ?", (self.b1,)).fetchone()[0]
+        self.conn.execute("UPDATE wards SET active = 0 WHERE id = ?", (other_ward,))
+        before = self.snapshot()
+        self.assertIn("not in use", self.refused("bed_stays", self.undo, vid).lower())
         self.assertEqual(self.snapshot(), before)
 
     def test_the_old_bed_must_still_be_in_use(self):
