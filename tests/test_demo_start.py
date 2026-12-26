@@ -227,6 +227,16 @@ class TestDemoStart(unittest.TestCase):
             with self.assertRaises(D.AlreadyOpen):
                 D.make_app(self.folder, PHONE)
 
+    def test_a_second_window_stops_before_it_touches_the_first_one(self):
+        with D.only_copy(0) as first:
+            with self.assertRaises(D.AlreadyOpen):
+                D.only_copy(first.getsockname()[1])
+            with mock.patch.object(D, "only_copy", side_effect=D.AlreadyOpen), mock.patch.object(D, "run") as run, \
+                    mock.patch("builtins.print") as said:
+                self.assertEqual(D.main([]), 1)
+            run.assert_not_called()
+            self.assertIn("already open", said.call_args.args[0])
+
     def test_the_phone_question(self):
         said = []
 

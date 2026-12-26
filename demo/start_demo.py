@@ -22,6 +22,7 @@ CLINIC = "Demo Dental Clinic"
 USERNAME = "demo"
 PERSON = "Clinic Owner"
 INSURER = "Demo Insurance"
+GUARD_PORT = 50917
 FILES = ("demo.sqlite", "demo.sqlite-wal", "demo.sqlite-shm", "demo.sqlite-journal")      # all this program ever deletes
 
 
@@ -138,6 +139,20 @@ def make_app(folder, phone):
     return app, path
 
 
+def only_copy(port=GUARD_PORT):
+    """Held for as long as this window is open. A second start can't take the same port, so it stops before it touches the first one's clinic."""
+    guard = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):                          # Windows
+        guard.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    try:
+        guard.bind(("127.0.0.1", port))
+        guard.listen(1)
+    except OSError:
+        guard.close()
+        raise AlreadyOpen from None
+    return guard
+
+
 def free_port():
     for port in list(range(5000, 5020)) + [0]:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -151,18 +166,23 @@ def free_port():
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    from werkzeug.serving import make_server
     print("\nDental OS demo. Every patient is made up.\n")
+    try:
+        with only_copy():
+            return run(argv)
+    except AlreadyOpen:
+        print("The demo is already open in another window. Close that window first, then start this again.")
+        return 1
+
+
+def run(argv):
+    from werkzeug.serving import make_server
     folder = data_folder()
     phone = ask_phone(remembered(folder))
     remember(folder, phone)
     print("\nMaking today's clinic. This takes a few seconds...")
     logging.getLogger("werkzeug").setLevel(logging.ERROR)
-    try:
-        app, path = make_app(folder, phone)
-    except AlreadyOpen:
-        print("\nThe demo is already open in another window. Close that window first, then start this again.")
-        return 1
+    app, path = make_app(folder, phone)
     port = free_port()
     server = make_server("127.0.0.1", port, app, threaded=True)
     address = f"http://127.0.0.1:{port}"
