@@ -3,8 +3,6 @@
 STAFF179 = {
     "Current medicines": "Médicaments actuels",
     "Diagnoses (problem list)": "Diagnostics (liste des problèmes)",
-    "From a hospital system: a FHIR R4 bulk export (NDJSON files, or a ZIP of them) brings in people, their allergies, their current medicines and their diagnoses with ICD-10 codes.":
-        "Depuis un logiciel hospitalier : un export FHIR R4 en masse (fichiers NDJSON, ou un ZIP de ces fichiers) importe les personnes, leurs allergies, leurs médicaments actuels et leurs diagnostics avec leurs codes CIM-10.",
 }
 
 MESSAGES179 = {

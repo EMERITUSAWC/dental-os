@@ -65,7 +65,8 @@ def patient(pid):
     changes = {o["id"]: IO.changes(db, g.clinic["id"], o["id"]) for o in orders if o["corrections"]}
     return render_template("imagingorders_patient.html", p=p, orders=orders, changes=changes, exams=IO.exams(db, g.clinic["id"], active_only=True),
                            files=IO.files_for(db, g.clinic["id"], pid), words=IO.STATUS_WORDS, priorities=IO.PRIORITIES, modalities=IO.MODALITIES,
-                           alerts=IA.for_orders(db, g.clinic["id"], [o["id"] for o in orders]), levels=IA.LEVELS)
+                           alerts=IA.for_orders(db, g.clinic["id"], [o["id"] for o in orders]), levels=IA.LEVELS,
+                           old=IO.old_reports(db, g.clinic["id"], pid))
 
 
 @bp.post("/imagingorders/patient/<int:pid>/order")

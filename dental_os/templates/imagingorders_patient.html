@@ -35,4 +35,10 @@
 </table></div>
 {% else %}<p class="muted">{{ _("No exams have been ordered for this person.") }}</p>{% endif %}
 </section>
+{% if old %}<section class="card"><h2>{{ _("Reports from the old system") }}</h2>
+  <p class="muted small">{{ _("Brought in when the clinic moved from its old system. They are history: no order, no charge and no review here.") }}</p>
+  <div class="tbl-wrap"><table><tr><th>{{ _("Done") }}</th><th>{{ _("Exam") }}</th><th>{{ _("Report") }}</th></tr>
+  {% for x in old %}<tr><td class="nw">{{ x.done_at or "-" }}</td><td>{{ x.exam or "-" }} <span class="muted small">({{ _(modalities[x.modality]) }})</span>
+    {% if x.status == 'corrected' %}<br><span class="muted small">{{ _("Corrected") }}</span>{% endif %}</td>
+    <td class="note-body">{{ x.report }}</td></tr>{% endfor %}</table></div></section>{% endif %}
 {% endblock %}

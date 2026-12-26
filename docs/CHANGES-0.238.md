@@ -46,4 +46,10 @@ way of leaving in PV1-36. Its tests were not copied as they were; this step has 
 
 ## What was checked
 
-RESULTS_PLACEHOLDER
+- Tests first: `tests.test_v238` was run before any code was written and 8 of its first 14 tests failed because the feature was missing. It now has 21 tests.
+- Whole suite on SQLite, on the tree before main's 0.234 to 0.237 were merged in: 221 modules, 4,111 tests, none failed.
+- Whole suite on PostgreSQL, same tree: 221 modules, 4,111 tests. The one failing module is `tests.test_v14` (28 tests, 1 failure), the failure `CLAUDE.md` says to expect on a server built without ICU. This server's ICU build was not checked, so that reason is not confirmed here.
+- After merging main (0.234 to 0.237, pull request 98) the whole suite was NOT run again. These modules were run again on the merged tree, on SQLite and on PostgreSQL, and all passed: `test_v238`, `test_v221`, `test_v77`, `test_v234`, `test_v235`, `test_v236`, `test_v237`, `test_v76`, `test_v67`. On SQLite only: `test_v03`, `test_v04`, `test_v09`, `test_v66`. These cover the new HL7 code, the two docs and version checks, the label lists and the French and other words.
+- Deliberate breaks: 58 changes were made on purpose to the HL7 builder, the outbound renderer, the visit events and the hooks that raise them. 46 were caught by the tests as first written. 11 more were caught after tests were added for the gaps they showed. 1 was not caught and is equivalent (a new open stay is always the latest, so the flag it changes makes no difference).
+- One existing test changed: `tests.test_v221`, one key added to the exact list of JSON keys.
+- Not checked: messages read by any other HL7 engine, the set-up page in a real browser, GitHub Actions (the account is locked for billing, so CI has never started a job), and nothing is clinician-reviewed.

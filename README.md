@@ -335,6 +335,10 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.231: Ghana Card, NHIS, passport and other numbers on a person: one owner per number, found by search, used by the move-in tool.
 - 0.232: lab results from the old system come in as history, with no review task.
 - 0.233: vital signs from the old system, joined by the time they were taken.
+- 0.234: visits and ward stays from the old system; a person still on a ward is put in the bed of the same name.
+- 0.235: imaging reports from the old system, shown on the person's imaging page.
+- 0.236: wards and beds from the old system, read before visits so people land in their bed.
+- 0.237: staff from the old system, and the clinician of each visit brought in.
 - 0.238: HL7 visit messages say how the person left (PV1-36) and name the doctor (PV1-7).
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
