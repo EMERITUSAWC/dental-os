@@ -182,6 +182,7 @@ STAFF = {
     "Family head:": "Chef de famille :",
     "No family links.": "Aucun lien familial.",
     "Archive patient": "Archiver le patient",
+    "Only a dentist or the manager can add to the plan.": "Seul un dentiste ou le responsable peut ajouter au plan.",
     "Hides them from searches. Nothing is deleted.": "Le masque des recherches. Rien n'est supprimé.",
     "Restore patient": "Restaurer le patient",
     "Appointments": "Rendez-vous",

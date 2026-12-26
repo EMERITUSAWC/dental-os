@@ -4,6 +4,7 @@ Not a power cut (a test process cannot pull the plug on the operating system), b
 dies between two statements, is the database sound, is anything half-written, and is everything the desk was told about
 still there? The worker prints a line only after a commit returns, like a receipt shown on the desk.
 """
+import re
 import os
 import random
 import signal
@@ -68,7 +69,7 @@ class CrashTests(unittest.TestCase):
         told = 0                                              # the highest payment the desk was told about, across all rounds
         for rnd in range(12):
             out = self.run_and_kill(["pay", self.path], self.rng.uniform(0.02, 0.5))
-            paid = [int(l.split()[1]) for l in out if l.startswith("paid ")]
+            paid = [int(l.split()[1]) for l in out if re.fullmatch(r"paid \d+", l.strip())]   # a kill can cut the last line short
             if paid:
                 told += len(paid)
             self.sound()
