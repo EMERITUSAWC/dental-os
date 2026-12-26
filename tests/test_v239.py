@@ -153,7 +153,7 @@ class OpenClaims(Move):
         self.assertEqual((rows["d"][7], rows["e"][7]), ("preauthorization", "cancelled"))
         self.assertEqual((rows["f"][2], rows["f"][4]), ("Star Assurance", "50.0"))
         self.assertEqual(sorted(tables["other resources.fhir"]), [["ClaimResponse (its claim is not in the export)", "1"],
-                                                                 ["ClaimResponse (names no claim)", "1"], ["Organization (not a payer on a claim)", "1"]])
+                                                                 ["ClaimResponse (names no claim)", "1"], ["Organization (not a payer on a claim or cover)", "1"]])
         res = MI.run(self.conn, self.c(), 1, files, keep=True)
         self.balanced(res)
         self.assertEqual(res["counts"]["claims"], 3)

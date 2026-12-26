@@ -24,7 +24,7 @@ class DemoPack(Move):
         self.assertEqual(res["problems"], [])
         c = res["counts"]
         self.assertEqual((c["patients"], c["providers"], c["beds"], c["visits"], c["allergies"], c["diagnoses"], c["medicines"],
-                          c["results"], c["vitals"], c["imaging"], c["claims"]), (6, 3, 7, 5, 2, 3, 2, 3, 6, 2, 1))
+                          c["results"], c["vitals"], c["imaging"], c["covers"], c["claims"]), (6, 3, 7, 5, 2, 3, 2, 3, 6, 2, 1, 1))
         self.assertEqual(res["skipped"], {"Emergency visits with no triage level from 1 to 5": 1})
         self.assertEqual(res["no_bed"], 0)
         beds = sorted(tuple(r) for r in self.conn.execute("""SELECT p.first_name, w.name, b.label FROM bed_stays s JOIN beds b ON b.id = s.bed_id
@@ -35,6 +35,9 @@ class DemoPack(Move):
                                               WHERE p.last_name LIKE 'Demo-%'""").fetchone()[0], 12)
         claim = self.conn.execute("SELECT c.status, c.estimate_p, c.paid_p, p.name FROM claims c JOIN payers p ON p.id = c.payer_id WHERE c.payer_ref = 'DEMO-CLAIM-0001'").fetchone()
         self.assertEqual(tuple(claim), ("partly_paid", 65000, 20000, "NHIS"))
+        cover = self.conn.execute("SELECT c.member_no, c.coverage_pct, c.id FROM patient_cover c WHERE c.clinic_id = 1 AND c.member_no = 'DEMO-NHIS-0002'").fetchone()
+        self.assertEqual(tuple(cover)[:2], ("DEMO-NHIS-0002", 100))
+        self.assertEqual(self.conn.execute("SELECT cover_id FROM claims WHERE payer_ref = 'DEMO-CLAIM-0001'").fetchone()[0], cover["id"])
         again = MI.run(self.conn, self.c(), 1, MI.files_in("demo.zip", D.zipped()), keep=True)
         self.balanced(again)
         self.assertEqual(sum(again["counts"].values()), 0)

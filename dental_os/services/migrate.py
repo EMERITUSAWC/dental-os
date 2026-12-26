@@ -57,9 +57,9 @@ KINDS = {"patients": "Patients", "providers": "Dentists and hygienists", "codes"
          "balances": "Opening balances", "recalls": "Recalls", "notes": "Notes and contact history", "allergies": "Allergies",
          "diagnoses": "Diagnoses (problem list)", "medicines": "Current medicines",
          "results": "Lab results", "vitals": "Vital signs", "beds": "Wards and beds", "visits": "Visits and ward stays",
-         "imaging": "Imaging reports", "claims": "Claims waiting for payment"}
+         "imaging": "Imaging reports", "covers": "Insurance covers", "claims": "Claims waiting for payment"}
 ORDER = ("providers", "chairs", "codes", "patients", "appointments", "treatment", "payments", "adjustments", "balances", "recalls", "notes",
-         "allergies", "diagnoses", "medicines", "results", "vitals", "beds", "visits", "imaging", "claims")
+         "allergies", "diagnoses", "medicines", "results", "vitals", "beds", "visits", "imaging", "covers", "claims")
 
 # Plain column names for our own layout, and the other names people use for them.
 FIELDS = {
@@ -131,6 +131,14 @@ FIELDS = {
                 "exam": {"exam", "study", "examination", "test"}, "modality": {"modality", "kind", "type"},
                 "done_at": {"date", "done", "done at", "study date", "performed", "reported"}, "status": {"status"},
                 "report": {"report", "findings", "conclusion", "impression", "result"}},
+    "covers": {"id": {"id", "cover id", "coverage id", "policy id"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
+               "payer": {"payer", "insurer", "insurance", "scheme", "carrier", "carriername", "insurance company"},
+               "member_no": {"member number", "member no", "membership number", "nhis number", "policy number", "subscriber id", "subscriberid",
+                             "card number", "insurance number"},
+               "share": {"share", "coverage", "coverage percent", "percent covered", "payer share", "% covered", "percent", "covered percent"},
+               "valid_from": {"valid from", "start", "from", "effective", "effective date", "start date"},
+               "valid_to": {"valid to", "end", "to", "expires", "expiry", "expiry date", "end date"},
+               "holder": {"holder", "policy holder", "subscriber", "holder name"}, "status": {"status"}},
     "claims": {"id": {"id", "claim id", "claim number", "claim no", "claimnum"}, "patient_id": {"patient id", "patnum", "patient", "chart number"},
                "payer": {"payer", "insurer", "insurance", "scheme", "carrier", "carriername", "insurance company"},
                "sent_on": {"sent", "sent on", "date sent", "datesent", "submitted", "date submitted", "submitted on", "claim date"},
@@ -149,7 +157,7 @@ NEEDED = {"patients": ("id", "first_name", "last_name"), "providers": ("id",), "
           "adjustments": ("patient_id", "amount", "date"), "balances": ("patient_id", "balance"), "recalls": ("patient_id", "due"),
           "notes": ("patient_id", "note"), "allergies": ("patient_id", "allergy"), "diagnoses": ("patient_id", "code"), "medicines": ("patient_id", "medicine"), "results": ("patient_id", "code", "value"), "vitals": ("patient_id", "taken_at"),
           "visits": ("patient_id", "start"), "imaging": ("patient_id", "report"), "beds": ("ward",),
-          "claims": ("patient_id", "payer", "claimed")}
+          "claims": ("patient_id", "payer", "claimed"), "covers": ("patient_id", "payer")}
 
 # Open Dental tables, recognised by two of their columns, and the kind each becomes.
 OPEN_DENTAL = [({"patnum", "lname", "fname"}, "patients"), ({"provnum", "abbr"}, "providers"), ({"codenum", "proccode"}, "codes"),
@@ -169,7 +177,8 @@ FILE_NAMES = {"patient": "patients", "patients": "patients", "provider": "provid
               "vitals": "vitals", "vitalsigns": "vitals", "visits": "visits", "visit": "visits", "encounters": "visits",
               "encounter": "visits", "admissions": "visits", "imaging": "imaging", "imagingreports": "imaging", "radiology": "imaging",
               "diagnosticreport": "imaging", "beds": "beds", "wards": "beds", "wardsandbeds": "beds", "location": "beds", "locations": "beds",
-              "claims": "claims", "claim": "claims", "openclaims": "claims", "insuranceclaims": "claims", "claimswaiting": "claims"}
+              "claims": "claims", "claim": "claims", "openclaims": "claims", "insuranceclaims": "claims", "claimswaiting": "claims",
+              "covers": "covers", "cover": "covers", "coverage": "covers", "coverages": "covers", "insurance": "covers", "policies": "covers"}
 
 OD_PROC = {"1": "planned", "2": "done", "3": "existing", "4": "existing", "5": "referred", "6": "deleted", "7": "condition", "8": "planned",
            "tp": "planned", "c": "done", "ec": "existing", "eo": "existing", "r": "referred", "d": "deleted", "cn": "condition", "tpi": "planned"}
@@ -498,6 +507,7 @@ FHIR_TABLES = {
     "DiagnosticReport": ("imaging reports.fhir", ["id", "patient_id", "exam", "modality", "done_at", "status", "report"]),
     "Encounter": ("visits.fhir", ["id", "patient_id", "type", "status", "start", "end", "ward", "bed", "triage", "outcome", "reason", "clinician"]),
     "Practitioner": ("staff.fhir", ["id", "first_name", "last_name", "active"]),
+    "Coverage": ("covers.fhir", ["id", "patient_id", "payer", "member_no", "share", "valid_from", "valid_to", "holder", "status"]),
     "Claim": ("claims.fhir", ["id", "patient_id", "payer", "sent_on", "claimed", "expected", "paid", "status", "reference", "treatment", "currency"]),
 }
 # 0.239: what a claim's status says, from a claims file or FHIR (hl7.org/fhir/R4/claim.html and codesystem-remittance-outcome.html,
@@ -514,6 +524,14 @@ CLAIM_LEFT = {"paid": "Claims already paid in full", "r": "Claims already paid i
               "error": "Claims rejected, cancelled or entered in error", "cancelled": "Claims rejected, cancelled or entered in error",
               "canceled": "Claims rejected, cancelled or entered in error", "entered-in-error": "Claims rejected, cancelled or entered in error",
               "preauthorization": "Pre-authorisations and estimates, not claims", "predetermination": "Pre-authorisations and estimates, not claims"}
+# 0.240: a cover's status (hl7.org/fhir/R4/coverage.html, read 26 December 2026), and the copay type that gives the person's own share
+# (CodeSystem coverage-copay-type, valueset-coverage-copay-type.html, read the same day).
+COVER_OPEN = {"", "active", "current", "in force", "valid", "yes"}
+COVER_LEFT = {"cancelled": "Covers ended, cancelled or entered in error", "canceled": "Covers ended, cancelled or entered in error",
+              "entered-in-error": "Covers ended, cancelled or entered in error", "ended": "Covers ended, cancelled or entered in error",
+              "inactive": "Covers ended, cancelled or entered in error", "expired": "Covers ended, cancelled or entered in error",
+              "draft": "Covers not yet in force", "selfpay": "Covers paid by the person themselves"}
+COPAY_TYPES = "http://terminology.hl7.org/CodeSystem/coverage-copay-type"
 CLAIM_NOTE = "From the old system: sent there and still waiting for payment."
 VITALS_HEADER = ["id", "patient_id", "taken_at", "bp_systolic", "bp_diastolic", "pulse", "temperature_c", "spo2", "resp_rate", "other"]
 # The LOINC codes of the FHIR vital signs profile (hl7.org/fhir/observation-vitalsigns.html, read 21 December 2026). Oxygen saturation
@@ -759,6 +777,29 @@ def _amount(m):
     return str(m["value"]), _txt(m.get("currency")).upper()
 
 
+def _fhir_coverage(r, orgs):
+    """0.240: one cover. The payer's share is 100 less the person's copay percentage, when the export gives one; else it is left empty."""
+    payors = [p for p in r.get("payor") or [] if isinstance(p, dict)]
+    person = lambda p: re.search(r"(?:^|/)(Patient|RelatedPerson)/", _txt(p.get("reference")))                       # noqa: E731
+    named = [orgs.get(_org(p), "") or _txt(p.get("display")) for p in payors if not person(p)]
+    payer = next((n for n in named if n), "")
+    status = _txt(r.get("status"))
+    if payors and all(person(p) for p in payors) and status in ("", "active"):
+        status = "selfpay"
+    member = _txt(r.get("subscriberId")) or next((_txt(i.get("value")) for i in r.get("identifier") or [] if isinstance(i, dict) and _txt(i.get("value"))), "")
+    share = ""
+    for c in [c for c in r.get("costToBeneficiary") or [] if isinstance(c, dict)]:
+        q = c.get("valueQuantity")
+        if any(cd.get("code") == "copaypct" and cd.get("system") in (None, COPAY_TYPES) for cd in _codings(c.get("type"))) and isinstance(q, dict) \
+                and isinstance(q.get("value"), (int, float)) and not isinstance(q.get("value"), bool) and q["value"] == int(q["value"]) \
+                and 0 <= q["value"] <= 100:
+            share = str(100 - int(q["value"]))
+    period = r.get("period") if isinstance(r.get("period"), dict) else {}
+    sub = r.get("subscriber") if isinstance(r.get("subscriber"), dict) else {}
+    return [_txt(r.get("id")), _ref(r.get("beneficiary")), payer, member, share, _txt(period.get("start")), _txt(period.get("end")),
+            _txt(sub.get("display")), status]
+
+
 def _fhir_claim(r, orgs, answers):
     """0.239: one claim. `orgs` is {Organization id: name}; `answers` is {Claim id: ClaimResponse}. The status column says what is
     known: the claim's own use and status first, then the payer's answer (its outcome), else active."""
@@ -818,7 +859,7 @@ def _fhir(parts):
                 raise MigrateError(f"Line {n} of {name} is not a FHIR resource. Check the export is complete.")
             kind = res.get("resourceType") if isinstance(res, dict) else None
             row = (_fhir_encounter(res, places) if kind == "Encounter" else _fhir_claim(res, orgs, answers) if kind == "Claim"
-                   else _FHIR_ROW[kind](res)) if kind in rows else None
+                   else _fhir_coverage(res, orgs) if kind == "Coverage" else _FHIR_ROW[kind](res)) if kind in rows else None
             vital = _fhir_vitals(res) if kind == "Observation" and row is None else None
             if row is not None:
                 rows[kind].append(row)
@@ -862,10 +903,10 @@ def _fhir(parts):
     if beds:
         out.append(("wards and beds.fhir", ["id", "ward", "bed", "status"], beds))
     claimed = {row[0] for row in rows["Claim"]}
-    payers = {row[2] for row in rows["Claim"]}
+    payers = {row[2] for row in rows["Claim"]} | {row[2] for row in rows["Coverage"]}
     for oid, oname in orgs.items():
         if not oname or oname not in payers:
-            other["Organization (not a payer on a claim)"] = other.get("Organization (not a payer on a claim)", 0) + 1
+            other["Organization (not a payer on a claim or cover)"] = other.get("Organization (not a payer on a claim or cover)", 0) + 1
     for ref in answers:
         if ref not in claimed:
             other["ClaimResponse (its claim is not in the export)"] = other.get("ClaimResponse (its claim is not in the export)", 0) + 1
@@ -1812,6 +1853,63 @@ class _Run:
                 self.cache[key] = self.db.execute("INSERT INTO payers(clinic_id, name, kind, notes) VALUES (?,?, 'insurer', ?)",
                                                   (self.cid, name[:80], "Added when moving in from the old system. Check its details.")).lastrowid
         return self.cache[key]
+
+    def covers(self):
+        """0.240. A cover in force comes in as the person's cover with that payer, so a claim brought in after it is tied to it and new
+        claims can be raised. The payer's share is never guessed: a cover with no share given is left out and counted."""
+        from . import insurance as INS
+        today = datetime.date.today().isoformat()
+        for f, line, r in self.records("covers"):
+            sid = r.get("id") or f"{r.get('patient_id')}:{r.get('payer')}:{r.get('member_no')}"
+            if self.link("covers", sid):
+                self.already["covers"] += 1
+                continue
+            said = (r.get("status") or "").strip().lower()
+            if said in COVER_LEFT:
+                self.skip(COVER_LEFT[said])
+                continue
+            if said not in COVER_OPEN:
+                self.problem(f["name"], line, "A cover whose status is not known. Give active or ended.")
+                continue
+            pid = self._patient(f, line, r)
+            if not pid:
+                continue
+            payer = (r.get("payer") or "").strip()
+            if not payer:
+                self.problem(f["name"], line, "A cover needs the payer's name.")
+                continue
+            start, end = _date(r.get("valid_from"), self.order), _date(r.get("valid_to"), self.order)
+            if (_blank(r.get("valid_from")) and not start) or (_blank(r.get("valid_to")) and not end):
+                self.problem(f["name"], line, "A date on the cover could not be read.")
+                continue
+            if start and end and end < start:
+                self.problem(f["name"], line, "The end date is before the start date.")
+                continue
+            if end and end < today:
+                self.skip("Covers that have run out")
+                continue
+            raw = (r.get("share") or "").strip().rstrip("%").strip()
+            if not raw:
+                self.skip("Covers with no share given (add the share by hand)")
+                continue
+            if not re.fullmatch(r"\d{1,3}(\.0+)?", raw) or int(float(raw)) > 100:
+                self.problem(f["name"], line, "The share should be a whole number from 0 to 100.")
+                continue
+            payer_id = self._payer(payer)
+            member = (r.get("member_no") or "").strip()
+            same = self.db.execute("""SELECT id FROM patient_cover WHERE clinic_id = ? AND patient_id = ? AND payer_id = ? AND active = 1
+                                      AND lower(COALESCE(member_no, '')) = ?""", (self.cid, pid, payer_id, member.lower())).fetchone()
+            if same:
+                self.remember("covers", sid, same["id"])
+                self.already["covers"] += 1
+                continue
+            try:
+                new = INS.add_cover(self.db, self.clinic, self.user_id, pid, payer_id, member, r.get("holder") or "", int(float(raw)), None, start, end)
+            except INS.InsuranceError as exc:
+                self.problem(f["name"], line, str(exc))
+                continue
+            self.remember("covers", sid, new)
+            self.counts["covers"] += 1
 
     def claims(self):
         """0.239. A claim sent in the old system and not yet paid in full comes in as a sent claim here, so the payer's money is
