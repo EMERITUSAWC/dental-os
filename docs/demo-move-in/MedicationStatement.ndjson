@@ -1,0 +1,2 @@
+{"resourceType": "MedicationStatement", "id": "ms1", "status": "active", "subject": {"reference": "Patient/p2"}, "medicationCodeableConcept": {"text": "Amlodipine 5 mg tablet"}, "dosage": [{"text": "One tablet each morning"}]}
+{"resourceType": "MedicationStatement", "id": "ms2", "status": "active", "subject": {"reference": "Patient/p4"}, "medicationCodeableConcept": {"text": "Metformin 500 mg tablet"}, "dosage": [{"text": "One tablet twice a day"}]}

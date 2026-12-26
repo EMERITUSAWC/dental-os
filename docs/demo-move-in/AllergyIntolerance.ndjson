@@ -1,0 +1,2 @@
+{"resourceType": "AllergyIntolerance", "id": "a1", "patient": {"reference": "Patient/p1"}, "code": {"text": "Penicillin"}, "criticality": "high", "reaction": [{"manifestation": [{"text": "Rash"}]}]}
+{"resourceType": "AllergyIntolerance", "id": "a2", "patient": {"reference": "Patient/p4"}, "code": {"text": "Sulfonamides"}, "reaction": [{"manifestation": [{"text": "Swelling"}]}]}

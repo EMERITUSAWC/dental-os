@@ -1,0 +1,3 @@
+{"resourceType": "Practitioner", "id": "d1", "active": true, "name": [{"use": "official", "given": ["Ama"], "family": "Demo-Physician"}]}
+{"resourceType": "Practitioner", "id": "d2", "active": true, "name": [{"use": "official", "given": ["Kojo"], "family": "Demo-Paediatrician"}]}
+{"resourceType": "Practitioner", "id": "d3", "active": true, "name": [{"use": "official", "given": ["Efua"], "family": "Demo-Radiologist"}]}
