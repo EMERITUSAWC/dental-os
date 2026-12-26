@@ -8,6 +8,8 @@ can require a bed that is let go to be marked clean before it is given again (se
 Ward names are used once in a clinic and bed labels once in a ward, whatever the letter case.
 Audit entries say what happened and never carry the names that were typed."""
 from . import audit, bedclean, visitevents, visits as V
+from datetime import timedelta
+
 from .timeutil import now_local, parse_dt, to_str
 
 KINDS = {"general": "General", "surgical": "Surgical", "maternity": "Maternity", "paediatric": "Paediatric", "intensive_care": "Intensive care",
@@ -16,6 +18,7 @@ CLOSE_REASONS = {"repair": "Repair or maintenance", "cleaning": "Deep cleaning",
                  "staffing": "Not enough staff", "other": "Another reason"}             # 0.206: why a bed is out of use
 BED_TYPES = ("inpatient", "day_case", "emergency")          # outpatients are seen and go home, so they do not use a bed
 MAX_NAME, MAX_LABEL, MAX_BEDS_AT_ONCE = 60, 20, 100
+UNDO_MINUTES = 60                                              # 0.239: a bed step can be taken back for this long
 
 
 class WardError(Exception):
@@ -248,6 +251,48 @@ def move(db, clinic, user_id, visit_id, bed_id, now=None):
     audit.log(db, cid, user_id, "bed.move", "visit", visit_id, visit["visit_type"])
     was = db.execute("SELECT w.name, b.label FROM beds b JOIN wards w ON w.id = b.ward_id WHERE b.id = ?", (current["bed_id"],)).fetchone()
     visitevents.notify(db, cid, visit_id, "visit.moved", stamp, prior=(was["name"], was["label"]))
+
+
+def undo_last(db, clinic, user_id, visit_id, now=None):
+    """Take back the last bed step of a person who is here: a bed just given (they have none again) or a move (they go back to the bed before).
+    Only for an hour, only the latest step, and only while nothing built on it: the bed before must still be free and in use, and its stay must
+    not have been charged. The mistaken stay is removed (the audit trail keeps that it happened); a cleaning that the move started for the bed
+    before goes with it. Releasing a bed is not undone here. An HL7 address then hears A12 (cancel transfer)."""
+    cid, now = clinic["id"], _now(clinic, now)
+    visit = _visit(db, clinic, visit_id)
+    if visit["status"] != "in":
+        raise WardError("Only a person who is here can have a bed step taken back.")
+    last = db.execute("SELECT * FROM bed_stays WHERE clinic_id = ? AND visit_id = ? ORDER BY started_at DESC, id DESC LIMIT 1", (cid, visit_id)).fetchone()
+    if not last or last["ended_at"] is not None:
+        raise WardError("There is nothing to take back. Only a bed just given, or a move, can be taken back, and not a release.")
+    if now - parse_dt(last["started_at"]) > timedelta(minutes=UNDO_MINUTES):
+        raise WardError("A bed step can only be taken back for an hour.")
+    before = db.execute("SELECT * FROM bed_stays WHERE clinic_id = ? AND visit_id = ? AND id != ? ORDER BY started_at DESC, id DESC LIMIT 1",
+                        (cid, visit_id, last["id"])).fetchone()
+    back = before if before and before["ended_at"] == last["started_at"] else None                    # a move, not a bed given after a release
+    cleaning = 0
+    if back:
+        if db.execute("SELECT 1 FROM bed_stay_charges WHERE clinic_id = ? AND bed_stay_id = ?", (cid, back["id"])).fetchone():
+            raise WardError("The stay in the bed before has been charged, so it cannot be reopened.")
+        bed = _bed(db, clinic, back["bed_id"])
+        ward = get_ward(db, cid, bed["ward_id"])
+        if not bed["active"] or not ward or not ward["active"]:
+            raise WardError("The bed before is not in use.")
+        if db.execute("SELECT 1 FROM bed_stays WHERE bed_id = ? AND id != ? AND (ended_at IS NULL OR started_at >= ?)",
+                      (back["bed_id"], back["id"], back["ended_at"])).fetchone():
+            raise WardError("The bed before is taken.")
+        cleaning = db.execute("SELECT COUNT(*) FROM bed_cleanings WHERE bed_id = ? AND freed_at = ? AND cleaned_at IS NULL",
+                              (back["bed_id"], back["ended_at"])).fetchone()[0]
+        if bed["needs_cleaning"] and not cleaning:
+            raise WardError("The bed before is waiting to be cleaned.")
+    db.execute("DELETE FROM bed_stays WHERE id = ? AND clinic_id = ?", (last["id"], cid))
+    if back:
+        db.execute("UPDATE bed_stays SET ended_at = NULL WHERE id = ? AND clinic_id = ?", (back["id"], cid))
+        if cleaning:
+            db.execute("DELETE FROM bed_cleanings WHERE clinic_id = ? AND bed_id = ? AND freed_at = ? AND cleaned_at IS NULL", (cid, back["bed_id"], back["ended_at"]))
+            db.execute("UPDATE beds SET needs_cleaning = 0 WHERE id = ? AND clinic_id = ?", (back["bed_id"], cid))
+    audit.log(db, cid, user_id, "bed.undo", "visit", visit_id, "move" if back else "assign")
+    visitevents.notify(db, cid, visit_id, "visit.move_cancelled", to_str(now))                       # 0.239: ADT A12 with the bed the person went back to
 
 
 def release(db, clinic, user_id, visit_id, at=None, now=None):

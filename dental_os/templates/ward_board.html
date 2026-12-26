@@ -53,6 +53,8 @@
         <input type="hidden" name="visit_id" value="{{ o.visit_id }}">{{ bed_picker('bed_id', b.free_beds, _('New bed for %(name)s', name=o.name)) }} <button type="submit">{{ _("Move") }}</button></form>{% endif %}
       <form method="post" action="{{ url_for('wards.release') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
         <input type="hidden" name="visit_id" value="{{ o.visit_id }}"><button type="submit">{{ _("Release the bed") }}</button></form>
+      <form method="post" action="{{ url_for('wards.undo') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+        <input type="hidden" name="visit_id" value="{{ o.visit_id }}"><button type="submit">{{ _("Undo the last bed step") }}</button></form>
       {% if o.visit_id in moving %}<span class="pill warn">{{ _("Transfer asked for") }}</span>
       {% elif active_wards|length > 1 %}<details><summary>{{ _("Ask for a transfer") }}</summary>
         <form method="post" action="{{ url_for('wards.transfer_request') }}" class="row inline-form"><input type="hidden" name="_csrf" value="{{ csrf_token }}">

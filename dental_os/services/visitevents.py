@@ -2,6 +2,8 @@
 ends, a message is queued for every web address that asked for it. An address set to HL7 v2 receives them as ADT messages: A01 (admit)
 for an inpatient or day case, A04 (register) for an emergency or outpatient visit, A02 (transfer) for a bed given or changed, and A03
 (discharge) when the visit ends. A lab, pharmacy or hospital system then knows who is in, where they are and when they left.
+When the last bed step is taken back (0.239) an HL7 address gets A12 (cancel transfer) with the bed the person went back to, and a
+receiver that asked for moves hears it too.
 
 Only fixed facts go out: the visit number, the person's record number, the kind of visit, the ward and bed, the times, the number of the
 doctor responsible (an HL7 address gets the doctor's name from the clinic's own list, 0.238) and how the visit ended (as one of the fixed
@@ -9,7 +11,7 @@ choices). Never the reason for the visit, the place typed on it, its note or any
 Letting a bed go without a new one sends nothing: the person is still here, and the A03 at the end says they left. No web framework here."""
 from . import webhooks
 
-EVENTS = ("visit.started", "visit.moved", "visit.finished")
+EVENTS = ("visit.started", "visit.moved", "visit.finished", "visit.move_cancelled")
 
 
 def _place(db, cid, vid, open_only):
