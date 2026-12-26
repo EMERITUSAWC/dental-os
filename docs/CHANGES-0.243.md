@@ -12,7 +12,7 @@ A FHIR R4 bulk export can now bring the old system's appointments across, so peo
 - The description, else the first service type or the appointment type, becomes the appointment's note.
 - The demo pack now has Akosua Demo-Mensah's booked follow-up and one cancelled appointment, and the demo script shows the booking.
 
-Source: the AppointmentStatus value set, hl7.org/fhir/R4/valueset-appointmentstatus.html, read 26 December 2026. The Appointment page itself (hl7.org/fhir/R4/appointment.html) could not be read from here that day, so the use of start, end, minutesDuration, participant.actor, serviceType, appointmentType and description follows the R4 resource as it is generally known and is not checked against that page.
+Sources: the AppointmentStatus value set (hl7.org/fhir/R4/valueset-appointmentstatus.html) and the Appointment element definitions (hl7.org/fhir/R4/appointment-definitions.html), both read 26 December 2026. They say start and end are instants (a date and time with its offset), minutesDuration is a whole number of minutes that can be less than the gap from start to end (so it is used first), and participant.actor can be a Patient, Practitioner, PractitionerRole, RelatedPerson, Device, HealthcareService or Location. A clinician given only as a PractitionerRole is not matched yet.
 
 ## Tests
 
