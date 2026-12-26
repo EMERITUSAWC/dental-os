@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Neurological observations") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Neurological observations") }}</h1>
+<p class="small"><a href="{{ url_for('wards.board') }}">{{ _("Wards") }}</a></p>
+<section class="card"><h2>{{ _("On a stay or in the emergency department now") }}</h2>
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Patient") }}</th><th>{{ _("Latest set") }}</th><th>{{ _("Change") }}</th><th>{{ _("When") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('neuro.visit', vid=r.visit_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td>
+    {% if r.last %}<td>{{ r.last.short }}{% if r.last.total is not none %} = {{ r.last.total }}{% endif %}{% if r.last.gcs_p is not none %} <span class="muted small">{{ _("GCS-P") }} {{ r.last.gcs_p }}</span>{% endif %}</td>
+    <td>{% if r.last.change is not none %}{% if r.last.change < 0 %}<span class="pill bad">{{ r.last.change }}</span>{% elif r.last.change > 0 %}+{{ r.last.change }}{% else %}0{% endif %}{% endif %}</td>
+    <td class="nw small">{{ r.last.taken_at }}</td>{% else %}<td class="muted" colspan="3">{{ _("No set yet") }}</td>{% endif %}</tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No one is on a stay or in the emergency department now.") }}</p>{% endif %}
+</section>
+<p class="muted small">{{ sources }}</p>
+{% endblock %}

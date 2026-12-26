@@ -6011,3 +6011,30 @@ CREATE TABLE IF NOT EXISTS old_imaging_reports (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_old_imaging_reports_patient ON old_imaging_reports(clinic_id, patient_id, done_at);
+
+-- 0.244: neurological observations (the Glasgow Coma Scale and the pupils). NULL in eye, verbal or motor means not testable.
+CREATE TABLE IF NOT EXISTS neuro_obs (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  eye INTEGER CHECK (eye BETWEEN 1 AND 4),
+  verbal INTEGER CHECK (verbal BETWEEN 1 AND 5),
+  motor INTEGER CHECK (motor BETWEEN 1 AND 6),
+  total INTEGER CHECK (total IS NULL OR total = eye + verbal + motor),
+  left_pupil TEXT NOT NULL CHECK (left_pupil IN ('brisk','sluggish','none','nt')),
+  right_pupil TEXT NOT NULL CHECK (right_pupil IN ('brisk','sluggish','none','nt')),
+  left_mm INTEGER CHECK (left_mm IS NULL OR (left_mm BETWEEN 1 AND 9 AND left_pupil != 'nt')),
+  right_mm INTEGER CHECK (right_mm IS NULL OR (right_mm BETWEEN 1 AND 9 AND right_pupil != 'nt')),
+  gcs_p INTEGER CHECK (gcs_p IS NULL OR gcs_p BETWEEN 1 AND 15),
+  reason TEXT NOT NULL DEFAULT '',                         -- why a response or a pupil could not be tested; never in the activity log
+  taken_at TEXT NOT NULL,
+  taken_by INTEGER NOT NULL REFERENCES users(id),
+  CHECK ((total IS NULL) = (eye IS NULL OR verbal IS NULL OR motor IS NULL)),
+  CHECK (gcs_p IS NULL OR (total IS NOT NULL AND left_pupil != 'nt' AND right_pupil != 'nt'
+         AND gcs_p = total - (CASE WHEN left_pupil = 'none' THEN 1 ELSE 0 END) - (CASE WHEN right_pupil = 'none' THEN 1 ELSE 0 END))),
+  CHECK (gcs_p IS NOT NULL OR total IS NULL OR left_pupil = 'nt' OR right_pupil = 'nt'),
+  CHECK ((reason != '') = (eye IS NULL OR verbal IS NULL OR motor IS NULL OR left_pupil = 'nt' OR right_pupil = 'nt'))
+);
+CREATE INDEX IF NOT EXISTS idx_neuro_obs_patient ON neuro_obs(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_neuro_obs_visit ON neuro_obs(clinic_id, visit_id, taken_at);
