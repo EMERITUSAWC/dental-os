@@ -65,7 +65,7 @@ MEDICINES = nd(
     {"resourceType": "MedicationStatement", "id": "m7", "subject": {"reference": "Patient/p1"}, "status": "active",
      "medicationCodeableConcept": {"text": "metformin 500 mg tablet"}},
 )
-OTHER = nd({"resourceType": "Observation", "id": "o1"}, {"resourceType": "Observation", "id": "o2"}, {"resourceType": "Encounter", "id": "e1"})
+OTHER = nd({"resourceType": "Observation", "id": "o1"}, {"resourceType": "Observation", "id": "o2"}, {"resourceType": "Procedure", "id": "e1"})
 
 
 def export():
@@ -95,7 +95,7 @@ class Fhir(Move):
         self.assertEqual(files[3][2][:2], [["m1", "p1", "Metformin 500 mg tablet", "One twice a day", "active"],
                                            ["m3", "p1", "Amoxicillin 500 mg", "", "completed"]])   # statements, then requests
         self.assertEqual(len(files[3][2]), 7)
-        self.assertEqual(files[4][2], [["Encounter", "1"], ["Observation (not a lab result)", "2"]])   # since 0.232
+        self.assertEqual(files[4][2], [["Observation (not a lab result)", "2"], ["Procedure", "1"]])   # since 0.232; an Encounter is read since 0.234
         self.assertEqual(MI.files_in("Patient.ndjson", PATIENTS.encode())[0][0], "patients.fhir")
 
     def test_a_broken_line_is_refused(self):

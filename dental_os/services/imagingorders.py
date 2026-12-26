@@ -264,6 +264,12 @@ def worklist(db, clinic, modality=None):
     return [dict(r, patient=f"{r['first_name']} {r['last_name']}") for r in rows]
 
 
+def old_reports(db, cid, patient_id):
+    """0.235: imaging reports brought in from the old system, newest first."""
+    return db.execute("""SELECT * FROM old_imaging_reports WHERE clinic_id = ? AND patient_id = ? ORDER BY COALESCE(done_at, '') DESC, id DESC""",
+                      (cid, patient_id)).fetchall()
+
+
 def for_patient(db, cid, patient_id):
     """Every order for one person, newest first, with how many times its report was corrected and the name of the linked picture."""
     return db.execute(

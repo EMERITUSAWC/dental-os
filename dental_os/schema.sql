@@ -5996,3 +5996,18 @@ CREATE TABLE IF NOT EXISTS patient_identifiers (
   UNIQUE (clinic_id, kind, value)
 );
 CREATE INDEX IF NOT EXISTS idx_patient_identifiers_patient ON patient_identifiers(clinic_id, patient_id);
+-- 0.235: imaging reports brought in from the old system. History only: no order, no charge and no review step; shown on the person's
+-- imaging page as from the old system.
+CREATE TABLE IF NOT EXISTS old_imaging_reports (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  exam TEXT NOT NULL DEFAULT '',
+  modality TEXT NOT NULL DEFAULT 'other' CHECK (modality IN ('xray','opg','cbct','ct','mri','ultrasound','other')),
+  done_at TEXT,
+  status TEXT NOT NULL DEFAULT 'final' CHECK (status IN ('final','corrected')),
+  report TEXT NOT NULL CHECK (report <> ''),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_old_imaging_reports_patient ON old_imaging_reports(clinic_id, patient_id, done_at);
