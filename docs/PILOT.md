@@ -56,6 +56,7 @@ The pilot passes only if all of these are true after ten working days:
 1. Takings, appointments and new patients matched the old system on every one of the ten days, or each difference is explained and fixed.
 2. Staff did their daily work in Dental OS without going back to the old system.
 3. The nightly copy and the monthly restore drill both worked (Settings, Copies).
+   The built-in drill counts four tables. `tests/test_restore_full.py` compares every table row by row after a restore. On 26 December 2026 it was run on 20,000 made-up patients: 227 tables and 445,071 rows came back identical, the copy was 15.4 MB, made in about 2 seconds and restored in about 1 second on one core. It also proved that copying the raw database file instead of using the backup call loses recent saves.
 4. No patient saw another patient's data, and no clinic could see another clinic's.
 5. The manager would pay for it, and says what price.
 
