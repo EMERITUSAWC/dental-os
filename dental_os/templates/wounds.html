@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Wound charts") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Wound charts") }}</h1>
+<p class="small"><a href="{{ url_for('wards.board') }}">{{ _("Wards") }}</a></p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Person") }}</th><th>{{ _("Wound") }}</th><th>{{ _("Last review") }}</th><th>{{ _("Next change due") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('wounds.patient', pid=r.patient_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td>
+    <td>{{ _(kinds[r.kind]) }}<div class="muted small">{{ r.site }}</div></td>
+    <td class="nw">{% if r.last %}{{ r.last.seen_at }}<div class="muted small">{{ r.last.length_mm }} x {{ r.last.width_mm }} mm, {{ _("exudate") }} {{ _(exudates[r.last.exudate])|lower }}</div>{% else %}<span class="muted">{{ _("No review yet") }}</span>{% endif %}</td>
+    <td class="nw">{% if r.due %}{{ r.due }}{% if r.overdue %} <span class="pill bad">{{ _("Overdue") }}</span>{% endif %}{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No open wounds.") }}</p>{% endif %}
+</section>
+<p class="muted small">{{ _("Pressure ulcers are on the pressure ulcer care page.") }} {{ sources }}</p>
+{% endblock %}

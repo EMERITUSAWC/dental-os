@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_patient_nav.html" import tabs with context %}
+{% block title %}{{ _("Wound charts") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=p.id) }}">{{ p.first_name }} {{ p.last_name }}</a>: {{ _("wound charts") }}</h1>
+{{ tabs(p, 'wounds') }}
+<p class="small"><a href="{{ url_for('wounds.board') }}">{{ _("Wound charts") }}</a></p>
+{% for w in wounds %}<section class="card">
+  <h2>{{ _(kinds[w.kind]) }}: {{ w.site }}</h2>
+  <p class="muted small">{{ _("Found") }} {{ w.found_at }}{% if w.healed_at %}. {{ _("Healed") }} {{ w.healed_at }}{% endif %}</p>
+  {% if w.reviews %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("Size") }}</th><th>{{ _("Tissue") }}</th><th>{{ _("Exudate") }}</th><th>{{ _("Signs of infection") }}</th><th>{{ _("Dressing") }}</th></tr>
+    {% for r in w.reviews %}<tr><td class="nw">{{ r.seen_at }}</td>
+      <td class="nw">{{ r.length_mm }} x {{ r.width_mm }}{% if r.depth_mm is not none %} x {{ r.depth_mm }}{% endif %} mm<div class="muted small">{{ r.area }} mm²{% if r.change is not none %}, {% if r.change > 0 %}+{% endif %}{{ r.change }}%{% endif %}</div></td>
+      <td>{% for t in r.tissue_list %}{{ _(tissues[t]) }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+      <td>{{ _(exudates[r.exudate]) }}</td>
+      <td>{% for t in r.infection_list %}{{ _(infections[t]) }}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">{{ _("None seen") }}</span>{% endfor %}</td>
+      <td>{{ r.dressing }}{% if r.next_due %}<div class="muted small">{{ _("Next change") }} {{ r.next_due }}</div>{% endif %}{% if r.note %}<div class="muted small">{{ r.note }}</div>{% endif %}</td></tr>{% endfor %}</table></div>
+  {% else %}<p class="muted">{{ _("No review yet") }}</p>{% endif %}
+  {% if not w.healed_at %}
+  <form method="post" action="{{ url_for('wounds.review', wid=w.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <div class="row"><input name="length_mm" inputmode="numeric" maxlength="3" placeholder="{{ _('Length, mm') }}" aria-label="{{ _('Length in mm') }}">
+      <input name="width_mm" inputmode="numeric" maxlength="3" placeholder="{{ _('Width, mm') }}" aria-label="{{ _('Width in mm') }}">
+      <input name="depth_mm" inputmode="numeric" maxlength="3" placeholder="{{ _('Depth, mm, if measured') }}" aria-label="{{ _('Depth in mm') }}"></div>
+    <fieldset><legend>{{ _("Tissue seen") }}</legend>{% for k, l in tissues.items() %}<label><input type="checkbox" name="tissue" value="{{ k }}"> {{ _(l) }}</label> {% endfor %}</fieldset>
+    <label for="wx-{{ w.id }}">{{ _("Exudate") }}</label><select id="wx-{{ w.id }}" name="exudate"><option value="">-</option>{% for k, l in exudates.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+    <fieldset><legend>{{ _("Signs of infection") }}</legend>{% for k, l in infections.items() %}<label><input type="checkbox" name="infection" value="{{ k }}"> {{ _(l) }}</label> {% endfor %}</fieldset>
+    <input name="note" maxlength="160" placeholder="{{ _('Edges and surrounding skin') }}" aria-label="{{ _('Edges and surrounding skin') }}">
+    <input name="dressing" maxlength="80" placeholder="{{ _('Dressing put on') }}" aria-label="{{ _('Dressing put on') }}">
+    <input name="next_due" placeholder="{{ _('Next change, 2026-12-31 14:30') }}" aria-label="{{ _('Next change due') }}">
+    <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the review') }}">
+    <button class="primary" type="submit">{{ _("Record the review") }}</button></form>
+  <form method="post" action="{{ url_for('wounds.healed', wid=w.id) }}" class="row"><input type="hidden" name="_csrf" value="{{ csrf_token }}"><button type="submit">{{ _("Close as healed") }}</button></form>
+  {% endif %}
+</section>{% else %}<p class="muted">{{ _("No wounds on the chart.") }}</p>{% endfor %}
+<section class="card"><h2>{{ _("A new wound") }}</h2>
+<form method="post" action="{{ url_for('wounds.open_wound', pid=p.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input name="site" maxlength="60" placeholder="{{ _('Where, for example left heel') }}" aria-label="{{ _('Where the wound is') }}">
+  <label for="wk">{{ _("Kind") }}</label><select id="wk" name="kind"><option value="">-</option>{% for k, l in kinds.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <input name="at" placeholder="{{ _('Found, 2026-12-31 14:30') }}" aria-label="{{ _('When it was found') }}">
+  <button class="primary" type="submit">{{ _("Add the wound") }}</button></form>
+</section>
+<p class="muted small">{{ _("The chart follows the TIME approach: tissue, infection or inflammation, moisture, edges and surrounding skin. The area is the length by the width. No healing target or alert is set here: follow the clinic's own policy.") }} {{ sources }}</p>
+{% endblock %}

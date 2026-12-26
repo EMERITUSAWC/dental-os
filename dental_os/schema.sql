@@ -6049,3 +6049,39 @@ CREATE TABLE IF NOT EXISTS clinic_facility (
   changed_at TEXT NOT NULL DEFAULT (datetime('now')),
   CHECK (kind = 'dental' OR hospital_pages = 1)
 );
+
+-- 0.246: wound charts. A wound with its site and kind, and a review of it at each dressing change, until it heals.
+CREATE TABLE IF NOT EXISTS wounds (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  site TEXT NOT NULL CHECK (length(site) BETWEEN 3 AND 60),
+  kind TEXT NOT NULL CHECK (kind IN ('surgical','burn','leg_ulcer','diabetic_foot','trauma','other')),
+  found_at TEXT NOT NULL,
+  opened_by INTEGER REFERENCES users(id),
+  healed_at TEXT,
+  healed_by INTEGER REFERENCES users(id),
+  CHECK (healed_at IS NULL OR healed_at >= found_at),
+  CHECK ((healed_at IS NULL) = (healed_by IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_wounds_patient ON wounds(clinic_id, patient_id);
+CREATE TABLE IF NOT EXISTS wound_reviews (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  wound_id INTEGER NOT NULL REFERENCES wounds(id),
+  seen_at TEXT NOT NULL,
+  length_mm INTEGER NOT NULL CHECK (length_mm BETWEEN 0 AND 999),
+  width_mm INTEGER NOT NULL CHECK (width_mm BETWEEN 0 AND 999),
+  depth_mm INTEGER CHECK (depth_mm BETWEEN 0 AND 999),
+  tissue TEXT NOT NULL CHECK (tissue != ''),
+  exudate TEXT NOT NULL CHECK (exudate IN ('nil','low','moderate','high')),
+  infection TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  dressing TEXT NOT NULL DEFAULT '',
+  next_due TEXT,
+  seen_by INTEGER REFERENCES users(id),
+  CHECK (next_due IS NULL OR next_due > seen_at)
+);
+CREATE INDEX IF NOT EXISTS idx_wound_reviews_patient ON wound_reviews(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_wound_reviews_wound ON wound_reviews(wound_id, seen_at);

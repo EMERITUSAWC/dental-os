@@ -9,7 +9,7 @@ HOSPITAL = {"/wards", "/wards/charges/1", "/pharmacy", "/labtests", "/labtests/p
             "/patients/1/problems", "/nursing", "/nursing/patient/1", "/patients/1/hospital-charges", "/ward-medicines/patient/1",
             "/discharge/patient/1", "/antenatal/patient/1", "/family-planning/patient/1", "/child-welfare/patient/1", "/tb/patient/1",
             "/malaria/patient/1", "/immunisations/patient/1", "/deaths/patient/1", "/blood/patient/1", "/sickle/patient/1",
-            "/hiv/patient/1", "/cervical/patient/1"}
+            "/hiv/patient/1", "/cervical/patient/1", "/wounds/patient/1"}
 
 
 class Kind(Base):

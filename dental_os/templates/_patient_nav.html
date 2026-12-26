@@ -20,6 +20,7 @@
   {% if hospital_on and can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('hospitalbill.patient', pid=p.id) }}" class="{{ 'on' if active == 'hospitalcharges' }}">{{ _("Hospital charges") }}</a>{% endif %}
   {% if hospital_on and can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('theatre.patient', pid=p.id) }}" class="{{ 'on' if active == 'theatre' }}">{{ _("Theatre") }}</a>{% endif %}
   {% if hospital_on and can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('nursing.patient', pid=p.id) }}" class="{{ 'on' if active == 'nursing' }}">{{ _("Nursing") }}</a>{% endif %}
+  {% if hospital_on and can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('wounds.patient', pid=p.id) }}" class="{{ 'on' if active == 'wounds' }}">{{ _("Wounds") }}</a>{% endif %}
   {% if hospital_on and can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('wardmed.patient', pid=p.id) }}" class="{{ 'on' if active == 'wardmed' }}">{{ _("Ward medicines") }}</a>{% endif %}
   {% if hospital_on and can('clinical') and user.role != 'front_desk' %}<a href="{{ url_for('discharge.patient', pid=p.id) }}" class="{{ 'on' if active == 'discharge' }}">{{ _("Discharge") }}</a>{% endif %}
   {% if hospital_on and can('clinical') and user.role != 'front_desk' and p.gender != 'Male' %}<a href="{{ url_for('maternity.patient', pid=p.id) }}" class="{{ 'on' if active == 'maternity' }}">{{ _("Pregnancy") }}</a>{% endif %}
