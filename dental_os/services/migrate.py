@@ -512,6 +512,7 @@ FHIR_TABLES = {
     "DiagnosticReport": ("imaging reports.fhir", ["id", "patient_id", "exam", "modality", "done_at", "status", "report"]),
     "Encounter": ("visits.fhir", ["id", "patient_id", "type", "status", "start", "end", "ward", "bed", "triage", "outcome", "reason", "clinician"]),
     "Practitioner": ("staff.fhir", ["id", "first_name", "last_name", "active"]),
+    "Appointment": ("appointments.fhir", ["id", "patient_id", "start", "time", "minutes", "pattern", "status", "provider_id", "chair", "note"]),
     "Coverage": ("covers.fhir", ["id", "patient_id", "payer", "member_no", "share", "valid_from", "valid_to", "holder", "status", "excess", "currency"]),
     "Claim": ("claims.fhir", ["id", "patient_id", "payer", "sent_on", "claimed", "expected", "paid", "status", "reference", "treatment", "currency"]),
 }
@@ -531,6 +532,11 @@ CLAIM_LEFT = {"paid": "Claims already paid in full", "r": "Claims already paid i
               "preauthorization": "Pre-authorisations and estimates, not claims", "predetermination": "Pre-authorisations and estimates, not claims"}
 # 0.241: a cover's status (hl7.org/fhir/R4/coverage.html, read 26 December 2026), and the copay type that gives the person's own share
 # (CodeSystem coverage-copay-type, valueset-coverage-copay-type.html, read the same day).
+# 0.243: what a FHIR appointment's status becomes here (AppointmentStatus, hl7.org/fhir/R4/valueset-appointmentstatus.html, read
+# 26 December 2026). Cancelled and entered in error are left out and counted.
+FHIR_APT = {"booked": "scheduled", "arrived": "scheduled", "checked-in": "scheduled", "fulfilled": "complete", "noshow": "broken",
+            "waitlist": "asap", "pending": "unscheduled", "proposed": "unscheduled"}
+FHIR_APT_LEFT = {"cancelled": "Appointments cancelled in the old system", "entered-in-error": "Appointments entered in error"}
 COVER_OPEN = {"", "active", "current", "in force", "valid", "yes"}
 COVER_LEFT = {"cancelled": "Covers ended, cancelled or entered in error", "canceled": "Covers ended, cancelled or entered in error",
               "entered-in-error": "Covers ended, cancelled or entered in error", "ended": "Covers ended, cancelled or entered in error",
@@ -782,6 +788,41 @@ def _amount(m):
     return str(m["value"]), _txt(m.get("currency")).upper()
 
 
+def _fhir_appointment(r, places):
+    """0.243: one appointment. The person is the Patient participant, the clinician the first Practitioner, the chair or room the
+    first Location, by its name. The length is minutesDuration, else the minutes from start to end."""
+    acts = [p.get("actor") for p in r.get("participant") or [] if isinstance(p, dict) and isinstance(p.get("actor"), dict)]
+    pid = next((_ref(a) for a in acts if _ref(a)), "")
+    prac = next((_prac(a) for a in acts if _prac(a)), "")
+    room = next((places.get(_loc_id(a), ("",))[0] or _txt(a.get("display")) for a in acts if _loc_id(a)), "")
+    minutes = r.get("minutesDuration")
+    minutes = str(minutes) if isinstance(minutes, int) and not isinstance(minutes, bool) and minutes > 0 else ""
+    start, end = _txt(r.get("start")), _txt(r.get("end"))
+    if not minutes and start and end:
+        try:
+            gap = (datetime.datetime.fromisoformat(end.replace("Z", "+00:00")) - datetime.datetime.fromisoformat(start.replace("Z", "+00:00")))
+            minutes = str(int(gap.total_seconds() // 60)) if gap.total_seconds() > 0 else ""
+        except (ValueError, TypeError):
+            minutes = ""
+    kinds = [_concept(c) for c in (r.get("serviceType") or []) if _concept(c)] + ([_concept(r.get("appointmentType"))] if _concept(r.get("appointmentType")) else [])
+    note = "; ".join(x for x in [_txt(r.get("description"))] + kinds[:1] if x)
+    return [_txt(r.get("id")), pid, start, "", minutes, "", _txt(r.get("status")), prac, room, note]
+
+
+def _local(v, tz):
+    """0.243: an ISO date and time with an offset, as 'YYYY-MM-DD HH:MM' in the clinic's time zone; None when it has no offset or
+    cannot be read."""
+    v = _txt(v)
+    if not re.search(r"T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$", v):
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+        when = datetime.datetime.fromisoformat(v.replace("Z", "+00:00"))
+        return when.astimezone(ZoneInfo(tz or "UTC")).strftime("%Y-%m-%d %H:%M")
+    except Exception:
+        return None
+
+
 def _fhir_coverage(r, orgs):
     """0.241: one cover. The payer's share is 100 less the person's copay percentage, when the export gives one; else it is left empty."""
     payors = [p for p in r.get("payor") or [] if isinstance(p, dict)]
@@ -865,7 +906,8 @@ def _fhir(parts):
             except ValueError:
                 raise MigrateError(f"Line {n} of {name} is not a FHIR resource. Check the export is complete.")
             kind = res.get("resourceType") if isinstance(res, dict) else None
-            row = (_fhir_encounter(res, places) if kind == "Encounter" else _fhir_claim(res, orgs, answers) if kind == "Claim"
+            row = (_fhir_encounter(res, places) if kind == "Encounter" else _fhir_appointment(res, places) if kind == "Appointment"
+                   else _fhir_claim(res, orgs, answers) if kind == "Claim"
                    else _fhir_coverage(res, orgs) if kind == "Coverage" else _FHIR_ROW[kind](res)) if kind in rows else None
             vital = _fhir_vitals(res) if kind == "Observation" and row is None else None
             if row is not None:
@@ -1296,7 +1338,21 @@ class _Run:
             if sid and self.link("appointments", sid):
                 self.already["appointments"] += 1
                 continue
-            status = OD_APT.get((r.get("status") or "scheduled").strip().lower(), "scheduled")
+            fhir = f["name"].endswith(".fhir")
+            said = (r.get("status") or "").strip().lower()
+            if fhir and said in FHIR_APT_LEFT:
+                self.skip(FHIR_APT_LEFT[said])
+                continue
+            if fhir and said not in FHIR_APT:
+                self.problem(f["name"], line, "An appointment whose status is not known.")
+                continue
+            if fhir and _blank(r.get("start")):
+                local = _local(r.get("start"), self.clinic["timezone"])
+                if not local:
+                    self.problem(f["name"], line, "An appointment time that could not be read.")
+                    continue
+                r["start"] = local
+            status = FHIR_APT[said] if fhir else OD_APT.get((r.get("status") or "scheduled").strip().lower(), "scheduled")
             if status is None:
                 self.skip("Appointment notes, not visits")
                 continue

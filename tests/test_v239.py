@@ -24,8 +24,8 @@ class DemoPack(Move):
         self.assertEqual(res["problems"], [])
         c = res["counts"]
         self.assertEqual((c["patients"], c["providers"], c["beds"], c["visits"], c["allergies"], c["diagnoses"], c["medicines"],
-                          c["results"], c["vitals"], c["imaging"], c["covers"], c["claims"]), (6, 3, 7, 5, 2, 3, 2, 3, 6, 2, 1, 1))
-        self.assertEqual(res["skipped"], {"Emergency visits with no triage level from 1 to 5": 1})
+                          c["results"], c["vitals"], c["imaging"], c["covers"], c["claims"], c["appointments"]), (6, 3, 7, 5, 2, 3, 2, 3, 6, 2, 1, 1, 1))
+        self.assertEqual(res["skipped"], {"Emergency visits with no triage level from 1 to 5": 1, "Appointments cancelled in the old system": 1})
         self.assertEqual(res["no_bed"], 0)
         beds = sorted(tuple(r) for r in self.conn.execute("""SELECT p.first_name, w.name, b.label FROM bed_stays s JOIN beds b ON b.id = s.bed_id
                                                               JOIN wards w ON w.id = b.ward_id JOIN visits v ON v.id = s.visit_id

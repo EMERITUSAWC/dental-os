@@ -127,6 +127,12 @@ def pack():
              "code": {"text": "Chest X-ray"}, "subject": {"reference": "Patient/p6"}, "effectiveDateTime": "2026-12-05T03:00:00Z",
              "conclusion": "Made-up demo report: heart size normal, lungs clear."}],
         "Organization.ndjson": [{"resourceType": "Organization", "id": "nhis", "name": "NHIS"}],
+        "Appointment.ndjson": [  # 0.243: Akosua's follow-up, booked after the move; one cancelled that is left out and counted
+            {"resourceType": "Appointment", "id": "ap1", "status": "booked", "start": "2027-01-05T09:30:00Z", "end": "2027-01-05T10:00:00Z",
+             "description": "Follow-up for headaches", "participant": [{"actor": {"reference": "Patient/p1"}, "status": "accepted"},
+                                                                       {"actor": {"reference": "Practitioner/d1"}, "status": "accepted"}]},
+            {"resourceType": "Appointment", "id": "ap2", "status": "cancelled", "start": "2026-12-28T11:00:00Z", "end": "2026-12-28T11:30:00Z",
+             "participant": [{"actor": {"reference": "Patient/p3"}, "status": "declined"}]}],
         "Coverage.ndjson": [  # 0.241: Kwabena's NHIS card; the NHIS pays all of what it covers (the person's own share is 0%)
             {"resourceType": "Coverage", "id": "cov1", "status": "active", "beneficiary": {"reference": "Patient/p2"},
              "payor": [{"reference": "Organization/nhis"}], "subscriberId": "DEMO-NHIS-0002", "period": {"start": "2026-01-01", "end": "2027-12-31"},
