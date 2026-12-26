@@ -15,6 +15,10 @@ Nurses can now keep a bowel chart for a person on a stay or in the emergency dep
 - The Bristol stool types and the constipation and ideal ranges: Hertfordshire Partnership University NHS Foundation Trust, Bristol Stool Chart (read 26 December 2026).
 - What a stool chart records (time, type, amount, colour, sample sent): Wirral Community Health and Care NHS Foundation Trust, infection prevention stool chart, November 2022 (read the same day).
 
+## Clinical review
+
+- No clinician has reviewed this chart yet. A nurse or doctor has to check its words, choices and pages against the clinic's own practice before it is used with patients. Only made-up data has been used.
+
 ## Not built
 
 - Laxatives and enemas on the same chart (they are on the ward medicines page), a link to infection isolation, and a chart for children in nappies.
