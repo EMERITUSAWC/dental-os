@@ -6102,3 +6102,34 @@ CREATE TABLE IF NOT EXISTS bowel_movements (
 );
 CREATE INDEX IF NOT EXISTS idx_bowel_movements_patient ON bowel_movements(clinic_id, patient_id);
 CREATE INDEX IF NOT EXISTS idx_bowel_movements_visit ON bowel_movements(visit_id, passed_at);
+
+-- 0.248: blood glucose charts. The range is the clinic's own, set by a manager (nothing until then); readings in tenths of mmol/L.
+CREATE TABLE IF NOT EXISTS glucose_settings (
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  low_tenths INTEGER NOT NULL CHECK (low_tenths BETWEEN 10 AND 400),
+  high_tenths INTEGER NOT NULL CHECK (high_tenths BETWEEN 10 AND 400),
+  set_by INTEGER REFERENCES users(id),
+  set_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (low_tenths < high_tenths)
+);
+CREATE TABLE IF NOT EXISTS glucose_readings (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  taken_at TEXT NOT NULL,
+  glucose_tenths INTEGER NOT NULL CHECK (glucose_tenths BETWEEN 10 AND 400),
+  ketone_tenths INTEGER CHECK (ketone_tenths BETWEEN 0 AND 99),
+  flag TEXT CHECK (flag IN ('low','high','in')),
+  low_tenths INTEGER,                          -- the clinic's range when the reading was taken
+  high_tenths INTEGER,
+  action TEXT NOT NULL DEFAULT '' CHECK (length(action) <= 120),
+  recheck_at TEXT,
+  taken_by INTEGER REFERENCES users(id),
+  CHECK ((flag IS NULL) = (low_tenths IS NULL) AND (low_tenths IS NULL) = (high_tenths IS NULL)),
+  CHECK (flag IS NULL OR flag = CASE WHEN glucose_tenths < low_tenths THEN 'low' WHEN glucose_tenths > high_tenths THEN 'high' ELSE 'in' END),
+  CHECK (flag IS NULL OR flag = 'in' OR length(action) >= 3),
+  CHECK (recheck_at IS NULL OR recheck_at > taken_at)
+);
+CREATE INDEX IF NOT EXISTS idx_glucose_readings_patient ON glucose_readings(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_glucose_readings_visit ON glucose_readings(visit_id, taken_at);

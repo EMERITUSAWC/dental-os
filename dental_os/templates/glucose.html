@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Blood glucose charts") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Blood glucose charts") }}</h1>
+<p class="small"><a href="{{ url_for('wards.board') }}">{{ _("Wards") }}</a></p>
+<section class="card">
+{% if rng %}<p>{{ _("The clinic's range") }}: {{ low }} {{ _("to") }} {{ high }} mmol/L</p>{% else %}<p class="muted">{{ _("The clinic has not set its blood glucose range, so no reading is marked low or high.") }}</p>{% endif %}
+{% if user.role == 'manager' %}<form method="post" action="{{ url_for('glucose.save_range') }}" class="row"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input name="low" inputmode="decimal" maxlength="4" value="{{ low or '' }}" placeholder="{{ _('Low end, mmol/L') }}" aria-label="{{ _('Low end of the range in mmol/L') }}">
+  <input name="high" inputmode="decimal" maxlength="4" value="{{ high or '' }}" placeholder="{{ _('High end, mmol/L') }}" aria-label="{{ _('High end of the range in mmol/L') }}">
+  <button type="submit">{{ _("Save the range") }}</button></form>
+  <p class="muted small">{{ _("Set the range from the clinic's own diabetes policy. No number is suggested here.") }}</p>{% endif %}
+</section>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Person") }}</th><th>{{ _("Latest reading") }}</th><th>{{ _("Recheck") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('glucose.visit', vid=r.visit_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td>
+    <td>{{ r.last.glucose }} mmol/L {% if r.last.flag in ('low', 'high') %}<span class="pill bad">{{ _(flags[r.last.flag]) }}</span>{% endif %}<div class="muted small">{{ r.last.taken_at }}</div></td>
+    <td class="nw">{% if r.last.recheck_at %}{{ r.last.recheck_at }}{% if r.overdue %} <span class="pill bad">{{ _("Overdue") }}</span>{% endif %}{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No blood glucose readings for anyone on a stay now.") }}</p>{% endif %}
+</section>
+{% endblock %}

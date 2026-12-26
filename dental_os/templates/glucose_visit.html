@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Blood glucose charts") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a>: {{ _("blood glucose chart") }}</h1>
+<p class="small"><a href="{{ url_for('glucose.board') }}">{{ _("Blood glucose charts") }}</a></p>
+<section class="card">
+{% if rng %}<p class="muted small">{{ _("The clinic's range") }}: {{ low }} {{ _("to") }} {{ high }} mmol/L</p>{% else %}<p class="muted small">{{ _("The clinic has not set its blood glucose range, so no reading is marked low or high.") }}</p>{% endif %}
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("Blood glucose") }}</th><th>{{ _("Ketones") }}</th><th>{{ _("What was done") }}</th></tr>
+  {% for r in rows %}<tr><td class="nw">{{ r.taken_at }}</td><td>{{ r.glucose }} mmol/L {% if r.flag in ('low', 'high') %}<span class="pill bad">{{ _(flags[r.flag]) }}</span>{% endif %}</td>
+    <td>{% if r.ketones %}{{ r.ketones }} mmol/L{% endif %}</td><td>{{ r.action }}{% if r.recheck_at %}<div class="muted small">{{ _("Recheck") }} {{ r.recheck_at }}</div>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No blood glucose readings yet.") }}</p>{% endif %}
+{% if v.status == 'in' and v.visit_type in visit_types %}<form method="post" action="{{ url_for('glucose.record', vid=v.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <input name="glucose" inputmode="decimal" maxlength="4" placeholder="{{ _('Blood glucose, mmol/L') }}" aria-label="{{ _('Blood glucose in mmol/L') }}">
+  <input name="ketones" inputmode="decimal" maxlength="3" placeholder="{{ _('Ketones, mmol/L, if taken') }}" aria-label="{{ _('Ketones in mmol/L') }}">
+  <input name="action" maxlength="120" placeholder="{{ _('What was done, if outside the range') }}" aria-label="{{ _('What was done') }}">
+  <input name="recheck_at" placeholder="{{ _('Recheck, 2026-12-31 14:30') }}" aria-label="{{ _('Recheck time') }}">
+  <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the reading') }}">
+  <button class="primary" type="submit">{{ _("Record the reading") }}</button></form>{% endif %}
+</section>
+{% endblock %}
