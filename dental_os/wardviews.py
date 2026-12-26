@@ -81,6 +81,13 @@ def move():
     return _do(lambda: W.move(get_db(), g.clinic, g.user["id"], visit["id"], bed_id), "Moved to the new bed.", url_for("wards.board"))
 
 
+@bp.post("/wards/undo")
+@clinical_required
+def undo():                                                                                          # 0.239
+    visit = _visit(request.form.get("visit_id", type=int))
+    return _do(lambda: W.undo_last(get_db(), g.clinic, g.user["id"], visit["id"]), "The last bed step is taken back.", url_for("wards.board"))
+
+
 @bp.post("/wards/release")
 @clinical_required
 def release():

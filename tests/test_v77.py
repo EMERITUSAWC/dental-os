@@ -173,7 +173,7 @@ class Sending(Base):
         ep, _ = self.hook("hl7v2", events=["payment.received", "patient.created", "invoice.issued"])
         self.assertEqual(self.conn.execute("SELECT events FROM webhook_endpoints WHERE id = ?", (ep,)).fetchone()[0], "patient.created")
         ep2, _ = self.hook("hl7v2", events=["payment.received"], url="https://b.example.com/x")        # nothing usable ticked: all of them
-        self.assertEqual(len(self.conn.execute("SELECT events FROM webhook_endpoints WHERE id = ?", (ep2,)).fetchone()[0].split(",")), 7)      # 0.221: with the three visit events
+        self.assertEqual(len(self.conn.execute("SELECT events FROM webhook_endpoints WHERE id = ?", (ep2,)).fetchone()[0].split(",")), 8)      # 0.221: with the three visit events, 0.239: and the cancel
 
     def test_an_unknown_format_is_refused(self):
         for bad in ("xml", "HL7", "json;other", "hl7v3"):

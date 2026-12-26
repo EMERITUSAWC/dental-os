@@ -20,6 +20,7 @@ HL7_EVENTS = {
     "visit.started": "A visit began (ADT A01 for an inpatient or day case, A04 for an emergency or outpatient)",
     "visit.moved": "A person was given a bed or moved to another (ADT A02)",
     "visit.finished": "A visit ended (ADT A03)",
+    "visit.move_cancelled": "A bed given or a move was taken back (ADT A12). Also sent to an address that asked for moves.",
 }
 MIME = "application/hl7-v2"
 SENDER_NOTE_LIMIT = 200
@@ -76,7 +77,7 @@ def render(db, delivery, clinic, now=None):
         else:
             sched = H.siu_status(data.get("status"), data.get("break_reason"))[1] or "S14"
         return H.siu_s12(data, patient, clinic, provider["name"] if provider else "", cid, now, event=sched)
-    if event in ("visit.started", "visit.moved", "visit.finished"):
+    if event in ("visit.started", "visit.moved", "visit.finished", "visit.move_cancelled"):
         data = _payload(delivery)
         if not data.get("id"):
             raise Unsendable("The visit details are incomplete.")
@@ -84,7 +85,7 @@ def render(db, delivery, clinic, now=None):
         if event == "visit.started":
             adt = "A01" if H.PATIENT_CLASS.get(data.get("visit_type")) == "I" else "A04"
         else:
-            adt = "A02" if event == "visit.moved" else "A03"
+            adt = {"visit.moved": "A02", "visit.move_cancelled": "A12"}.get(event, "A03")
         doctor = db.execute("SELECT name FROM providers WHERE id = ? AND clinic_id = ?", (data.get("provider_id"), delivery["clinic_id"])).fetchone() \
             if data.get("provider_id") else None                                                          # 0.238: the name from this clinic's own list
         return H.adt_visit(patient, clinic, cid, adt, dict(data, provider=doctor["name"] if doctor else ""), now)

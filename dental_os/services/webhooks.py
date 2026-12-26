@@ -33,6 +33,7 @@ EVENTS = {
     "visit.started": "A visit began (a person arrived, or was admitted)",
     "visit.moved": "A person was given a bed or moved to another",
     "visit.finished": "A visit ended",
+    "visit.move_cancelled": "A bed given or a move was taken back",
 }
 FORMATS = {"json": "JSON", "hl7v2": "HL7 v2"}
 RETRY_MINUTES = [1, 5, 30, 120, 720]          # after attempt 1, 2, 3, 4, 5. A sixth failure ends it.
@@ -134,7 +135,11 @@ def rotate_secret(db, clinic, user_id, endpoint_id):
 
 # ---------------------------------------------------------------- queueing
 def _wants(endpoint, event):
-    return endpoint["events"] == "*" or event in endpoint["events"].split(",")
+    if endpoint["events"] == "*":
+        return True
+    chosen = endpoint["events"].split(",")
+    # 0.239: a receiver that follows beds must hear when a bed step is taken back, or it keeps the wrong bed
+    return event in chosen or (event == "visit.move_cancelled" and "visit.moved" in chosen)
 
 
 def _envelope(clinic_id, event, data):
