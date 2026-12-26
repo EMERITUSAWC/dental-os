@@ -86,6 +86,8 @@ def procedure_action(proc_id, action):
     db, cid, uid = get_db(), g.clinic["id"], g.user["id"]
     if action == "fee" and g.user["role"] not in ("manager", "dentist"):
         abort(403)
+    if action in ("done", "cancel") and g.user["role"] == "front_desk":
+        abort(403)  # the desk does not decide that clinical work was done or dropped
     proc = _proc_or_404(proc_id)
     try:
         if action == "done":

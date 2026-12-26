@@ -62,7 +62,7 @@
         {% if r.status in ('done', 'planned') and user.role != 'front_desk' %}<form method="post" action="{{ url_for('ghclaims.set_dx', proc_id=r.id) }}" class="row no-print">
           <input type="hidden" name="_csrf" value="{{ csrf_token }}"><label for="dx{{ r.id }}" class="sr-only">{{ _("Diagnosis (ICD-10)") }}</label>
           <input id="dx{{ r.id }}" name="dx_code" list="dxlist" value="{{ r.dx_code or '' }}" class="narrow" placeholder="{{ _('Diagnosis') }}"><button type="submit" class="small">{{ _("Save") }}</button></form>{% endif %}
-        {% if r.status == 'planned' %}
+        {% if r.status == 'planned' and user.role != 'front_desk' %}
         <form method="post" action="{{ url_for('clinical.procedure_action', proc_id=r.id, action='done') }}" class="row">
           <input type="hidden" name="_csrf" value="{{ csrf_token }}">
           <select name="appointment_id" aria-label="{{ _('Which visit') }}" style="width:auto">

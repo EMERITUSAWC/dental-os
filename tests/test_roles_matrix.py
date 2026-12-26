@@ -189,6 +189,20 @@ class RoleChecks(unittest.TestCase):
                 else:
                     self.assertNotEqual(code, 403, f"{role} {path}")
 
+    def test_front_desk_cannot_mark_treatment_done_or_drop_it(self):
+        dst = str(Path(self.tmp.name) / "who2.sqlite")
+        shutil.copyfile(self.template, dst)
+        app = create_app({"TESTING": True, "DATABASE": dst, "SECRET_KEY": "test"})
+        for role, refused in (("front_desk", True), ("assistant", False), ("dentist", False), ("manager", False)):
+            cl = _login(app, role)
+            token = re.search(r'name="_csrf" value="([^"]+)"', cl.get("/patients").get_data(as_text=True)).group(1)
+            for action in ("done", "cancel"):
+                code = cl.post(f"/procedures/1/{action}", data={"_csrf": token}).status_code
+                if refused:
+                    self.assertEqual(code, 403, f"{role} {action}")
+                else:
+                    self.assertNotEqual(code, 403, f"{role} {action}")
+
 
 if __name__ == "__main__":
     unittest.main()
