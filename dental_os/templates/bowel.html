@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Bowel charts") }}{% endblock %}
+{% block body %}
+<h1>{{ _("Bowel charts") }}</h1>
+<p class="small"><a href="{{ url_for('wards.board') }}">{{ _("Wards") }}</a></p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("Person") }}</th><th>{{ _("Last bowel movement") }}</th><th>{{ _("Hours since") }}</th></tr>
+  {% for r in rows %}<tr><td><a href="{{ url_for('bowel.visit', vid=r.visit_id) }}">{{ r.first_name }} {{ r.last_name }}</a></td>
+    <td>{% if r.last %}{{ r.last.passed_at }}: {{ _("type") }} {{ r.last.stool_type }}{% if r.last.band %}<div class="muted small">{{ _(bands[r.last.band]) }}</div>{% endif %}{% else %}<span class="muted">{{ _("None recorded since arrival") }}</span>{% endif %}</td>
+    <td>{{ r.hours }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No one is on a stay now.") }}</p>{% endif %}
+</section>
+<p class="muted small">{{ _("No limit is set here for how long without a bowel movement, or how many loose stools, need action: follow the clinic's own policy.") }} {{ sources }}</p>
+{% endblock %}

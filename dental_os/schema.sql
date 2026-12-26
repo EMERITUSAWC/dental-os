@@ -6085,3 +6085,20 @@ CREATE TABLE IF NOT EXISTS wound_reviews (
 );
 CREATE INDEX IF NOT EXISTS idx_wound_reviews_patient ON wound_reviews(clinic_id, patient_id);
 CREATE INDEX IF NOT EXISTS idx_wound_reviews_wound ON wound_reviews(wound_id, seen_at);
+
+-- 0.247: bowel charts. Each bowel movement of a person on a stay or in the emergency department, with its Bristol stool type (1 to 7).
+CREATE TABLE IF NOT EXISTS bowel_movements (
+  id INTEGER PRIMARY KEY,
+  clinic_id INTEGER NOT NULL REFERENCES clinics(id),
+  patient_id INTEGER NOT NULL REFERENCES patients(id),
+  visit_id INTEGER NOT NULL REFERENCES visits(id),
+  passed_at TEXT NOT NULL,
+  stool_type INTEGER NOT NULL CHECK (stool_type BETWEEN 1 AND 7),
+  amount TEXT NOT NULL CHECK (amount IN ('small','medium','large')),
+  colour TEXT NOT NULL DEFAULT '' CHECK (length(colour) <= 30),
+  sample_sent INTEGER NOT NULL DEFAULT 0 CHECK (sample_sent IN (0,1)),
+  note TEXT NOT NULL DEFAULT '' CHECK (length(note) <= 120),
+  recorded_by INTEGER REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_bowel_movements_patient ON bowel_movements(clinic_id, patient_id);
+CREATE INDEX IF NOT EXISTS idx_bowel_movements_visit ON bowel_movements(visit_id, passed_at);

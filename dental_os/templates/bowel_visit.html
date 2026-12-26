@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Bowel charts") }}{% endblock %}
+{% block body %}
+<h1><a href="{{ url_for('views.patient_view', pid=v.patient_id) }}">{{ v.first_name }} {{ v.last_name }}</a>: {{ _("bowel chart") }}</h1>
+<p class="small"><a href="{{ url_for('bowel.board') }}">{{ _("Bowel charts") }}</a></p>
+<section class="card">
+{% if rows %}<div class="tbl-wrap"><table><tr><th>{{ _("When") }}</th><th>{{ _("Bristol stool type") }}</th><th>{{ _("Amount") }}</th><th>{{ _("Colour") }}</th><th>{{ _("Sample sent") }}</th></tr>
+  {% for r in rows %}<tr><td class="nw">{{ r.passed_at }}</td><td>{{ r.stool_type }}: {{ _(types[r.stool_type]) }}{% if r.band %}<div class="muted small">{{ _(bands[r.band]) }}</div>{% endif %}{% if r.note %}<div class="muted small">{{ r.note }}</div>{% endif %}</td>
+    <td>{{ _(amounts[r.amount]) }}</td><td>{{ r.colour }}</td><td>{{ _("Yes") if r.sample_sent else "" }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="muted">{{ _("No bowel movements recorded yet.") }}</p>{% endif %}
+{% if v.status == 'in' and v.visit_type in visit_types %}<form method="post" action="{{ url_for('bowel.record', vid=v.id) }}" class="stack"><input type="hidden" name="_csrf" value="{{ csrf_token }}">
+  <label for="bw-t">{{ _("Bristol stool type") }}</label><select id="bw-t" name="stool_type"><option value="">-</option>{% for k, l in types.items() %}<option value="{{ k }}">{{ k }}: {{ _(l) }}</option>{% endfor %}</select>
+  <label for="bw-a">{{ _("Amount") }}</label><select id="bw-a" name="amount"><option value="">-</option>{% for k, l in amounts.items() %}<option value="{{ k }}">{{ _(l) }}</option>{% endfor %}</select>
+  <input name="colour" maxlength="30" placeholder="{{ _('Colour') }}" aria-label="{{ _('Colour') }}">
+  <label><input type="checkbox" name="sample_sent" value="1"> {{ _("A sample was sent to the lab") }}</label>
+  <input name="note" maxlength="120" placeholder="{{ _('Note') }}" aria-label="{{ _('Note') }}">
+  <input name="at" placeholder="2026-12-31 14:30" aria-label="{{ _('Time of the bowel movement') }}">
+  <button class="primary" type="submit">{{ _("Record it") }}</button></form>{% endif %}
+</section>
+<p class="muted small">{{ sources }}</p>
+{% endblock %}
