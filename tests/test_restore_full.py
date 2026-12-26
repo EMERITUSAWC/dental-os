@@ -148,5 +148,55 @@ class RestoreEverything(Base):
             self.assertIn(lose, differences(live, fingerprint(db_path)))
 
 
+@unittest.skipIf(ON_PG, "reads the SQLite schema")
+class LiveDrillChecksEveryTable(Base):
+    """The monthly drill (flask offsite-drill) must fail a copy that lost or emptied a table, not only one short of patients."""
+    def setUp(self):
+        super().setUp()
+        self.conn = self.db()
+        self.cfg = {"OFFSITE_PASSPHRASE": PASS}
+
+    def tearDown(self):
+        self.conn.close()
+
+    def info_from_live_copy(self):
+        with tempfile.TemporaryDirectory() as off:
+            self.cfg["OFFSITE_TARGET"] = off
+            where, _ = OS.make_and_send(self.cfg, self.app.config["DATABASE"], None, self.conn)
+            return OS.drill(Path(where).read_bytes(), PASS)
+
+    def test_a_good_copy_lists_every_table_and_passes(self):
+        info = self.info_from_live_copy()
+        self.assertGreater(len(info["tables"]), 50)
+        ok, why = OS.record_drill(self.conn, "good.copy", info)
+        self.assertTrue(ok, why)
+
+    def test_a_copy_missing_a_table_fails(self):
+        info = self.info_from_live_copy()
+        gone = sorted(info["tables"])[10]
+        info["tables"].pop(gone)
+        ok, why = OS.record_drill(self.conn, "lost.copy", info)
+        self.assertFalse(ok)
+        self.assertIn(gone, why)
+
+    def test_a_table_that_was_empty_when_the_copy_was_cut_is_not_a_fault(self):
+        """A feature first used today: the copy has the table with no rows, live now has plenty. That is normal growth."""
+        self.conn.executemany("INSERT INTO patients(clinic_id, first_name, last_name, phone) VALUES (1, 'Test', ?, ?)",
+                              [(f"P{i}", f"+23350900{i:04d}") for i in range(40)])
+        self.conn.commit()
+        info = self.info_from_live_copy()
+        info["tables"] = {t: (0 if t != "patients" else n) for t, n in info["tables"].items()}
+        ok, why = OS.record_drill(self.conn, "morning.copy", info)
+        self.assertTrue(ok, why)
+
+    def test_a_copy_that_is_a_little_behind_still_passes(self):
+        """The live system grows after the copy is cut. Fewer rows than live is normal; only lost or emptied tables fail."""
+        info = self.info_from_live_copy()
+        for t in info["tables"]:
+            info["tables"][t] = max(info["tables"][t] - 1, 0) if info["tables"][t] > 1 else info["tables"][t]
+        ok, why = OS.record_drill(self.conn, "behind.copy", info)
+        self.assertTrue(ok, why)
+
+
 if __name__ == "__main__":
     unittest.main()
