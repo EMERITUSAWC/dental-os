@@ -90,7 +90,7 @@ class Events(Service):
         self.assertEqual((d2["ward"], d2["bed"], d2["prior_ward"], d2["visit_type"], d2["patient_id"]), ("Ward A", "B1", None, "inpatient", 1))
         self.assertIsNone(d1["disposition"])
         self.assertNotIn("private", json.dumps([d1, d2]))
-        self.assertEqual(set(d1), {"id", "patient_id", "visit_type", "status", "at", "arrived_at", "ended_at", "disposition", "ward", "bed",
+        self.assertEqual(set(d1), {"id", "patient_id", "visit_type", "status", "at", "arrived_at", "ended_at", "disposition", "provider_id", "ward", "bed",
                                    "prior_ward", "prior_bed"})
 
     def test_only_addresses_that_asked_and_only_this_clinic(self):
