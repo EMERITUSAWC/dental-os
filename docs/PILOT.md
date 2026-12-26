@@ -14,6 +14,7 @@ own tests (1,384 passing, 9 skipped, on 20 December 2026, on the branch that hol
 ## 2. Before the first visit (about 1 hour)
 
 1. Install on a spare computer or a small mini PC: follow `deploy/README.md`. Run `deploy/dos doctor` and clear what it lists.
+   Speed was timed on 26 December 2026 with one clinic holding 20,000 made-up patients, 100,000 appointments and 200,000 audit rows, pinned to a single processor core: all 335 pages opened in under 0.6 seconds each, slowest `/settings/compliance` at 0.56 s. That is a development machine with made-up data, not a clinic mini PC, so time the clinic's own machine with `python tools/bigclinic.py /tmp/speed.sqlite` before the first day.
 2. Create the clinic and the first manager. These commands were run end to end on 20 December 2026:
 
    ```
