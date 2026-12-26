@@ -1,4 +1,4 @@
-# Import tools for Aukhenz HealthOS: the plan (FHIR bulk export of people, allergies and diagnoses built in 0.230, medicines 0.230, lab results 0.232, vital signs 0.233, visits and current ward stays 0.234, imaging reports 0.235, wards and beds 0.236, staff 0.237, claims waiting for payment 0.239, insurance covers 0.240 and their terms 0.241; the rest not built)
+# Import tools for Aukhenz HealthOS: the plan (FHIR bulk export of people, allergies and diagnoses built in 0.230, medicines 0.230, lab results 0.232, vital signs 0.233, visits and current ward stays 0.234, imaging reports 0.235, wards and beds 0.236, staff 0.237, claims waiting for payment 0.239, insurance covers 0.240 and their terms 0.241, appointments 0.242; the rest not built)
 
 Dental OS 0.91 can move a dental clinic in. A hospital moving to Aukhenz HealthOS brings far more. This is the plan; nothing here is built yet.
 
