@@ -5,7 +5,7 @@ from werkzeug.exceptions import HTTPException
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, session, url_for
 
 from .safeurl import local_path
-from .auth import manager_required
+from .auth import manager_required, signer_required
 from .db import get_db
 from .services import audit, billing, memberships, messaging, money, recalls, reports, treatment as TR
 from .services import refunds as RF
@@ -44,6 +44,7 @@ def treatment(pid):
 
 
 @bp.post("/patients/<int:pid>/treatment")
+@signer_required
 def treatment_add(pid):
     db = get_db()
     _patient_or_404(pid)

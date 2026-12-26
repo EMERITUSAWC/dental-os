@@ -4,7 +4,7 @@ from flask import (Blueprint, abort, flash, g, redirect, render_template, reques
 from werkzeug.security import generate_password_hash
 
 from .safeurl import local_path
-from .auth import manager_required
+from .auth import manager_required, signer_required
 from .db import get_db
 from .services import audit, billing, messaging, patients as P, regions, scheduling as S, taxes as _taxes, passwords as _passwords, twofactor as _tf, privacy as _privacy, i18n as _i18n
 from .services.phone import normalise_phone
@@ -183,6 +183,7 @@ def patient_view(pid):
 
 
 @bp.post("/patients/<int:pid>/archive")
+@signer_required
 def patient_archive(pid):
     _patient_or_404(pid)
     restore = request.form.get("restore") == "1"

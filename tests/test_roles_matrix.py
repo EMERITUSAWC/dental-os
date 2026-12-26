@@ -48,20 +48,17 @@ FRONT_DESK_CAN_SUBMIT = [
     "/claims/electronic/fetch", "/claims/electronic/import", "/claims/electronic/send", "/clock", "/cpd/mine",
     "/diary/setup/blocks", "/diary/setup/time-off", "/governance/complaints/new", "/governance/incidents/new",
     "/lab/new", "/messages/queue/email-all", "/messages/queue/send-all", "/messages/queue/sms-all",
-    "/patients/1/archive", "/patients/1/call", "/patients/1/claims", "/patients/1/contacts", "/patients/1/edit",
+    "/patients/1/call", "/patients/1/claims", "/patients/1/contacts", "/patients/1/edit",
     "/patients/1/family-book", "/patients/1/forms", "/patients/1/instalments", "/patients/1/insurance",
     "/patients/1/invoices", "/patients/1/letters", "/patients/1/membership", "/patients/1/messages",
     "/patients/1/pay-links", "/patients/1/payments", "/patients/1/plans", "/patients/1/referral-source",
-    "/patients/1/treatment", "/patients/new", "/payer-payments/new", "/problems", "/reactivation",
+    "/patients/new", "/payer-payments/new", "/problems", "/reactivation",
     "/recalls/1/disable", "/recalls/1/snooze", "/recalls/1/whatsapp", "/statements", "/statements/items/1/whatsapp",
     "/tasks", "/team", "/tools/referrers", "/tours/again",
 ]
 
-# Reachable by the front desk today and open to question: the manager may want to narrow these.
-FOR_THE_MANAGER_TO_DECIDE = {
-    "/patients/1/archive": "front desk can archive a patient (records are kept, and it can be undone)",
-    "/patients/1/treatment": "front desk can add planned treatment and type any fee, including zero",
-}
+# The front desk may not archive a patient or add planned treatment (a mistyped fee reaches the estimate): dentist and manager only.
+FRONT_DESK_MUST_BE_REFUSED = ["/patients/1/archive", "/patients/1/treatment"]
 
 
 def _login(app, role):
@@ -178,8 +175,19 @@ class RoleChecks(unittest.TestCase):
         self.assertEqual([p for p in FRONT_DESK_CAN_SUBMIT if p not in reachable], [],
                          "a form on the reviewed list is no longer open to the front desk (or no longer exists)")
 
-    def test_things_the_manager_may_want_to_narrow_are_still_the_known_ones(self):
-        self.assertTrue(set(FOR_THE_MANAGER_TO_DECIDE) <= set(FRONT_DESK_CAN_SUBMIT))
+    def test_front_desk_cannot_archive_or_plan_treatment_but_dentist_can(self):
+        dst = str(Path(self.tmp.name) / "who.sqlite")
+        shutil.copyfile(self.template, dst)
+        app = create_app({"TESTING": True, "DATABASE": dst, "SECRET_KEY": "test"})
+        for role, expected in (("front_desk", 403), ("assistant", 403), ("dentist", None), ("manager", None)):
+            cl = _login(app, role)
+            token = re.search(r'name="_csrf" value="([^"]+)"', cl.get("/patients").get_data(as_text=True)).group(1)
+            for path in FRONT_DESK_MUST_BE_REFUSED:
+                code = cl.post(path, data={"_csrf": token}).status_code
+                if expected:
+                    self.assertEqual(code, expected, f"{role} {path}")
+                else:
+                    self.assertNotEqual(code, 403, f"{role} {path}")
 
 
 if __name__ == "__main__":

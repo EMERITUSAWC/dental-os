@@ -16,6 +16,7 @@
 <section class="card">
   <h2>{{ _("Add to the plan") }}</h2>
   {% if not codes %}<p class="muted">{{ _("The procedure list is empty. A manager can add the starter list under Catalogue.") }}</p>{% else %}
+  {% if user.role in ('manager', 'dentist') %}
   <form method="post" action="{{ url_for('clinical.treatment_add', pid=p.id) }}">
     <input type="hidden" name="_csrf" value="{{ csrf_token }}">
     <div class="grid three">
@@ -40,7 +41,8 @@
       <div><label for="notes">{{ _("Note") }}</label><input id="notes" name="notes" maxlength="200"></div>
     </div>
     <p><button class="primary" type="submit">{{ _("Add") }}</button></p>
-  </form>{% endif %}
+  </form>
+  {% else %}<p class="muted small">{{ _('Only a dentist or the manager can add to the plan.') }}</p>{% endif %}{% endif %}
 </section>
 
 <section class="card">
