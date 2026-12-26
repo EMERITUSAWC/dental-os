@@ -187,6 +187,13 @@ class Undo(Service):
         self.assertIn("taken", self.refused("bed_stays", self.undo, vid, now=NOW + datetime.timedelta(minutes=10)).lower())
         self.assertEqual(self.snapshot(), before)
 
+    def test_a_bed_waiting_to_be_cleaned_for_another_reason_is_not_reopened(self):
+        vid = self.moved()                                                                                # no cleaning step in this clinic
+        self.conn.execute("UPDATE beds SET needs_cleaning = 1 WHERE id = ?", (self.b1,))                    # flagged by something other than this move
+        before = self.snapshot()
+        self.assertIn("waiting to be cleaned", self.refused("bed_stays", self.undo, vid).lower())
+        self.assertEqual(self.snapshot(), before)
+
     def test_the_old_ward_must_still_be_in_use(self):
         vid = self.moved()
         other_ward = self.conn.execute("SELECT ward_id FROM beds WHERE id = ?", (self.b1,)).fetchone()[0]
