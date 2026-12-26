@@ -563,21 +563,29 @@ def adt_a04(patient, clinic, control_id, now=None, event="A04", processing="P"):
 
 PATIENT_CLASS = {"inpatient": "I", "day_case": "I", "emergency": "E", "outpatient": "O"}      # HL7 table 0004; a day case is admitted care
 VISIT_EVENTS = ("A01", "A02", "A03", "A04")
+# How the person left, in HL7 table 0112 (the UB-04 codes), for PV1-36 of a discharge (0.238). Leaving without being seen or leaving early
+# has no honest code, so it goes out empty rather than as a wrong one.
+DISCHARGE_CODE = {"home": "01", "referred": "05", "transferred": "02", "admitted": "09", "left_against_advice": "07",
+                  "left_without_being_seen": "", "left_early": "", "died": "20"}
 
 
 def adt_visit(patient, clinic, control_id, event, visit, now=None):
     """A visit for another system to follow: A01 admit (inpatient or day case), A04 register (emergency or outpatient), A02 transfer (a bed
     given or changed) or A03 discharge (the visit ended). visit is anything that answers v.get(key) for id, visit_type, at, arrived_at,
-    ended_at, ward, bed, prior_ward and prior_bed. PV1-3 and PV1-6 carry the ward and the bed (point of care, room left blank, bed)."""
+    ended_at, disposition, provider (the doctor's name), ward, bed, prior_ward and prior_bed. PV1-3 and PV1-6 carry the ward and the bed
+    (point of care, room left blank, bed), PV1-7 the doctor and, on a discharge, PV1-36 how the person left (HL7 table 0112)."""
     if event not in VISIT_EVENTS:
         raise ValueError("event must be A01, A02, A03 or A04")
     code = f"CLINIC{clinic['id']}"
     where = lambda ward, bed: [ward or "", "", bed or ""] if (ward or bed) else ""
     pv1 = {1: "1", 2: PATIENT_CLASS.get(visit.get("visit_type"), "U"), 3: where(visit.get("ward"), visit.get("bed")),
            19: [str(visit.get("id"))], 44: to_hl7_ts(visit.get("arrived_at") or "")}
+    if visit.get("provider"):
+        pv1[7] = ["", visit["provider"]]
     if event == "A02":
         pv1[6] = where(visit.get("prior_ward"), visit.get("prior_bed"))
     if event == "A03":
+        pv1[36] = DISCHARGE_CODE.get(visit.get("disposition") or "", "")
         pv1[45] = to_hl7_ts(visit.get("ended_at") or "")
     return join([
         _msh(("DENTALOS", clinic["name"]), ("", ""), "ADT", event, control_id, now),
