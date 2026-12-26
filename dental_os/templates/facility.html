@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Kind of clinic") }}{% endblock %}
+{% block body %}
+<div class="row spread"><h1>{{ _("Kind of clinic") }}</h1><a class="btn" href="{{ url_for('views.settings') }}">{{ _("Back to settings") }}</a></div>
+<section class="card">
+  <p>{{ _("A dental clinic does not see the hospital pages, such as wards, theatre, the emergency department and maternity, in its menus or on a patient's tabs. A hospital sees them all.") }}</p>
+  <p class="muted">{{ _("This only hides links. No record is deleted, and switching the hospital pages on again shows everything that was recorded.") }}</p>
+  {% if not s.chosen %}<p class="muted">{{ _("Not chosen yet, so every page is shown.") }}</p>{% endif %}
+  <form method="post" class="stack">
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <fieldset><legend>{{ _("This clinic is") }}</legend>
+      {% for k, label in kinds.items() %}<label><input type="radio" name="kind" value="{{ k }}"{{ ' checked' if s.chosen and s.kind == k }}> {{ _(label) }}</label>{% endfor %}
+    </fieldset>
+    <label><input type="checkbox" name="hospital_pages" value="1"{{ ' checked' if s.chosen and s.kind == 'dental' and s.hospital_pages }}> {{ _("Show the hospital pages anyway (for a dental clinic)") }}</label>
+    <button class="btn primary">{{ _("Save") }}</button>
+  </form>
+</section>
+{% endblock %}

@@ -6038,3 +6038,14 @@ CREATE TABLE IF NOT EXISTS neuro_obs (
 );
 CREATE INDEX IF NOT EXISTS idx_neuro_obs_patient ON neuro_obs(clinic_id, patient_id);
 CREATE INDEX IF NOT EXISTS idx_neuro_obs_visit ON neuro_obs(clinic_id, visit_id, taken_at);
+
+-- 0.245: whether the clinic is a dental clinic or a hospital, and for a dental clinic whether its manager has switched the hospital pages on.
+-- With no row the clinic is treated as a hospital, so a clinic that has never chosen keeps every page it had.
+CREATE TABLE IF NOT EXISTS clinic_facility (
+  clinic_id INTEGER PRIMARY KEY REFERENCES clinics(id),
+  kind TEXT NOT NULL CHECK (kind IN ('dental','hospital')),
+  hospital_pages INTEGER NOT NULL CHECK (hospital_pages IN (0,1)),
+  changed_by INTEGER REFERENCES users(id),
+  changed_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (kind = 'dental' OR hospital_pages = 1)
+);

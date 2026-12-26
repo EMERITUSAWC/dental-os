@@ -148,6 +148,7 @@ def create_app(test_config=None):
             total = _ob.attention(dbmod.get_db(), g.clinic, g.user)["total"]
             group = _orgs.for_user(dbmod.get_db(), g.user)
         clocked, task_due, phone_on, nhs_on, team_unread = None, 0, False, False, 0
+        hospital_on = True                                                      # 0.245: a dental clinic hides the hospital pages
         tour, drafts_n = None, 0
         assistant_on = False
         from .services import permgroups as _pg
@@ -160,6 +161,8 @@ def create_app(test_config=None):
             phone_on = _voice.is_on(dbmod.get_db(), g.clinic["id"])
             from .services import nhs as _nhs
             nhs_on = _nhs.is_on(dbmod.get_db(), g.clinic["id"])
+            from .services import facility as _fac
+            hospital_on = _fac.hospital_on(dbmod.get_db(), g.clinic["id"])
             from .services import team as _team
             team_unread = _team.unread(dbmod.get_db(), g.user)
             from .services import assistant as _asst                     # 0.65: the Ask link when the assistant is on
@@ -199,7 +202,7 @@ def create_app(test_config=None):
         return {"csrf_token": session["csrf"], "user": g.get("user"), "clinic": g.get("clinic"), "attn_total": total, "group": group,
                 "plan_banner": plan_banner, "support_on": g.get("support"),
                 "offline_since": offline, "backup_stale": backup_stale, "read_only": read_only,
-                "tour": tour, "drafts_n": drafts_n, "clocked_in": clocked, "task_due": task_due, "phone_on": phone_on, "nhs_on": nhs_on, "assistant_on": assistant_on, "team_unread": team_unread, "can": can, "kiosk_on": bool(session.get("kiosk")),
+                "tour": tour, "drafts_n": drafts_n, "clocked_in": clocked, "task_due": task_due, "phone_on": phone_on, "nhs_on": nhs_on, "hospital_on": hospital_on, "assistant_on": assistant_on, "team_unread": team_unread, "can": can, "kiosk_on": bool(session.get("kiosk")),
                 "lang": g.get("lang") or "en", "languages": i18n.LANGS, "staff_languages": i18n.STAFF_LANGS}
 
     # ---- request lifecycle
@@ -387,7 +390,7 @@ def create_app(test_config=None):
             abort(404)
         return app.response_class(text, mimetype="text/plain")
 
-    from . import auth, views, clinical, record, commercial, finance, comms, public, api, ops, privacy, wahook, diaryviews, care, practice, payonline, voiceviews, sterilviews, ediviews, nhsviews, orthoviews, statementviews, reportviews, teamviews, mailviews, smsviews, formviews, implantviews, payviews, govviews, cpdviews, feeviews, mergeviews, reactviews, moneyviews, aftercareviews, kitviews, autocodeviews, closedviews, migrateviews, backupviews, ghclaimviews, platformviews, pilotviews, xrayaiviews, chairviews, rxviews, fhirapi, hl7api, assistantviews, complianceviews, hqviews, huddleviews, visitviews, wardviews, pharmacyviews, labtestviews, imagingorderviews, emergencyviews, theatreviews, nursingviews, hospitalbillviews, specialtyviews, problemviews, wardmedviews, dischargeviews, maternityviews, immuniseviews, tbviews, malariaviews, deathviews, bloodviews, sickleviews, hivviews, cervicalviews, stewardviews, sepsisviews, vteviews, pressureviews, handoverviews, fallsviews, nutritionviews, deliriumviews, foodviews, safetyviews, edflowviews, repeatviews, childobsviews, infectionviews, deviceviews, handhygieneviews, cdviews, neuroviews
+    from . import auth, views, clinical, record, commercial, finance, comms, public, api, ops, privacy, wahook, diaryviews, care, practice, payonline, voiceviews, sterilviews, ediviews, nhsviews, orthoviews, statementviews, reportviews, teamviews, mailviews, smsviews, formviews, implantviews, payviews, govviews, cpdviews, feeviews, mergeviews, reactviews, moneyviews, aftercareviews, kitviews, autocodeviews, closedviews, migrateviews, backupviews, ghclaimviews, platformviews, pilotviews, xrayaiviews, chairviews, rxviews, fhirapi, hl7api, assistantviews, complianceviews, hqviews, huddleviews, visitviews, wardviews, pharmacyviews, labtestviews, imagingorderviews, emergencyviews, theatreviews, nursingviews, hospitalbillviews, specialtyviews, problemviews, wardmedviews, dischargeviews, maternityviews, immuniseviews, tbviews, malariaviews, deathviews, bloodviews, sickleviews, hivviews, cervicalviews, stewardviews, sepsisviews, vteviews, pressureviews, handoverviews, fallsviews, nutritionviews, deliriumviews, foodviews, safetyviews, edflowviews, repeatviews, childobsviews, infectionviews, deviceviews, handhygieneviews, cdviews, neuroviews, facilityviews
     app.register_blueprint(auth.bp)
     app.register_blueprint(views.bp)
     app.register_blueprint(clinical.bp)
@@ -481,6 +484,7 @@ def create_app(test_config=None):
     app.register_blueprint(nutritionviews.bp)
     app.register_blueprint(deliriumviews.bp)
     app.register_blueprint(neuroviews.bp)                                      # 0.244
+    app.register_blueprint(facilityviews.bp)                                   # 0.245
     app.register_blueprint(foodviews.bp)
     app.register_blueprint(safetyviews.bp)
     app.register_blueprint(edflowviews.bp)
@@ -536,7 +540,10 @@ def create_app(test_config=None):
     @click.option("--currency", default=None, help="ISO currency code. Defaults to the country's currency.")
     @click.option("--timezone", default=None, help="IANA timezone name. Defaults to the country's main timezone.")
     @click.option("--whatsapp", default=None, help="The number patients message, in local or international form.")
-    def create_clinic(name, country_code, currency, timezone, whatsapp):
+    @click.option("--kind", type=click.Choice(["dental", "hospital"]), default=None,
+                  help="dental or hospital. A dental clinic does not see the hospital pages; a manager can switch them on. "
+                       "Left out, every page shows until a manager chooses under Settings, Kind of clinic.")
+    def create_clinic(name, country_code, currency, timezone, whatsapp, kind):
         """Add a clinic. Each clinic has its own country, currency, timezone and staff. Run it once per clinic."""
         try:
             d = regions.defaults_for(country_code)
@@ -558,8 +565,12 @@ def create_app(test_config=None):
             cid, d = _plat.setup_clinic(conn, name, country_code, currency, timezone, whatsapp)
         except (ValueError, _plat.PlatformError) as exc:
             raise click.ClickException(str(exc))
+        from .services import facility as _fac                                  # 0.245
+        if kind:
+            _fac.set_at_setup(conn, cid, kind)
         conn.commit()
-        click.echo(f"Created clinic {cid}: {name.strip()} ({d['country_name']}, {currency}, {timezone}).\n"
+        click.echo(f"Created clinic {cid}: {name.strip()} ({d['country_name']}, {currency}, {timezone}"
+                   f"{', ' + kind if kind else ''}).\n"
                    f"Next: create-user --clinic-id {cid}. Then, signed in as the manager, set opening hours, add dentists "
                    "and chairs under Settings, and enter prices under Procedures and prices.\n"
                    "Opening hours start as Mon to Sat, 8 am to 5 pm, which is only a starting point.")
