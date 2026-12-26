@@ -1,4 +1,4 @@
-"""French for version 0.239: claims from the old system still waiting for payment."""
+"""French for version 0.240: claims from the old system still waiting for payment."""
 
 STAFF186 = {
     "Claims waiting for payment": "Demandes de remboursement en attente de paiement",

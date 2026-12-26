@@ -339,9 +339,9 @@ change note in `docs/CHANGES-<version>.md` and a row in `docs/FEATURES.md`.
 - 0.235: imaging reports from the old system, shown on the person's imaging page.
 - 0.236: wards and beds from the old system, read before visits so people land in their bed.
 - 0.237: staff from the old system, and the clinician of each visit brought in.
-- 0.238: a demo pack for moving a hospital in: a made-up hospital's FHIR export and a ten-minute script (`docs/DEMO-MOVE-IN.md`).
-- 0.239: claims from the old system still waiting for payment, NHIS included, come in as sent claims.
-- 0.240: patients' insurance covers, NHIS included, come in with the member number and the share the payer pays.
+- 0.239: a demo pack for moving a hospital in: a made-up hospital's FHIR export and a ten-minute script (`docs/DEMO-MOVE-IN.md`).
+- 0.240: claims from the old system still waiting for payment, NHIS included, come in as sent claims.
+- 0.241: patients' insurance covers, NHIS included, come in with the member number and the share the payer pays.
 
 ### Added in version 0.75: the AI helper, step one (all on the clinic's own server)
 

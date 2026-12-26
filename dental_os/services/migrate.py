@@ -510,7 +510,7 @@ FHIR_TABLES = {
     "Coverage": ("covers.fhir", ["id", "patient_id", "payer", "member_no", "share", "valid_from", "valid_to", "holder", "status"]),
     "Claim": ("claims.fhir", ["id", "patient_id", "payer", "sent_on", "claimed", "expected", "paid", "status", "reference", "treatment", "currency"]),
 }
-# 0.239: what a claim's status says, from a claims file or FHIR (hl7.org/fhir/R4/claim.html and codesystem-remittance-outcome.html,
+# 0.240: what a claim's status says, from a claims file or FHIR (hl7.org/fhir/R4/claim.html and codesystem-remittance-outcome.html,
 # read 26 December 2026). Open Dental's letters: U unsent, H hold, W waiting to send, I hold until the first payer pays, S sent, R received.
 CLAIM_OPEN = {"", "sent", "s", "submitted", "waiting", "pending", "awaiting payment", "open", "active", "queued", "partial", "partly paid",
               "partially paid", "part paid"}
@@ -524,7 +524,7 @@ CLAIM_LEFT = {"paid": "Claims already paid in full", "r": "Claims already paid i
               "error": "Claims rejected, cancelled or entered in error", "cancelled": "Claims rejected, cancelled or entered in error",
               "canceled": "Claims rejected, cancelled or entered in error", "entered-in-error": "Claims rejected, cancelled or entered in error",
               "preauthorization": "Pre-authorisations and estimates, not claims", "predetermination": "Pre-authorisations and estimates, not claims"}
-# 0.240: a cover's status (hl7.org/fhir/R4/coverage.html, read 26 December 2026), and the copay type that gives the person's own share
+# 0.241: a cover's status (hl7.org/fhir/R4/coverage.html, read 26 December 2026), and the copay type that gives the person's own share
 # (CodeSystem coverage-copay-type, valueset-coverage-copay-type.html, read the same day).
 COVER_OPEN = {"", "active", "current", "in force", "valid", "yes"}
 COVER_LEFT = {"cancelled": "Covers ended, cancelled or entered in error", "canceled": "Covers ended, cancelled or entered in error",
@@ -778,7 +778,7 @@ def _amount(m):
 
 
 def _fhir_coverage(r, orgs):
-    """0.240: one cover. The payer's share is 100 less the person's copay percentage, when the export gives one; else it is left empty."""
+    """0.241: one cover. The payer's share is 100 less the person's copay percentage, when the export gives one; else it is left empty."""
     payors = [p for p in r.get("payor") or [] if isinstance(p, dict)]
     person = lambda p: re.search(r"(?:^|/)(Patient|RelatedPerson)/", _txt(p.get("reference")))                       # noqa: E731
     named = [orgs.get(_org(p), "") or _txt(p.get("display")) for p in payors if not person(p)]
@@ -801,7 +801,7 @@ def _fhir_coverage(r, orgs):
 
 
 def _fhir_claim(r, orgs, answers):
-    """0.239: one claim. `orgs` is {Organization id: name}; `answers` is {Claim id: ClaimResponse}. The status column says what is
+    """0.240: one claim. `orgs` is {Organization id: name}; `answers` is {Claim id: ClaimResponse}. The status column says what is
     known: the claim's own use and status first, then the payer's answer (its outcome), else active."""
     cid = _txt(r.get("id"))
     insurer = r.get("insurer") if isinstance(r.get("insurer"), dict) else {}
@@ -834,7 +834,7 @@ def _fhir(parts):
     rows = {k: [] for k in FHIR_TABLES}
     other, vitals = {}, []
     places, live = {}, {}                           # Location resources, read first so a visit can find its ward and bed
-    orgs, answers = {}, {}                          # 0.239: payers' names and their answers, read first so a claim can use them
+    orgs, answers = {}, {}                          # 0.240: payers' names and their answers, read first so a claim can use them
     for name, text in parts:
         for line in text.splitlines():
             try:
@@ -1074,7 +1074,7 @@ class _Run:
         self.problems = []
         self.no_phone = 0
         self.no_bed = 0                        # 0.234: people still on a ward who came in without a bed
-        self.claim_lines_unmatched = 0         # 0.239: treatment named on an old claim that was not found here
+        self.claim_lines_unmatched = 0         # 0.240: treatment named on an old claim that was not found here
         self.cache = {}
         self.kind = None
         self.tally = {k: {"read": 0, "matched": 0, "left_out": {}, "problems": 0} for k in KINDS}
@@ -1836,7 +1836,7 @@ class _Run:
             self.counts["imaging"] += 1
 
     def _payer(self, name):
-        """0.239: the payer here of that name, whatever the case. A new NHIS is set up as the NHIS starter does; any other new
+        """0.240: the payer here of that name, whatever the case. A new NHIS is set up as the NHIS starter does; any other new
         payer comes in as an insurer, to check under Payers."""
         key = ("payer", name.lower())
         if key not in self.cache:
@@ -1855,7 +1855,7 @@ class _Run:
         return self.cache[key]
 
     def covers(self):
-        """0.240. A cover in force comes in as the person's cover with that payer, so a claim brought in after it is tied to it and new
+        """0.241. A cover in force comes in as the person's cover with that payer, so a claim brought in after it is tied to it and new
         claims can be raised. The payer's share is never guessed: a cover with no share given is left out and counted."""
         from . import insurance as INS
         today = datetime.date.today().isoformat()
@@ -1912,7 +1912,7 @@ class _Run:
             self.counts["covers"] += 1
 
     def claims(self):
-        """0.239. A claim sent in the old system and not yet paid in full comes in as a sent claim here, so the payer's money is
+        """0.240. A claim sent in the old system and not yet paid in full comes in as a sent claim here, so the payer's money is
         recorded against it when it arrives and it shows in what payers still owe. Money the payer already paid stays the old system's:
         it is noted on the claim, and no payment is made here. Treatment it names that came in from the treatment file goes on it, so
         the same work cannot be claimed twice."""

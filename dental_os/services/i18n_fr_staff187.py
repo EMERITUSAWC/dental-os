@@ -1,4 +1,4 @@
-"""French for version 0.240: patients' insurance covers from the old system."""
+"""French for version 0.241: patients' insurance covers from the old system."""
 
 STAFF187 = {
     "Insurance covers": "Couvertures d'assurance",
