@@ -113,6 +113,8 @@ def check(zip_bytes):
                 if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                     raise OffsiteError("The database in the copy failed its check.")
                 out.update({t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("clinics", "patients", "appointments", "payments")})
+                names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+                out["tables"] = {t: conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in names}      # 0.69: every table, not four
             finally:
                 conn.close()
     return out
@@ -286,6 +288,19 @@ DRILL_EVERY_DAYS = 35          # "once a month", with a few days' slack
 SHORT = "The copy opened, but it has far fewer patients than the live system. Check that copies are being made from the right database."
 
 
+LOST = "The copy opened, but these tables are missing from it although the live system has them: %s. Check that copies are being made from the right database."
+
+
+def _lost_tables(conn, copy_counts):
+    """Tables the live system has that the copy lacks. Row counts are not compared: a copy is cut before the day's work,
+    and a table can start empty in the copy and fill the same day, so fewer rows than live is not a fault."""
+    try:
+        names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+    except Exception:                                                              # not SQLite (PostgreSQL copies are checked by hand)
+        return []
+    return sorted(t for t in names if t not in copy_counts)
+
+
 def record_drill(conn, name=None, info=None, error=None):
     """Write down a drill. A copy that opens but holds far fewer patients than the live system does not pass."""
     live = conn.execute("SELECT COUNT(*) FROM patients").fetchone()[0]
@@ -293,6 +308,10 @@ def record_drill(conn, name=None, info=None, error=None):
     got = info.get("patients") if info else None
     if ok and isinstance(got, int) and live >= 20 and got < live * 0.9:
         ok, detail = 0, SHORT
+    if ok and info and isinstance(info.get("tables"), dict):
+        lost = _lost_tables(conn, info["tables"])
+        if lost:
+            ok, detail = 0, LOST % ", ".join(lost[:5]) + (f" and {len(lost) - 5} more" if len(lost) > 5 else "")
     conn.execute("""INSERT INTO restore_drills(ok, copy_name, made_at, patients, live_patients, files, detail)
                     VALUES (?,?,?,?,?,?,?)""", (ok, name, (info or {}).get("made_at"), got if isinstance(got, int) else None, live,
                                                 (info or {}).get("files"), detail))

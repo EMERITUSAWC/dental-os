@@ -42,12 +42,14 @@
       <select name="source" aria-label="{{ _('How they heard of us') }}" style="width:auto">{% for k, v in sources.items() %}<option value="{{ k }}" {{ 'selected' if (p.referral_source or '') == k }}>{{ _(v) }}</option>{% endfor %}</select>
       <button type="submit">{{ _("Save") }}</button>
     </form>
+    {% if user.role in ('manager', 'dentist') %}
     <form method="post" action="{{ url_for('views.patient_archive', pid=p.id) }}">
       <input type="hidden" name="_csrf" value="{{ csrf_token }}">
       {% if p.status == 'active' %}<button class="danger" type="submit">{{ _("Archive patient") }}</button>
         <span class="muted small">{{ _("Hides them from searches. Nothing is deleted.") }}</span>
       {% else %}<input type="hidden" name="restore" value="1"><button type="submit">{{ _("Restore patient") }}</button>{% endif %}
     </form>
+    {% endif %}
   </section>
 </div>
 

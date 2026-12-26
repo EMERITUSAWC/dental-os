@@ -12,7 +12,8 @@ Version 0.75. The privacy side (what is stored, who receives it, data rights) is
 - One web application (Python 3, Flask) behind HTTPS, with SQLite or PostgreSQL and one folder of patient files.
 - Many clinics can share one server. Every row carries its clinic's number, and every query is limited to the signed-in person's
   clinic. Tests try every page and every form as another clinic's manager and fail if anything leaks or changes
-  (`tests/test_v56.py`).
+  (`tests/test_v56.py`). `tests/test_isolation_gaps.py` covers the other doors: the keyed programs API, the FHIR feed, patient files
+  and X-ray previews, and staff of the same clinic with the wrong job.
 - Pages are built on the server. The browser is told to run only the app's own scripts (`Content-Security-Policy: default-src 'self'`),
   never to show the app inside another site (`X-Frame-Options: DENY`), and not to keep signed-in pages in its cache.
 - Outside services (WhatsApp, SMS, email, payments, AI, X-ray AI, prescribing, claims) are all off until a manager switches each one

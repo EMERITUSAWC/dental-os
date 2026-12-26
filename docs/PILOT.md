@@ -14,6 +14,7 @@ own tests (1,384 passing, 9 skipped, on 20 December 2026, on the branch that hol
 ## 2. Before the first visit (about 1 hour)
 
 1. Install on a spare computer or a small mini PC: follow `deploy/README.md`. Run `deploy/dos doctor` and clear what it lists.
+   Speed was timed on 26 December 2026 with one clinic holding 20,000 made-up patients, 100,000 appointments and 200,000 audit rows, pinned to a single processor core: all 335 pages opened in under 0.6 seconds each, slowest `/settings/compliance` at 0.56 s. That is a development machine with made-up data, not a clinic mini PC, so time the clinic's own machine with `python tools/bigclinic.py /tmp/speed.sqlite` before the first day.
 2. Create the clinic and the first manager. These commands were run end to end on 20 December 2026:
 
    ```
@@ -31,7 +32,7 @@ own tests (1,384 passing, 9 skipped, on 20 December 2026, on the branch that hol
 ## 3. The first day
 
 - Walk the manager through Today, the Diary, a patient, the tooth chart and billing. The guided tours start by themselves the first time each screen opens.
-- Import the patient list from CSV (Tools, Import). Imported patients never start with permission to message them.
+- Import the patient list from CSV (Tools, Import). Imported patients never start with permission to message them. Family members who share one phone are all imported; a row counts as already on file only when the name matches and either the phone or the birth date does too. The preview shows unreadable rows by line number, and the count it shows is the count that confirming adds.
 - Book three real appointments together and take one real payment, with a receipt.
 
 ## 4. The ten working days
@@ -55,6 +56,10 @@ The pilot passes only if all of these are true after ten working days:
 1. Takings, appointments and new patients matched the old system on every one of the ten days, or each difference is explained and fixed.
 2. Staff did their daily work in Dental OS without going back to the old system.
 3. The nightly copy and the monthly restore drill both worked (Settings, Copies).
+   The built-in drill counts four tables. `tests/test_restore_full.py` compares every table row by row after a restore. On 26 December 2026 it was run on 20,000 made-up patients: 227 tables and 445,071 rows came back identical, the copy was 15.4 MB, made in about 2 seconds and restored in about 1 second on one core. It also proved that copying the raw database file instead of using the backup call loses recent saves.
+   The monthly drill (`flask offsite-drill`) now fails a copy that is missing any table the live system has, not only one short of patients. It does not compare row counts table by table, because a copy is cut before the day's work and fewer rows than live is normal.
+   Crash test: `tests/test_crash.py` kills the program with no warning in the middle of taking payments (12 times) and in the middle of confirming a 600-person import (10 times). Every time the database passed its own check, receipt numbers had no gaps, every payment had its audit line, and the import was all 600 people or none. Every payment the desk had been told about was still there. This proves a program crash, not a power cut: the app asks the disk to flush every save (SQLite `synchronous` is FULL), but a cheap disk or USB drive that ignores that request can still lose the last few saves, so use a decent SSD and a small battery backup (UPS).
+   Job test: `tests/test_roles_matrix.py` logs in as each of the four jobs and opens every page and posts every form. Nothing failed for any job. Clinical details planted on a patient (conditions, medicines, allergies, signed and draft notes, a tooth note) never showed on any front desk page. The pages and forms the front desk can reach are written down in that file, so a new one forces someone to look at it. Archiving a patient and adding planned treatment (where a mistyped fee reaches the estimate) are for the dentist and manager only; the front desk and assistants are refused, and the buttons are hidden from them. Fees are not hidden from the front desk: it takes payments and prints invoices and statements, so it must see amounts, and it can still read the fee on the treatment plan page. Tell the owner this up front. Only the dentist and manager can set or change a fee on a planned treatment; the desk and assistants are refused. Marking a treatment done or dropping it stays open to clinical staff and the desk, and only the manager can void.
 4. No patient saw another patient's data, and no clinic could see another clinic's.
 5. The manager would pay for it, and says what price.
 
