@@ -16,6 +16,10 @@ Nurses can now keep a chart for each wound a person has, review it at every dres
 - The TIME approach (tissue, infection or inflammation, moisture, edges, surrounding skin) and reviewing surface area and depth over time: Oxford Health NHS Foundation Trust, Tissue viability: wounds (read 26 December 2026).
 - The tissue types, the amounts of exudate and the signs of infection: Gloucestershire Hospitals NHS Foundation Trust, Wound Care Dressing Guide 2025 (read the same day).
 
+## Clinical review
+
+- No clinician has reviewed this chart yet. A nurse or doctor has to check its words, choices and pages against the clinic's own practice before it is used with patients. Only made-up data has been used.
+
 ## Not built
 
 - Photographs on a review, wound tracing, a dressing formulary with stock, and a link to infection alerts.
